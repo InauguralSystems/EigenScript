@@ -80,7 +80,7 @@ char *eigs_executable_path(const char *argv0) {
     char path[4096];
     ssize_t n = readlink("/proc/self/exe", path, sizeof(path));
     /* A full buffer is truncated, not a usable executable path. */
-    if (n > 0 && n < (ssize_t)sizeof(path) && path[0] == '/') {
+    if (n > 0 && n < EIGS_NARROW(ssize_t, sizeof(path)) && path[0] == '/') {
         path[n] = '\0';
         return xstrdup(path);
     }
@@ -95,7 +95,7 @@ char *eigs_executable_path(const char *argv0) {
     size_t name_len = strlen(argv0);
     for (;;) {
         const char *colon = strchr(entry, ':');
-        size_t dir_len = colon ? (size_t)(colon - entry) : strlen(entry);
+        size_t dir_len = colon ? EIGS_NARROW(size_t, colon - entry) : strlen(entry);
         char *candidate = xmalloc(dir_len + name_len + 2);
         memcpy(candidate, entry, dir_len);
         size_t offset = dir_len;
@@ -128,7 +128,7 @@ char* read_file_util(const char *path, long *out_size) {
     if (!buf) { fclose(f); return NULL; }
     size_t got = fread(buf, 1, size, f);
     fclose(f);
-    if ((long)got != size) { free(buf); return NULL; }
+    if (EIGS_NARROW(long, got) != size) { free(buf); return NULL; }
     buf[size] = '\0';
     if (out_size) *out_size = size;
     return buf;
@@ -147,7 +147,7 @@ static int try_resolve_path(const char *candidate, char *resolved, size_t resolv
 static int executable_is_build_variant(void) {
     const char *variant = strrchr(g_exe_dir, '/');
     if (!variant) return 0;
-    size_t parent_len = (size_t)(variant - g_exe_dir);
+    size_t parent_len = EIGS_NARROW(size_t, variant - g_exe_dir);
     return parent_len >= sizeof("/build") - 1 &&
            memcmp(g_exe_dir + parent_len - (sizeof("/build") - 1),
                   "/build", sizeof("/build") - 1) == 0;
@@ -203,8 +203,8 @@ char *eigs_file_resolve_message(const char *operation, const char *base,
         project ? project : base, g_exe_dir,
         executable_is_build_variant() ? ", build variant '<exe>/../../<path>'" : "", g_exe_dir,
         home ? home : "<HOME unset>");
-    char *message = xmalloc((size_t)n + 1);
-    snprintf(message, (size_t)n + 1,
+    char *message = xmalloc(EIGS_NARROW(size_t, n) + 1);
+    snprintf(message, EIGS_NARROW(size_t, n) + 1,
         "%s: cannot read '%s' (not found or unreadable); tried containing directory '%s', "
         "eigs_modules walk, %s%s; stdlib roots '%s/../<path>'%s, "
         "'%s/../lib/eigenscript', '%s/.local/lib/eigenscript' "

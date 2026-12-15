@@ -118,7 +118,7 @@ EigsJitCache *jit_cache_new(size_t page_count) {
     if (page_count == 0) page_count = 1;
     long ps = sysconf(_SC_PAGESIZE);
     if (ps <= 0) ps = 4096;
-    size_t cap = page_count * (size_t)ps;
+    size_t cap = page_count * EIGS_NARROW(size_t, ps);
 #if defined(__APPLE__)
     int prot = PROT_READ | PROT_WRITE | PROT_EXEC;
     int flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT;
@@ -334,7 +334,7 @@ void jit_unregister_chunk(struct EigsChunk *chunk) {
                     int nc = g_jit_hot_rows_cap ? g_jit_hot_rows_cap * 2 : 64;
                     if (nc > JIT_HOT_ROWS_MAX) nc = JIT_HOT_ROWS_MAX;
                     EigsJitHotRow *nr = realloc(g_jit_hot_rows,
-                                                (size_t)nc * sizeof *nr);
+                                                EIGS_NARROW(size_t, nc) * sizeof *nr);
                     if (nr) { g_jit_hot_rows = nr; g_jit_hot_rows_cap = nc; }
                 }
                 /* Dropped rows are COUNTED and printed. A diagnostic that
@@ -408,7 +408,7 @@ void jit_thread_destroy(EigsThread *th) {
             uint32_t c = g_jit_stop_counts[op];
             double pct = total_stops ? (100.0 * c / total_stops) : 0.0;
             const char *name = (op == OP_COUNT) ? "OP_<end-of-chunk>"
-                                                : op_name((uint8_t)op);
+                                                : op_name(EIGS_NARROW(uint8_t, op));
             fprintf(stderr, "  %6u  %-22s (%.1f%%)\n", c, name, pct);
         }
         fprintf(stderr, "\nstop opcode histogram (bailouts, %% of %u):\n",
@@ -434,7 +434,7 @@ void jit_thread_destroy(EigsThread *th) {
             uint32_t c = g_jit_stop_counts[op];
             double pct = bailout_total ? (100.0 * c / bailout_total) : 0.0;
             fprintf(stderr, "  %6u  %-22s (%.1f%%)\n",
-                    c, op_name((uint8_t)op), pct);
+                    c, op_name(EIGS_NARROW(uint8_t, op)), pct);
         }
     }
     if (jit_hot_enabled()) {
@@ -444,7 +444,7 @@ void jit_thread_destroy(EigsThread *th) {
         int live = g_chunks_count;
         int nrows = live + g_jit_hot_rows_count;
         EigsJitHotRow *rows = nrows
-            ? calloc((size_t)nrows, sizeof *rows) : NULL;
+            ? calloc(EIGS_NARROW(size_t, nrows), sizeof *rows) : NULL;
         if (!rows) {
             /* Never exit silently with the flag set: an empty dump and a
              * broken dump looked identical for three months (#1176). */
@@ -530,16 +530,16 @@ void jit_thread_destroy(EigsThread *th) {
                 for (int i = 0; i < r->osr_slots; i++)
                     fprintf(stderr, "%s%" PRIu32, i ? "," : "", r->osr_short[i]);
                 fprintf(stderr, "%s %d\n", r->osr_slots ? "" : "-", r->osr_short_at);
-                bytes_native_top += r->exec_count * (uint64_t)r->advance
-                    + r->back_edge_count * (uint64_t)r->osr_advance;
+                bytes_native_top += r->exec_count * EIGS_NARROW(uint64_t, r->advance)
+                    + r->back_edge_count * EIGS_NARROW(uint64_t, r->osr_advance);
                 bytes_total_top  += (r->exec_count + r->back_edge_count)
-                    * (uint64_t)r->code_len;
+                    * EIGS_NARROW(uint64_t, r->code_len);
             }
             for (int i = 0; i < nrows; i++) {
-                bytes_native += rows[i].exec_count * (uint64_t)rows[i].advance
-                    + rows[i].back_edge_count * (uint64_t)rows[i].osr_advance;
+                bytes_native += rows[i].exec_count * EIGS_NARROW(uint64_t, rows[i].advance)
+                    + rows[i].back_edge_count * EIGS_NARROW(uint64_t, rows[i].osr_advance);
                 bytes_total  += (rows[i].exec_count + rows[i].back_edge_count)
-                    * (uint64_t)rows[i].code_len;
+                    * EIGS_NARROW(uint64_t, rows[i].code_len);
             }
             double nat_share_top = bytes_total_top
                 ? 100.0 * (double)bytes_native_top / (double)bytes_total_top : 0.0;
@@ -594,7 +594,7 @@ static int jit_reseal_cache(EigsJitCache *jc, int has_live_code) {
  * Only the tail may shrink: a later allocation must keep its original address. */
 static int jit_finish_reservation(EigsJitCache *jc, uint8_t *code,
                                   size_t reserved, size_t written, int publish) {
-    size_t start = (size_t)(code - jc->base);
+    size_t start = EIGS_NARROW(size_t, code - jc->base);
     int is_tail = start + reserved == jc->used;
     if (written > reserved) {
         /* If the excess is confined to unused arena space, preserve fallback
@@ -702,8 +702,8 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
             i += 1; ops++; non_line_ops++;
         } else if (op == OP_CONST || op == OP_INT_CONST) {
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
-            uint16_t idx = (uint16_t)(chunk->code[i + 1] |
-                                      ((uint16_t)chunk->code[i + 2] << 8));
+            uint16_t idx = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                      ((uint16_t)chunk->code[i + 2] << 8)));
             if (idx >= chunk->const_count) { *stop_op = op; *stop_offset = i; break; }
             Value *v = chunk->constants[idx];
             if (!v || (op == OP_INT_CONST && v->type != VAL_INT)) {
@@ -717,17 +717,17 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
              * that violates it (hand-built descriptors) must interpret this
              * op instead — the interpreter raises the runtime error. */
             {
-                uint16_t slot = (uint16_t)(chunk->code[i + 1] |
-                                           ((uint16_t)chunk->code[i + 2] << 8));
-                if ((int)slot >= chunk->local_count) { *stop_op = op; *stop_offset = i; break; }
+                uint16_t slot = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                           ((uint16_t)chunk->code[i + 2] << 8)));
+                if (EIGS_NARROW(int, slot) >= chunk->local_count) { *stop_op = op; *stop_offset = i; break; }
             }
             i += 3; ops++; non_line_ops++;
             *needs_env_cache = 1;
             JIT_CHECKED_SCAN_EXTRA();
         } else if (op == OP_GET_NAME) {
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
-            uint16_t idx = (uint16_t)(chunk->code[i + 1] |
-                                      ((uint16_t)chunk->code[i + 2] << 8));
+            uint16_t idx = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                      ((uint16_t)chunk->code[i + 2] << 8)));
             /* Helper needs chunk->env_ic and chunk->const_interns to be
              * non-NULL; the compiler always allocates env_ic when there
              * are any string constants, but guard anyway. */
@@ -749,8 +749,8 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
              * for their helper paths. Validate the name index as for
              * GET_NAME. */
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
-            uint16_t sidx = (uint16_t)(chunk->code[i + 1] |
-                                       ((uint16_t)chunk->code[i + 2] << 8));
+            uint16_t sidx = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                       ((uint16_t)chunk->code[i + 2] << 8)));
             if (!chunk->env_ic || !chunk->const_interns ||
                 sidx >= chunk->const_count) {
                 *stop_op = op; *stop_offset = i; break;
@@ -773,8 +773,8 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
              * shape as OP_GET_NAME. Stage 5d: the dict-cache-hit fast
              * path inlines via %r12 (fn_env values), so needs_env_cache. */
             if (i + 5 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
-            uint16_t name_idx = (uint16_t)(chunk->code[i + 3] |
-                                           ((uint16_t)chunk->code[i + 4] << 8));
+            uint16_t name_idx = EIGS_NARROW(uint16_t, (chunk->code[i + 3] |
+                                           ((uint16_t)chunk->code[i + 4] << 8)));
             if (!chunk->const_interns || name_idx >= chunk->const_count) {
                 *stop_op = op; *stop_offset = i; break;
             }
@@ -788,8 +788,8 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
              * forces has_bail_op=1 so %r14=chunk is set in prologue.
              * Was 48% of DMG bailouts before chaining. */
             if (i + 7 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
-            uint16_t name_idx = (uint16_t)(chunk->code[i + 5] |
-                                           ((uint16_t)chunk->code[i + 6] << 8));
+            uint16_t name_idx = EIGS_NARROW(uint16_t, (chunk->code[i + 5] |
+                                           ((uint16_t)chunk->code[i + 6] << 8)));
             if (!chunk->const_interns || name_idx >= chunk->const_count) {
                 *stop_op = op; *stop_offset = i; break;
             }
@@ -799,8 +799,8 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
             /* Both stack-receiver ops use a 16-bit name index. A cache
              * miss can return a heap value or raise from the helper. */
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
-            uint16_t name_idx = (uint16_t)(chunk->code[i + 1] |
-                                           ((uint16_t)chunk->code[i + 2] << 8));
+            uint16_t name_idx = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                           ((uint16_t)chunk->code[i + 2] << 8)));
             if (!chunk->const_interns || name_idx >= chunk->const_count) {
                 *stop_op = op; *stop_offset = i; break;
             }
@@ -814,8 +814,8 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
              * OP_POP clears it). has_bail_op=1 for the runtime_error path
              * on non-dict target. */
             if (i + 5 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
-            uint16_t name_idx = (uint16_t)(chunk->code[i + 3] |
-                                           ((uint16_t)chunk->code[i + 4] << 8));
+            uint16_t name_idx = EIGS_NARROW(uint16_t, (chunk->code[i + 3] |
+                                           ((uint16_t)chunk->code[i + 4] << 8)));
             if (!chunk->const_interns || name_idx >= chunk->const_count) {
                 *stop_op = op; *stop_offset = i; break;
             }
@@ -827,9 +827,9 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
             /* #348: same bounds rule as OP_GET_LOCAL above. */
             {
-                uint16_t slot = (uint16_t)(chunk->code[i + 1] |
-                                           ((uint16_t)chunk->code[i + 2] << 8));
-                if ((int)slot >= chunk->local_count) { *stop_op = op; *stop_offset = i; break; }
+                uint16_t slot = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                           ((uint16_t)chunk->code[i + 2] << 8)));
+                if (EIGS_NARROW(int, slot) >= chunk->local_count) { *stop_op = op; *stop_offset = i; break; }
             }
             i += 3; ops++; non_line_ops++;
             *needs_env_cache = 1;
@@ -884,9 +884,9 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
              * compiler's tracking, so its loops + tails stay in one thunk. */
             int stop_after_backedge = 0;
             if (op == OP_JUMP_BACK && entry_offset > 0) {
-                uint16_t boff = (uint16_t)(chunk->code[i + 1] |
-                                           ((uint16_t)chunk->code[i + 2] << 8));
-                if (i + 3 - (int)boff == entry_offset) stop_after_backedge = 1;
+                uint16_t boff = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                           ((uint16_t)chunk->code[i + 2] << 8)));
+                if (i + 3 - EIGS_NARROW(int, boff) == entry_offset) stop_after_backedge = 1;
             }
             i += 3; ops++; non_line_ops++;
             /* Uses r13d/r14 machinery to either chain into native code at
@@ -1006,8 +1006,8 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
             /* The named form is a pre-SET marker. Check its operand
              * even though the emitter generates no instructions for it. */
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
-            uint16_t name_idx = (uint16_t)(chunk->code[i + 1] |
-                                           ((uint16_t)chunk->code[i + 2] << 8));
+            uint16_t name_idx = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                           ((uint16_t)chunk->code[i + 2] << 8)));
             if (!chunk->const_interns || name_idx >= chunk->const_count) {
                 *stop_op = op; *stop_offset = i; break;
             }
@@ -1027,8 +1027,8 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
             /* #262 C.2: 3-byte [op][name_idx:16]. Helper needs chunk->const_interns;
              * has_bail_op forces %r14=chunk. Peeks TOS, no stack change. */
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
-            uint16_t np_idx = (uint16_t)(chunk->code[i + 1] |
-                                         ((uint16_t)chunk->code[i + 2] << 8));
+            uint16_t np_idx = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                         ((uint16_t)chunk->code[i + 2] << 8)));
             if (!chunk->const_interns || np_idx >= chunk->const_count) {
                 *stop_op = op; *stop_offset = i; break;
             }
@@ -1085,8 +1085,8 @@ static size_t jit_estimate_size(int prefix, int needs_env_cache,
     return prologue_baseline + (needs_env_cache ? 35 : 0) +
            (has_bail_op ? 17 : 0) + (needs_frame_cache ? 45 : 0) +
            10 + (has_bail_op ? 11 : 0) +
-           (size_t)prefix * (192 + (has_bail_op ? 6 : 0)) +
-           (size_t)extra_size;
+           EIGS_NARROW(size_t, prefix) * (192 + (has_bail_op ? 6 : 0)) +
+           EIGS_NARROW(size_t, extra_size);
 }
 
 /* ---- x86-64 encoding helpers ---- */
@@ -1113,7 +1113,7 @@ static uint8_t *emit_load_fs_zero_rsi(uint8_t *w) {
  * instead. */
 static uint8_t *emit_mov_fs_disp32_to_rbx(uint8_t *w, int32_t disp) {
     *w++ = 0x64; *w++ = 0x48; *w++ = 0x8B; *w++ = 0x1C; *w++ = 0x25;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 #endif
 
@@ -1125,7 +1125,7 @@ static uint8_t *emit_mov_fs_disp32_to_rbx(uint8_t *w, int32_t disp) {
  * mod=disp32 rm=%rbx, reg=%rax) disp32. */
 static uint8_t *emit_mov_disp32_rbx_to_rax(uint8_t *w, int32_t disp) {
     *w++ = 0x48; *w++ = 0x8B; *w++ = 0x83;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 #if defined(__APPLE__)
@@ -1142,33 +1142,33 @@ static uint8_t *emit_mov_rax_to_rbx(uint8_t *w) {
  * into %rbx. Encoding: 48 (REX.W) 8B 9B disp32. */
 static uint8_t *emit_mov_disp32_rbx_to_rbx(uint8_t *w, int32_t disp) {
     *w++ = 0x48; *w++ = 0x8B; *w++ = 0x9B;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* incl disp32(%rax)  (6 bytes) — increment dword at [rax+disp32].
  * Encoding: FF /0 with ModR/M=10 000 000 (mod=disp32, reg=/0, rm=rax). */
 static uint8_t *emit_incl_disp32_rax(uint8_t *w, int32_t disp) {
     *w++ = 0xFF; *w++ = 0x80;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* decl disp32(%rax)  (6 bytes) — symmetric to emit_incl_disp32_rax.
  * Encoding: FF /1 with ModR/M=10 001 000. */
 static uint8_t *emit_decl_disp32_rax(uint8_t *w, int32_t disp) {
     *w++ = 0xFF; *w++ = 0x88;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* mov disp32(%rbx), %ecx  — load 32-bit (6 bytes) */
 static uint8_t *emit_mov_disp32_rbx_to_ecx(uint8_t *w, int32_t disp) {
     *w++ = 0x8B; *w++ = 0x8B;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* mov %ecx, disp32(%rbx)  — store 32-bit (6 bytes) */
 static uint8_t *emit_mov_ecx_to_disp32_rbx(uint8_t *w, int32_t disp) {
     *w++ = 0x89; *w++ = 0x8B;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* movabs $imm64, %rax  (10 bytes) */
@@ -1180,22 +1180,22 @@ static uint8_t *emit_movabs_rax(uint8_t *w, uint64_t imm) {
 /* mov %rax, disp32(%rbx, %rcx, 8)  — store 64-bit at stack[sp] (8 bytes) */
 static uint8_t *emit_store_rax_at_stack(uint8_t *w, int32_t off_stack) {
     *w++ = 0x48; *w++ = 0x89; *w++ = 0x84; *w++ = 0xCB;
-    return emit_u32(w, (uint32_t)off_stack);
+    return emit_u32(w, eigs_i32_bits(off_stack));
 }
 
 /* movl $imm32, disp32(%rbx)  (10 bytes) */
 static uint8_t *emit_movl_imm_at_disp32_rbx(uint8_t *w, int32_t disp,
                                             int32_t value) {
     *w++ = 0xC7; *w++ = 0x83;
-    w = emit_u32(w, (uint32_t)disp);
-    return emit_u32(w, (uint32_t)value);
+    w = emit_u32(w, eigs_i32_bits(disp));
+    return emit_u32(w, eigs_i32_bits(value));
 }
 
 /* movl $imm32, (%rax)  (6 bytes) — store immediate to *(int32_t*)%rax. Used to
  * stamp a global whose address was just baked into %rax via movabs. */
 static uint8_t *emit_movl_imm_at_rax(uint8_t *w, int32_t value) {
     *w++ = 0xC7; *w++ = 0x00;
-    return emit_u32(w, (uint32_t)value);
+    return emit_u32(w, eigs_i32_bits(value));
 }
 
 /* inc %ecx (2 bytes) */
@@ -1212,7 +1212,7 @@ static uint8_t *emit_movabs_rdi(uint8_t *w, uint64_t imm) {
 /* lock addl $1, disp32(%rdi)  — atomic refcount increment (8 bytes) */
 static uint8_t *emit_lock_addl_1_disp32_rdi(uint8_t *w, int32_t disp) {
     *w++ = 0xF0; *w++ = 0x83; *w++ = 0x87;
-    w = emit_u32(w, (uint32_t)disp);
+    w = emit_u32(w, eigs_i32_bits(disp));
     *w++ = 0x01;
     return w;
 }
@@ -1220,18 +1220,18 @@ static uint8_t *emit_lock_addl_1_disp32_rdi(uint8_t *w, int32_t disp) {
 /* mov disp32(%rbx), %eax   — load 32-bit (6 bytes) */
 static uint8_t *emit_mov_disp32_rbx_to_eax(uint8_t *w, int32_t disp) {
     *w++ = 0x8B; *w++ = 0x83;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* #1425: 32-bit stores for the scoped line caches. %eax/%rdx are scratch. */
 static uint8_t *emit_mov_eax_to_disp32_rbx(uint8_t *w, int32_t disp) {
     *w++ = 0x89; *w++ = 0x83;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 static uint8_t *emit_mov_disp32_rbx_to_edx(uint8_t *w, int32_t disp) {
     *w++ = 0x8B; *w++ = 0x93;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* dec %eax (2 bytes) */
@@ -1240,13 +1240,13 @@ static uint8_t *emit_dec_eax(uint8_t *w) { *w++ = 0xFF; *w++ = 0xC8; return w; }
 /* imul $imm32, %rax, %rax  (7 bytes) */
 static uint8_t *emit_imul_imm32_rax(uint8_t *w, int32_t imm) {
     *w++ = 0x48; *w++ = 0x69; *w++ = 0xC0;
-    return emit_u32(w, (uint32_t)imm);
+    return emit_u32(w, eigs_i32_bits(imm));
 }
 
 /* lea disp32(%rbx, %rax, 1), %r12   — &g_vm.frames[fc-1] (8 bytes) */
 static uint8_t *emit_lea_rbx_rax_to_r12(uint8_t *w, int32_t disp) {
     *w++ = 0x4C; *w++ = 0x8D; *w++ = 0xA4; *w++ = 0x03;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* mov disp32(%r12), %r12   — chase pointer through frame->fn_env then
@@ -1254,14 +1254,14 @@ static uint8_t *emit_lea_rbx_rax_to_r12(uint8_t *w, int32_t disp) {
  * We always use disp32 since field offsets may be large. */
 static uint8_t *emit_mov_disp32_r12_to_r12(uint8_t *w, int32_t disp) {
     *w++ = 0x4D; *w++ = 0x8B; *w++ = 0xA4; *w++ = 0x24;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* mov disp32(%r12), %rax   — load 8-byte slot from cached values base
  * at compile-time-known offset (9 bytes). */
 static uint8_t *emit_mov_disp32_r12_to_rax(uint8_t *w, int32_t disp) {
     *w++ = 0x49; *w++ = 0x8B; *w++ = 0x84; *w++ = 0x24;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* mov %rax, %rdx  (3 bytes) */
@@ -1292,7 +1292,7 @@ static uint8_t *emit_cmp_imm32_edx(uint8_t *w, uint32_t imm) {
 /* testb $1, disp32(%rdi)  (7 bytes) */
 static uint8_t *emit_testb_1_disp32_rdi(uint8_t *w, int32_t disp) {
     *w++ = 0xF6; *w++ = 0x87;
-    w = emit_u32(w, (uint32_t)disp);
+    w = emit_u32(w, eigs_i32_bits(disp));
     *w++ = 0x01;
     return w;
 }
@@ -1314,19 +1314,19 @@ static uint8_t *emit_jg_rel8(uint8_t *w, uint8_t **patch) {
  * stack[sp-k]. */
 static uint8_t *emit_load_stack_to_rax(uint8_t *w, int32_t disp) {
     *w++ = 0x48; *w++ = 0x8B; *w++ = 0x84; *w++ = 0xCB;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* mov disp32(%r12), %rsi  — load 8 bytes from values[]+slot (9 bytes) */
 static uint8_t *emit_mov_disp32_r12_to_rsi(uint8_t *w, int32_t disp) {
     *w++ = 0x49; *w++ = 0x8B; *w++ = 0xB4; *w++ = 0x24;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* mov %rax, disp32(%r12)  — store 8 bytes to values[]+slot (9 bytes) */
 static uint8_t *emit_mov_rax_to_disp32_r12(uint8_t *w, int32_t disp) {
     *w++ = 0x49; *w++ = 0x89; *w++ = 0x84; *w++ = 0x24;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* mov %rsi, %rdx (3 bytes) */
@@ -1341,7 +1341,7 @@ static uint8_t *emit_mov_rsi_rdi(uint8_t *w) {
 /* lock subl $1, disp32(%rdi)  — atomic refcount decrement (8 bytes) */
 static uint8_t *emit_lock_subl_1_disp32_rdi(uint8_t *w, int32_t disp) {
     *w++ = 0xF0; *w++ = 0x83; *w++ = 0xAF;
-    w = emit_u32(w, (uint32_t)disp);
+    w = emit_u32(w, eigs_i32_bits(disp));
     *w++ = 0x01;
     return w;
 }
@@ -1374,10 +1374,10 @@ static uint8_t *emit_conditional_incref_rax(uint8_t *w, int *bail) {
     w = emit_mov_rax_rdi(w);
     w = emit_shl_16_rdi(w);
     w = emit_shr_16_rdi(w);
-    w = emit_lock_addl_1_disp32_rdi(w, (int32_t)offsetof(Value, refcount));
-    int jb_rel = (int)(w - jb_after);
+    w = emit_lock_addl_1_disp32_rdi(w, EIGS_NARROW(int32_t, offsetof(Value, refcount)));
+    int jb_rel = EIGS_NARROW(int, w - jb_after);
     if (jb_rel > 127) { *bail = 1; return w; }
-    *jb_patch = (uint8_t)jb_rel;
+    *jb_patch = EIGS_NARROW(uint8_t, jb_rel & 255);
     return w;
 }
 
@@ -1437,7 +1437,7 @@ static uint8_t *emit_mov_imm32_r13d(uint8_t *w, uint32_t imm) {
 /* mov %r13d, disp32(%r14)  (7 bytes) — write advance to chunk. */
 static uint8_t *emit_mov_r13d_to_disp32_r14(uint8_t *w, int32_t disp) {
     *w++ = 0x45; *w++ = 0x89; *w++ = 0xAE;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* movabs $imm64, %rsi  (10 bytes) — generic 64-bit immediate to rsi. */
@@ -1477,13 +1477,13 @@ static uint8_t *emit_mov_rdx_rsi(uint8_t *w) {
 /* mov disp32(%rbx, %rcx, 8), %rdx  (8 bytes) — load stack slot to rdx. */
 static uint8_t *emit_load_stack_to_rdx(uint8_t *w, int32_t disp) {
     *w++ = 0x48; *w++ = 0x8B; *w++ = 0x94; *w++ = 0xCB;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* mov %rax, disp32(%rbx, %rcx, 8)  (8 bytes) — store at offset+sp*8. */
 static uint8_t *emit_store_rax_at_disp_stack(uint8_t *w, int32_t disp) {
     *w++ = 0x48; *w++ = 0x89; *w++ = 0x84; *w++ = 0xCB;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* movq %rax, %xmm0  (5 bytes): 66 48 0F 6E C0 */
@@ -1571,7 +1571,7 @@ static uint8_t *emit_cvtsi2sd_rax_xmm0(uint8_t *w) {
  * stack[sp-k]. Pair with disp = off_stack - k*8. (8 bytes) */
 static uint8_t *emit_store_rdx_at_disp_stack(uint8_t *w, int32_t disp) {
     *w++ = 0x48; *w++ = 0x89; *w++ = 0x94; *w++ = 0xCB;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* ucomisd %xmm0, %xmm1  (4 bytes: 66 0F 2E C8) — AT&T order: compares
@@ -1624,7 +1624,7 @@ static uint8_t *emit_jne_rel32(uint8_t *w, uint8_t **patch) {
  * `patch` is the address of the 4-byte displacement (returned by the
  * emit_* function). `target` is the destination address. */
 static void patch_rel32(uint8_t *patch, uint8_t *target) {
-    int32_t disp = (int32_t)(target - (patch + 4));
+    int32_t disp = EIGS_NARROW(int32_t, (target - (patch + 4)));
     memcpy(patch, &disp, 4);
 }
 
@@ -1692,31 +1692,31 @@ static uint8_t *emit_pop_r15(uint8_t *w)   { *w++=0x41; *w++=0x5F; return w; }
 /* lea disp32(%rbx, %rax, 1), %r15  — &g_vm.frames[fc-1] (8 bytes). */
 static uint8_t *emit_lea_rbx_rax_to_r15(uint8_t *w, int32_t disp) {
     *w++ = 0x4C; *w++ = 0x8D; *w++ = 0xBC; *w++ = 0x03;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* mov disp32(%r15), %r12  (7 bytes) — derive fn_env from cached frame. */
 static uint8_t *emit_mov_disp32_r15_to_r12(uint8_t *w, int32_t disp) {
     *w++ = 0x4D; *w++ = 0x8B; *w++ = 0xA7;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* mov disp32(%r15), %rdx  (7 bytes) — load frame->env / frame->fn_env. */
 static uint8_t *emit_mov_disp32_r15_to_rdx(uint8_t *w, int32_t disp) {
     *w++ = 0x49; *w++ = 0x8B; *w++ = 0x97;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* mov disp32(%rbx, %rcx, 8), %rdi  (8 bytes) — stack slot → %rdi. */
 static uint8_t *emit_load_stack_to_rdi(uint8_t *w, int32_t disp) {
     *w++ = 0x48; *w++ = 0x8B; *w++ = 0xBC; *w++ = 0xCB;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* mov disp32(%rbx, %rcx, 8), %r8  (8 bytes) — stack slot → %r8. */
 static uint8_t *emit_load_stack_to_r8(uint8_t *w, int32_t disp) {
     *w++ = 0x4C; *w++ = 0x8B; *w++ = 0x84; *w++ = 0xCB;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* sub $imm8, %ecx  (3 bytes) — drop multiple stack slots at once. */
@@ -1728,7 +1728,7 @@ static uint8_t *emit_sub_imm8_ecx(uint8_t *w, uint8_t imm) {
 static uint8_t *emit_cmpl_imm32_disp32_rdi(uint8_t *w, int32_t disp,
                                            uint32_t imm) {
     *w++ = 0x81; *w++ = 0xBF;
-    w = emit_u32(w, (uint32_t)disp);
+    w = emit_u32(w, eigs_i32_bits(disp));
     return emit_u32(w, imm);
 }
 
@@ -1741,7 +1741,7 @@ static uint8_t *emit_jp_rel32(uint8_t *w, uint8_t **patch) {
 /* mov disp32(%rdi), %rsi  (7 bytes) — buffer data pointer. */
 static uint8_t *emit_mov_disp32_rdi_to_rsi(uint8_t *w, int32_t disp) {
     *w++ = 0x48; *w++ = 0x8B; *w++ = 0xB7;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 /* movsd %xmm0, (%rsi, %r8, 8)  (6 bytes) — buffer element store. */
 static uint8_t *emit_movsd_xmm0_to_rsi_r8_8(uint8_t *w) {
@@ -1752,12 +1752,12 @@ static uint8_t *emit_movsd_xmm0_to_rsi_r8_8(uint8_t *w) {
 /* cmp %rdx, disp32(%rax)  (7 bytes) — IC starting_env identity check. */
 static uint8_t *emit_cmp_rdx_disp32_rax(uint8_t *w, int32_t disp) {
     *w++ = 0x48; *w++ = 0x39; *w++ = 0x90;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 /* cmp %rdx, disp32(%r15) — active env versus the cached function/module home. */
 static uint8_t *emit_cmp_rdx_disp32_r15(uint8_t *w, int32_t disp) {
     *w++ = 0x49; *w++ = 0x39; *w++ = 0x97;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 /* mov disp32(%rdx), %rsi  (7 bytes) — env->binding_version load.
  * #1674 round 2: binding_version is uint64 now, so this is a REX.W 64-bit load
@@ -1765,26 +1765,26 @@ static uint8_t *emit_cmp_rdx_disp32_r15(uint8_t *w, int32_t disp) {
  * EnvIC.{starting,target}_ver would be a silent-wrong truncation. */
 static uint8_t *emit_mov_disp32_rdx_to_rsi(uint8_t *w, int32_t disp) {
     *w++ = 0x48; *w++ = 0x8B; *w++ = 0xB2;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 /* cmp %rsi, disp32(%rax)  (7 bytes) — IC version compare.
  * #1674 round 2: REX.W 64-bit compare against EnvIC.{starting,target}_ver
  * (uint64), matching the 64-bit binding_version load above. */
 static uint8_t *emit_cmp_rsi_disp32_rax(uint8_t *w, int32_t disp) {
     *w++ = 0x48; *w++ = 0x39; *w++ = 0xB0;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 /* cmpb $imm8, disp32(%rax)  (8 bytes) — IC walk_depth check. */
 static uint8_t *emit_cmpb_imm8_disp32_rax(uint8_t *w, int32_t disp,
                                           uint8_t imm) {
     *w++ = 0x80; *w++ = 0xB8;
-    w = emit_u32(w, (uint32_t)disp);
+    w = emit_u32(w, eigs_i32_bits(disp));
     *w++ = imm; return w;
 }
 /* mov disp32(%rdx), %rdx  (7 bytes) — env->parent chase. */
 static uint8_t *emit_mov_disp32_rdx_to_rdx(uint8_t *w, int32_t disp) {
     *w++ = 0x48; *w++ = 0x8B; *w++ = 0x92;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 /* test %rdx, %rdx  (3 bytes) — NULL-parent check. */
 static uint8_t *emit_test_rdx_rdx(uint8_t *w) {
@@ -1793,7 +1793,7 @@ static uint8_t *emit_test_rdx_rdx(uint8_t *w) {
 /* mov disp32(%rax), %esi  (6 bytes) — IC slot_idx load (GET). */
 static uint8_t *emit_mov_disp32_rax_to_esi(uint8_t *w, int32_t disp) {
     *w++ = 0x8B; *w++ = 0xB0;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 /* mov (%rdx, %rsi, 8), %rax  (4 bytes) — values[slot_idx] load. */
 static uint8_t *emit_mov_rdx_rsi8_to_rax(uint8_t *w) {
@@ -1802,12 +1802,12 @@ static uint8_t *emit_mov_rdx_rsi8_to_rax(uint8_t *w) {
 /* mov disp32(%rax), %r9d  (7 bytes) — IC slot_idx load (SET). */
 static uint8_t *emit_mov_disp32_rax_to_r9d(uint8_t *w, int32_t disp) {
     *w++ = 0x44; *w++ = 0x8B; *w++ = 0x88;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 /* mov disp32(%rdx), %r10  (7 bytes) — env->values base (SET). */
 static uint8_t *emit_mov_disp32_rdx_to_r10(uint8_t *w, int32_t disp) {
     *w++ = 0x4C; *w++ = 0x8B; *w++ = 0x92;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 /* mov (%r10, %r9, 8), %rsi  (4 bytes) — old slot load. */
 static uint8_t *emit_mov_r10_r9_8_to_rsi(uint8_t *w) {
@@ -1832,7 +1832,7 @@ static uint8_t *emit_mov_r8_rdi(uint8_t *w) {
 /* mov disp32(%rdx), %rdi  (7 bytes) — env->assign_counts load. */
 static uint8_t *emit_mov_disp32_rdx_to_rdi(uint8_t *w, int32_t disp) {
     *w++ = 0x48; *w++ = 0x8B; *w++ = 0xBA;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 /* test %rdi, %rdi  (3 bytes) */
 static uint8_t *emit_test_rdi_rdi(uint8_t *w) {
@@ -1910,7 +1910,7 @@ static uint8_t *emit_xor_1_rax(uint8_t *w) {
 static void patch_rel8_to(uint8_t *p, uint8_t *target, int *abort_flag) {
     long rel = (long)(target - (p + 1));
     if (rel > 127 || rel < -128) { *abort_flag = 1; return; }
-    *p = (uint8_t)(int8_t)rel;
+    *p = EIGS_NARROW(uint8_t, EIGS_NARROW(int8_t, rel) & 255);
 }
 /* Branch to *patch unless %rax holds a TAG_BOOL slot. Clobbers %rsi. */
 static uint8_t *emit_jump_unless_bool_rax(uint8_t *w, uint8_t **patch) {
@@ -1960,7 +1960,7 @@ static uint8_t *emit_jle_rel8(uint8_t *w, uint8_t **patch) {
  * arms use the free_value push-%rcx alignment wrapper. Clobbers
  * %rax/%rdx/%rdi/%rsi. Sets *bail=1 on rel8 overflow. */
 static uint8_t *emit_decref_tail_rdi(uint8_t *w, int *bail, int with_hook) {
-    w = emit_lock_subl_1_disp32_rdi(w, (int32_t)offsetof(Value, refcount));
+    w = emit_lock_subl_1_disp32_rdi(w, EIGS_NARROW(int32_t, offsetof(Value, refcount)));
 
     if (!with_hook) {
         /* Pre-#728 shape: rc>0 skips straight past the free arm. */
@@ -1971,9 +1971,9 @@ static uint8_t *emit_decref_tail_rdi(uint8_t *w, int *bail, int with_hook) {
         w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&free_value);
         w = emit_call_rax(w);
         w = emit_pop_rcx(w);
-        int jg_rel = (int)(w - jg_after);
+        int jg_rel = EIGS_NARROW(int, w - jg_after);
         if (jg_rel > 127) { *bail = 1; return w; }
-        *jg_p = (uint8_t)jg_rel;
+        *jg_p = EIGS_NARROW(uint8_t, jg_rel & 255);
         return w;
     }
 
@@ -1981,17 +1981,17 @@ static uint8_t *emit_decref_tail_rdi(uint8_t *w, int *bail, int with_hook) {
     w = emit_jle_rel8(w, &jle_p);
     uint8_t *jle_after = w;
     /* rc survived: #307 hook arm. */
-    w = emit_cmpl_imm32_disp32_rdi(w, (int32_t)offsetof(Value, type),
-                                   (uint32_t)VAL_LIST);
+    w = emit_cmpl_imm32_disp32_rdi(w, EIGS_NARROW(int32_t, offsetof(Value, type)),
+                                   EIGS_NARROW(uint32_t, VAL_LIST));
     w = emit_je_rel8(w, &je_p);
     uint8_t *je_after = w;
-    w = emit_cmpl_imm32_disp32_rdi(w, (int32_t)offsetof(Value, type),
-                                   (uint32_t)VAL_DICT);
+    w = emit_cmpl_imm32_disp32_rdi(w, EIGS_NARROW(int32_t, offsetof(Value, type)),
+                                   EIGS_NARROW(uint32_t, VAL_DICT));
     w = emit_jnz_rel8(w, &jne_p);   /* jne == jnz */
     uint8_t *jne_after = w;
     /* .note: */
-    int je_rel = (int)(w - je_after);
-    w = emit_testb_1_disp32_rdi(w, (int32_t)offsetof(Value, gc_buffered));
+    int je_rel = EIGS_NARROW(int, w - je_after);
+    w = emit_testb_1_disp32_rdi(w, EIGS_NARROW(int32_t, offsetof(Value, gc_buffered)));
     w = emit_jnz_rel8(w, &jnz_buf_p);
     uint8_t *jnz_buf_after = w;
     w = emit_push_rcx(w);
@@ -2001,24 +2001,24 @@ static uint8_t *emit_decref_tail_rdi(uint8_t *w, int *bail, int with_hook) {
     w = emit_jmp_rel8(w, &jmp_p);
     uint8_t *jmp_after = w;
     /* .free: refcount hit 0 — free_value(%rdi). */
-    int jle_rel = (int)(w - jle_after);
+    int jle_rel = EIGS_NARROW(int, w - jle_after);
     w = emit_push_rcx(w);
     w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&free_value);
     w = emit_call_rax(w);
     w = emit_pop_rcx(w);
     /* .skip: */
-    int jne_rel  = (int)(w - jne_after);
-    int jnz_buf_rel = (int)(w - jnz_buf_after);
-    int jmp_rel  = (int)(w - jmp_after);
+    int jne_rel  = EIGS_NARROW(int, w - jne_after);
+    int jnz_buf_rel = EIGS_NARROW(int, w - jnz_buf_after);
+    int jmp_rel  = EIGS_NARROW(int, w - jmp_after);
     if (jle_rel > 127 || je_rel > 127 ||
         jne_rel > 127 || jnz_buf_rel > 127 || jmp_rel > 127) {
         *bail = 1; return w;
     }
-    *jle_p = (uint8_t)jle_rel;
-    *je_p  = (uint8_t)je_rel;
-    *jne_p = (uint8_t)jne_rel;
-    *jnz_buf_p = (uint8_t)jnz_buf_rel;
-    *jmp_p = (uint8_t)jmp_rel;
+    *jle_p = EIGS_NARROW(uint8_t, jle_rel & 255);
+    *je_p  = EIGS_NARROW(uint8_t, je_rel & 255);
+    *jne_p = EIGS_NARROW(uint8_t, jne_rel & 255);
+    *jnz_buf_p = EIGS_NARROW(uint8_t, jnz_buf_rel & 255);
+    *jmp_p = EIGS_NARROW(uint8_t, jmp_rel & 255);
     return w;
 }
 
@@ -2042,9 +2042,9 @@ static uint8_t *emit_conditional_decref_rsi_hook(uint8_t *w, int *bail,
     w = emit_shl_16_rdi(w);
     w = emit_shr_16_rdi(w);
     w = emit_decref_tail_rdi(w, bail, with_hook);
-    int jb_rel = (int)(w - jb_after);
+    int jb_rel = EIGS_NARROW(int, w - jb_after);
     if (jb_rel > 127) { *bail = 1; return w; }
-    *jb_patch = (uint8_t)jb_rel;
+    *jb_patch = EIGS_NARROW(uint8_t, jb_rel & 255);
     return w;
 }
 /* Hookless variant: only for decrefs whose value is type-guarded away
@@ -2081,29 +2081,29 @@ static uint8_t *emit_and_imm32_eax(uint8_t *w, uint32_t imm) {
  * `mov %fs:0, %rsi` and addresses g_dict_cache_tpoff off that. */
 static uint8_t *emit_lea_rsi_rax_to_rsi(uint8_t *w, int32_t disp) {
     *w++ = 0x48; *w++ = 0x8D; *w++ = 0xB4; *w++ = 0x06;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 /* cmp %rdi, disp32(%rsi)  (7 bytes) — ce->dict == dict. */
 static uint8_t *emit_cmp_rdi_disp32_rsi(uint8_t *w, int32_t disp) {
     *w++ = 0x48; *w++ = 0x39; *w++ = 0xBE;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 /* cmpl $imm32, disp32(%rsi)  (10 bytes) — ce->hash check. */
 static uint8_t *emit_cmpl_imm32_disp32_rsi(uint8_t *w, int32_t disp,
                                            uint32_t imm) {
     *w++ = 0x81; *w++ = 0xBE;
-    w = emit_u32(w, (uint32_t)disp);
+    w = emit_u32(w, eigs_i32_bits(disp));
     return emit_u32(w, imm);
 }
 /* mov disp32(%rsi), %edx  (6 bytes) — ce->index. */
 static uint8_t *emit_mov_disp32_rsi_to_edx(uint8_t *w, int32_t disp) {
     *w++ = 0x8B; *w++ = 0x96;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 /* cmp disp32(%rdi), %edx  (6 bytes) — edx - dict->count, signed. */
 static uint8_t *emit_cmp_disp32_rdi_edx(uint8_t *w, int32_t disp) {
     *w++ = 0x3B; *w++ = 0x97;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 /* jge rel32  (6 bytes): 0F 8D — index >= count → miss. */
 static uint8_t *emit_jge_rel32(uint8_t *w, uint8_t **patch) {
@@ -2114,7 +2114,7 @@ static uint8_t *emit_jge_rel32(uint8_t *w, uint8_t **patch) {
 /* mov disp32(%rdi), %rax  (7 bytes) — keys/vals array base. */
 static uint8_t *emit_mov_disp32_rdi_to_rax(uint8_t *w, int32_t disp) {
     *w++ = 0x48; *w++ = 0x8B; *w++ = 0x87;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 /* mov (%rax, %rdx, 8), %rax  (4 bytes) — keys[i] / vals[i]. */
 static uint8_t *emit_mov_rax_rdx8_to_rax(uint8_t *w) {
@@ -2128,19 +2128,19 @@ static uint8_t *emit_cmp_rsi_rax(uint8_t *w) {
 static uint8_t *emit_cmpl_imm32_disp32_rax(uint8_t *w, int32_t disp,
                                            uint32_t imm) {
     *w++ = 0x81; *w++ = 0xB8;
-    w = emit_u32(w, (uint32_t)disp);
+    w = emit_u32(w, eigs_i32_bits(disp));
     return emit_u32(w, imm);
 }
 /* mov disp32(%rax), %rax  (7 bytes) — load data.num bits (== the
  * immediate slot encoding for an untracked number). */
 static uint8_t *emit_mov_disp32_rax_to_rax(uint8_t *w, int32_t disp) {
     *w++ = 0x48; *w++ = 0x8B; *w++ = 0x80;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 /* mov disp32(%r12), %rdi  (9 bytes) — fn_env values[slot] → %rdi. */
 static uint8_t *emit_mov_disp32_r12_to_rdi(uint8_t *w, int32_t disp) {
     *w++ = 0x49; *w++ = 0x8B; *w++ = 0xBC; *w++ = 0x24;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* lea (%rax,%rdx,8), %r8  (4 bytes: 4C 8D 04 D0) — &vals[i]. */
@@ -2180,18 +2180,18 @@ static uint8_t *emit_dict_cache_probe(uint8_t *w, uint32_t h, const char *key,
     w = emit_jne_rel32(w, &slow_p[*slow_n]); (*slow_n)++;
     w = emit_shl_16_rdi(w);
     w = emit_shr_16_rdi(w);
-    w = emit_cmpl_imm32_disp32_rdi(w, (int32_t)offsetof(Value, type),
-                                   (uint32_t)VAL_DICT);
+    w = emit_cmpl_imm32_disp32_rdi(w, EIGS_NARROW(int32_t, offsetof(Value, type)),
+                                   EIGS_NARROW(uint32_t, VAL_DICT));
     w = emit_jne_rel32(w, &slow_p[*slow_n]); (*slow_n)++;
     /* #1057: bail on a module namespace — see the header comment. */
-    w = emit_testb_1_disp32_rdi(w, (int32_t)offsetof(Value, module_ns));
+    w = emit_testb_1_disp32_rdi(w, EIGS_NARROW(int32_t, offsetof(Value, module_ns)));
     w = emit_jne_rel32(w, &slow_p[*slow_n]); (*slow_n)++;
     w = emit_mov_edi_eax(w);
     w = emit_xor_imm32_eax(w, h);
-    w = emit_and_imm32_eax(w, (uint32_t)g_layout.dcache_mask);
+    w = emit_and_imm32_eax(w, EIGS_NARROW(uint32_t, g_layout.dcache_mask));
     w = emit_shl_5_rax(w);
     w = emit_load_fs_zero_rsi(w);
-    w = emit_lea_rsi_rax_to_rsi(w, (int32_t)g_layout.g_dict_cache_tpoff);
+    w = emit_lea_rsi_rax_to_rsi(w, EIGS_NARROW(int32_t, g_layout.g_dict_cache_tpoff));
     /* Stage 5h: 2-way probe. Way 0 mismatch falls through to way 1;
      * way 1 mismatch goes to the helper (which inserts via the C-side
      * LRU shift, so a settled alternating pair hits both ways here). */
@@ -2205,24 +2205,24 @@ static uint8_t *emit_dict_cache_probe(uint8_t *w, uint32_t h, const char *key,
         uint8_t *try1_b_after = w;
         w = emit_jmp_rel8(w, &hit_p);
         uint8_t *hit_after = w;
-        *try1_a = (uint8_t)(w - try1_a_after);
-        *try1_b = (uint8_t)(w - try1_b_after);
+        *try1_a = EIGS_NARROW(uint8_t, w - try1_a_after);
+        *try1_b = EIGS_NARROW(uint8_t, w - try1_b_after);
         w = emit_add_16_rsi(w);
         w = emit_cmp_rdi_disp32_rsi(w, g_layout.off_dcache_dict);
         w = emit_jne_rel32(w, &slow_p[*slow_n]); (*slow_n)++;
         w = emit_cmpl_imm32_disp32_rsi(w, g_layout.off_dcache_hash, h);
         w = emit_jne_rel32(w, &slow_p[*slow_n]); (*slow_n)++;
-        *hit_p = (uint8_t)(w - hit_after);
+        *hit_p = EIGS_NARROW(uint8_t, w - hit_after);
     }
     w = emit_mov_disp32_rsi_to_edx(w, g_layout.off_dcache_index);
-    w = emit_cmp_disp32_rdi_edx(w, (int32_t)offsetof(Value, data.dict.count));
+    w = emit_cmp_disp32_rdi_edx(w, EIGS_NARROW(int32_t, offsetof(Value, data.dict.count)));
     w = emit_jge_rel32(w, &slow_p[*slow_n]); (*slow_n)++;
-    w = emit_mov_disp32_rdi_to_rax(w, (int32_t)offsetof(Value, data.dict.keys));
+    w = emit_mov_disp32_rdi_to_rax(w, EIGS_NARROW(int32_t, offsetof(Value, data.dict.keys)));
     w = emit_mov_rax_rdx8_to_rax(w);
     w = emit_movabs_rsi(w, (uint64_t)(uintptr_t)key);
     w = emit_cmp_rsi_rax(w);
     w = emit_jne_rel32(w, &slow_p[*slow_n]); (*slow_n)++;
-    w = emit_mov_disp32_rdi_to_rax(w, (int32_t)offsetof(Value, data.dict.vals));
+    w = emit_mov_disp32_rdi_to_rax(w, EIGS_NARROW(int32_t, offsetof(Value, data.dict.vals)));
     w = emit_lea_rax_rdx8_to_r8(w);
     w = emit_mov_r8_mem_to_rax(w);
     return w;
@@ -2316,12 +2316,12 @@ static uint8_t *emit_cmp_imm8_eax(uint8_t *w, uint8_t imm) {
 /* mov %rax, disp32(%rdi)  (7 bytes) — SET_LOCAL in-place data.num. */
 static uint8_t *emit_mov_rax_to_disp32_rdi(uint8_t *w, int32_t disp) {
     *w++ = 0x48; *w++ = 0x89; *w++ = 0x87;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 /* mov disp32(%rdi), %rdx  (7 bytes) — tracked operand data.num → %rdx. */
 static uint8_t *emit_mov_disp32_rdi_to_rdx(uint8_t *w, int32_t disp) {
     *w++ = 0x48; *w++ = 0x8B; *w++ = 0x97;
-    return emit_u32(w, (uint32_t)disp);
+    return emit_u32(w, eigs_i32_bits(disp));
 }
 
 /* Stage 5e: numeric-operand loader for the arith/compare templates.
@@ -2358,18 +2358,18 @@ static uint8_t *emit_load_numeric_operand(uint8_t *w, int is_b,
     w = is_b ? emit_mov_rax_rdi(w) : emit_mov_rdx_rdi(w);
     w = emit_shl_16_rdi(w);
     w = emit_shr_16_rdi(w);
-    w = emit_cmpl_imm32_disp32_rdi(w, (int32_t)offsetof(Value, type),
-                                   (uint32_t)VAL_FLOAT);
+    w = emit_cmpl_imm32_disp32_rdi(w, EIGS_NARROW(int32_t, offsetof(Value, type)),
+                                   EIGS_NARROW(uint32_t, VAL_FLOAT));
     w = emit_jne_rel32(w, &lp[*lp_n]); (*lp_n)++;
-    w = emit_cmpl_imm32_disp32_rdi(w, (int32_t)offsetof(Value, refcount), 2);
+    w = emit_cmpl_imm32_disp32_rdi(w, EIGS_NARROW(int32_t, offsetof(Value, refcount)), 2);
     w = emit_jl_rel32(w, &lp[*lp_n]); (*lp_n)++;
     w = is_b ? emit_mov_disp32_rdi_to_rax(w, (int32_t)VAL_F64_OFFSET)
              : emit_mov_disp32_rdi_to_rdx(w, (int32_t)VAL_F64_OFFSET);
     /* .imm: bits (immediate or loaded data.num) → xmm. */
     {
-        int rel = (int)(w - imm_after);
+        int rel = EIGS_NARROW(int, w - imm_after);
         if (rel > 127) { *abort_flag = 1; return w; }
-        *imm_jb = (uint8_t)rel;
+        *imm_jb = EIGS_NARROW(uint8_t, rel & 255);
     }
     w = is_b ? emit_movq_rax_xmm0(w) : emit_movq_rdx_xmm1(w);
     return w;
@@ -2539,7 +2539,7 @@ static uint8_t *emit_buffer_operand(uint8_t *w, int index, uint8_t **slow, int *
 static uint8_t *emit_buffer_index(uint8_t *w, uint8_t **slow, int *n) {
     w = emit_buffer_operand(w, 1, slow, n);
     *w++ = 0x8B; *w++ = 0xB7; /* mov count(%rdi),%esi */
-    w = emit_u32(w, (uint32_t)offsetof(Value, data.buffer.count));
+    w = emit_u32(w, EIGS_NARROW(uint32_t, offsetof(Value, data.buffer.count)));
     *w++ = 0x4D; *w++ = 0x85; *w++ = 0xC0; /* test %r8,%r8 */
     *w++ = 0x79; *w++ = 3;                 /* jns past add */
     *w++ = 0x49; *w++ = 0x01; *w++ = 0xF0; /* add %rsi,%r8 */
@@ -2708,7 +2708,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
         long pages = 256;
         { const char *e = getenv("EIGS_JIT_CACHE_PAGES");
           if (e) { long v = atol(e); if (v > 0) pages = v; } }
-        g_jit_cache = jit_cache_new((size_t)pages); /* 256 pages = 1 MB */
+        g_jit_cache = jit_cache_new(EIGS_NARROW(size_t, pages)); /* 256 pages = 1 MB */
         if (!g_jit_cache) {
             *out_state = 1;
             *out_code = NULL;
@@ -2766,7 +2766,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
     JitPendingSlots pending;
     JitReservation pending_table = {.name = "pending", .capacity = JIT_PATCH_CAPACITY};
     if (prefix > 0) {
-        byte_to_native = malloc((size_t)prefix * sizeof(int));
+        byte_to_native = malloc(EIGS_NARROW(size_t, prefix) * sizeof(int));
         if (!byte_to_native) goto finish_emission;
         for (int k = 0; k < prefix; k++) byte_to_native[k] = -1;
     }
@@ -2819,7 +2819,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
     w = emit_pop_rcx(w);
     w = emit_mov_rax_to_rbx(w);
 #else
-    w = emit_mov_fs_disp32_to_rbx(w, (int32_t)g_layout.eigs_current_tpoff);
+    w = emit_mov_fs_disp32_to_rbx(w, EIGS_NARROW(int32_t, g_layout.eigs_current_tpoff));
 #endif
     w = emit_mov_disp32_rbx_to_rbx(w, g_layout.off_thread_vm);
     w = emit_mov_disp32_rbx_to_ecx(w, g_layout.off_sp);         /* mov sp, %ecx */
@@ -2864,7 +2864,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
          * emitting the op; backward JUMP_BACK to byte 0 thus lands at
          * the start of the body (after env-cache setup), not at the
          * thunk prologue — re-running the prologue would clobber %rcx. */
-        if (byte_to_native) byte_to_native[i] = (int)(w - code);
+        if (byte_to_native) byte_to_native[i] = EIGS_NARROW(int, w - code);
         /* At a forward-jump target a different predecessor can leave a
          * heap reference. Clear the fall-through ownership information
          * so a merged POP releases that reference (#231). */
@@ -2904,8 +2904,8 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_inc_ecx(w);
             i += 1;
         } else if (op == OP_CONST || op == OP_INT_CONST) {
-            uint16_t idx = (uint16_t)(chunk->code[i + 1] |
-                                      ((uint16_t)chunk->code[i + 2] << 8));
+            uint16_t idx = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                      ((uint16_t)chunk->code[i + 2] << 8)));
             Value *v = chunk->constants[idx];
             uint64_t bits;
             int needs_incref = 0;
@@ -2934,17 +2934,17 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             if (needs_incref) {
                 w = emit_movabs_rdi(w, (uint64_t)(uintptr_t)v);
                 w = emit_lock_addl_1_disp32_rdi(
-                        w, (int32_t)offsetof(Value, refcount));
+                        w, EIGS_NARROW(int32_t, offsetof(Value, refcount)));
             }
             i += 3;
         } else if (op == OP_GET_LOCAL) {
-            uint16_t slot = (uint16_t)(chunk->code[i + 1] |
-                                       ((uint16_t)chunk->code[i + 2] << 8));
+            uint16_t slot = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                       ((uint16_t)chunk->code[i + 2] << 8)));
 #ifdef EIGS_JIT_CHECKED
             w = emit_checked_local(w, slot, JIT_CHECKED_SITE(op, i), chunk);
 #endif
             /* %rax = values[slot]  (8-byte slot at slot*8 offset) */
-            w = emit_mov_disp32_r12_to_rax(w, (int32_t)slot * 8);
+            w = emit_mov_disp32_r12_to_rax(w, EIGS_NARROW(int32_t, slot) * 8);
             int bail = 0;
             w = emit_conditional_incref_rax(w, &bail);
             if (bail) {
@@ -2973,8 +2973,8 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * the baked %r14 chunk pointer). Any guard failure jumps to
              * the Stage 4k helper sequence below, which also repopulates
              * the IC so the next iteration takes the inline path. */
-            uint16_t idx = (uint16_t)(chunk->code[i + 1] |
-                                      ((uint16_t)chunk->code[i + 2] << 8));
+            uint16_t idx = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                      ((uint16_t)chunk->code[i + 2] << 8)));
             EnvIC *ic = &chunk->env_ic[idx];
 #ifdef EIGS_IC_HITCOUNT
             uint8_t *slow_p[9];
@@ -2986,48 +2986,48 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * Reload the owning state's mode before any cache access. */
             w = emit_mov_disp32_rbx_to_rax(w, g_layout.off_vm_owner);
             w = emit_mov_disp32_rax_to_rax(w, g_layout.off_thread_state);
-            w = emit_cmpl_imm32_disp32_rax(w, (int32_t)offsetof(EigsState, multithreaded), 0);
+            w = emit_cmpl_imm32_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EigsState, multithreaded)), 0);
             w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
 #ifdef EIGS_IC_HITCOUNT
             if (eigs_current->state->ic_helper_only) {
                 w = emit_jmp_rel32(w, &slow_p[slow_n]); slow_n++;
             }
 #endif
-            w = emit_mov_disp32_r15_to_rdx(w, (int32_t)offsetof(CallFrame, env));
+            w = emit_mov_disp32_r15_to_rdx(w, EIGS_NARROW(int32_t, offsetof(CallFrame, env)));
             w = emit_movabs_rax(w, (uint64_t)(uintptr_t)ic);
-            w = emit_cmp_rdx_disp32_rax(w, (int32_t)offsetof(EnvIC, starting_env));
+            w = emit_cmp_rdx_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, starting_env)));
             w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
-            w = emit_mov_disp32_rdx_to_rsi(w, (int32_t)offsetof(Env, binding_version));
-            w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, starting_ver));
+            w = emit_mov_disp32_rdx_to_rsi(w, EIGS_NARROW(int32_t, offsetof(Env, binding_version)));
+            w = emit_cmp_rsi_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, starting_ver)));
             w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
             /* Skip the parent walk for a local hit. */
-            w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 0);
+            w = emit_cmpb_imm8_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, walk_depth)), 0);
             uint8_t *depth0_p;
             w = emit_je_rel8(w, &depth0_p);
             uint8_t *depth0_after = w;
-            w = emit_mov_disp32_rdx_to_rdx(w, (int32_t)offsetof(Env, parent));
+            w = emit_mov_disp32_rdx_to_rdx(w, EIGS_NARROW(int32_t, offsetof(Env, parent)));
             w = emit_test_rdx_rdx(w);
             w = emit_je_rel32(w, &slow_p[slow_n]); slow_n++;
-            w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 2);
+            w = emit_cmpb_imm8_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, walk_depth)), 2);
             uint8_t *depth1_p;
             w = emit_jne_rel32(w, &depth1_p);
-            w = emit_mov_disp32_rdx_to_rsi(w, (int32_t)offsetof(Env, binding_version));
-            w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, parent_ver));
+            w = emit_mov_disp32_rdx_to_rsi(w, EIGS_NARROW(int32_t, offsetof(Env, binding_version)));
+            w = emit_cmp_rsi_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, parent_ver)));
             w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
-            w = emit_mov_disp32_rdx_to_rdx(w, (int32_t)offsetof(Env, parent));
+            w = emit_mov_disp32_rdx_to_rdx(w, EIGS_NARROW(int32_t, offsetof(Env, parent)));
             w = emit_test_rdx_rdx(w);
             w = emit_je_rel32(w, &slow_p[slow_n]); slow_n++;
             patch_rel32(depth1_p, w);
-            *depth0_p = (uint8_t)(w - depth0_after);
-            w = emit_mov_disp32_rdx_to_rsi(w, (int32_t)offsetof(Env, binding_version));
-            w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, target_ver));
+            *depth0_p = EIGS_NARROW(uint8_t, w - depth0_after);
+            w = emit_mov_disp32_rdx_to_rsi(w, EIGS_NARROW(int32_t, offsetof(Env, binding_version)));
+            w = emit_cmp_rsi_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, target_ver)));
             w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
 #ifdef EIGS_JIT_CHECKED
             w = emit_checked_env_slot(w, JIT_CHECKED_SITE(op, i), chunk);
 #endif
             /* Hit: load slot, incref, push. */
-            w = emit_mov_disp32_rax_to_esi(w, (int32_t)offsetof(EnvIC, slot_idx));
-            w = emit_mov_disp32_rdx_to_rdx(w, (int32_t)offsetof(Env, values));
+            w = emit_mov_disp32_rax_to_esi(w, EIGS_NARROW(int32_t, offsetof(EnvIC, slot_idx)));
+            w = emit_mov_disp32_rdx_to_rdx(w, EIGS_NARROW(int32_t, offsetof(Env, values)));
             w = emit_mov_rdx_rsi8_to_rax(w);
             int bail = 0;
             w = emit_conditional_incref_rax(w, &bail);
@@ -3058,7 +3058,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_cmp_imm8_eax(w, 0);
             uint8_t *ok_patch;
             w = emit_je_rel32(w, &ok_patch);
-            w = emit_mov_imm32_r13d(w, (uint32_t)(i + 3 - entry_offset));
+            w = emit_mov_imm32_r13d(w, EIGS_NARROW(uint32_t, i + 3 - entry_offset));
             w = emit_jmp_rel32(w, jit_bail_slot(&bail_table, &bail_patches));
             patch_rel32(ok_patch, w);
             patch_rel32(done_p, w);
@@ -3099,14 +3099,14 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * Value stays on TOS — sp untouched, matching the helpers.
              * All guards fire before any mutation, so the helper rerun
              * is always safe. */
-            uint16_t sidx = (uint16_t)(chunk->code[i + 1] |
-                                       ((uint16_t)chunk->code[i + 2] << 8));
+            uint16_t sidx = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                       ((uint16_t)chunk->code[i + 2] << 8)));
             void *helper = (op == OP_SET_NAME)       ? (void *)&jit_helper_set_name
                          : (op == OP_SET_NAME_LOCAL) ? (void *)&jit_helper_set_name_local
                                                      : (void *)&jit_helper_set_fn_name_local;
             int frame_env_off = (op == OP_SET_FN_NAME_LOCAL)
-                ? (int)offsetof(CallFrame, fn_env)
-                : (int)offsetof(CallFrame, env);
+                ? EIGS_NARROW(int, offsetof(CallFrame, fn_env))
+                : EIGS_NARROW(int, offsetof(CallFrame, env));
             EnvIC *ic = &chunk->env_ic[sidx];
 #ifdef EIGS_IC_HITCOUNT
             uint8_t *slow_p[9];
@@ -3118,7 +3118,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * Reload the owning state's mode before any cache access. */
             w = emit_mov_disp32_rbx_to_rax(w, g_layout.off_vm_owner);
             w = emit_mov_disp32_rax_to_rax(w, g_layout.off_thread_state);
-            w = emit_cmpl_imm32_disp32_rax(w, (int32_t)offsetof(EigsState, multithreaded), 0);
+            w = emit_cmpl_imm32_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EigsState, multithreaded)), 0);
             w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
 #ifdef EIGS_IC_HITCOUNT
             if (eigs_current->state->ic_helper_only) {
@@ -3142,45 +3142,45 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * Inline only when there is no intervening env. Otherwise the
              * shared bounded lookup in the helper decides the write target. */
             if (op == OP_SET_FN_NAME_LOCAL && chunk->module_scope_writes) {
-                w = emit_cmp_rdx_disp32_r15(w, (int32_t)offsetof(CallFrame, env));
+                w = emit_cmp_rdx_disp32_r15(w, EIGS_NARROW(int32_t, offsetof(CallFrame, env)));
                 w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
             }
             w = emit_movabs_rax(w, (uint64_t)(uintptr_t)ic);
-            w = emit_cmp_rdx_disp32_rax(w, (int32_t)offsetof(EnvIC, starting_env));
+            w = emit_cmp_rdx_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, starting_env)));
             w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
-            w = emit_mov_disp32_rdx_to_rsi(w, (int32_t)offsetof(Env, binding_version));
-            w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, starting_ver));
+            w = emit_mov_disp32_rdx_to_rsi(w, EIGS_NARROW(int32_t, offsetof(Env, binding_version)));
+            w = emit_cmp_rsi_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, starting_ver)));
             w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
             if (op == OP_SET_NAME) {
                 /* GET_NAME can also cache a grandparent. Stores must
                  * resolve those again and never write the shared table. */
-                w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 2);
+                w = emit_cmpb_imm8_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, walk_depth)), 2);
                 w = emit_je_rel32(w, &slow_p[slow_n]); slow_n++;
-                w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 0);
+                w = emit_cmpb_imm8_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, walk_depth)), 0);
                 uint8_t *depth0_p;
                 w = emit_je_rel8(w, &depth0_p);
                 uint8_t *depth0_after = w;
-                w = emit_mov_disp32_rdx_to_rdx(w, (int32_t)offsetof(Env, parent));
+                w = emit_mov_disp32_rdx_to_rdx(w, EIGS_NARROW(int32_t, offsetof(Env, parent)));
                 w = emit_test_rdx_rdx(w);
                 w = emit_je_rel32(w, &slow_p[slow_n]); slow_n++;
                 w = emit_movabs_rsi(w, (uint64_t)(uintptr_t)g_builtin_env);
                 w = emit_cmp_rsi_rdx(w);
                 w = emit_je_rel32(w, &slow_p[slow_n]); slow_n++;
-                w = emit_mov_disp32_rdx_to_rsi(w, (int32_t)offsetof(Env, binding_version));
-                *depth0_p = (uint8_t)(w - depth0_after);
+                w = emit_mov_disp32_rdx_to_rsi(w, EIGS_NARROW(int32_t, offsetof(Env, binding_version)));
+                *depth0_p = EIGS_NARROW(uint8_t, w - depth0_after);
             } else {
                 /* LOCAL variants pin walk_depth == 0; target == start and
                  * %rsi still holds start->binding_version. */
-                w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 0);
+                w = emit_cmpb_imm8_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, walk_depth)), 0);
                 w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
             }
-            w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, target_ver));
+            w = emit_cmp_rsi_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, target_ver)));
             w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
             /* Hit. %rdx = target env, %rax = ic. */
 #ifdef EIGS_JIT_CHECKED
             w = emit_checked_env_slot(w, JIT_CHECKED_SITE(op, i), chunk);
 #endif
-            w = emit_mov_disp32_rax_to_r9d(w, (int32_t)offsetof(EnvIC, slot_idx));
+            w = emit_mov_disp32_rax_to_r9d(w, EIGS_NARROW(int32_t, offsetof(EnvIC, slot_idx)));
             w = emit_load_stack_to_r8(w, g_layout.off_stack - 8);   /* s */
             /* slot_incref(s): immediates skip, pointers get the lock-incref. */
             w = emit_mov_r8_rsi(w);
@@ -3192,16 +3192,16 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_mov_r8_rdi(w);
             w = emit_shl_16_rdi(w);
             w = emit_shr_16_rdi(w);
-            w = emit_lock_addl_1_disp32_rdi(w, (int32_t)offsetof(Value, refcount));
+            w = emit_lock_addl_1_disp32_rdi(w, EIGS_NARROW(int32_t, offsetof(Value, refcount)));
             {
-                int imm_rel = (int)(w - imm_after);
+                int imm_rel = EIGS_NARROW(int, w - imm_after);
                 if (imm_rel > 127) {
                     goto finish_emission;
                 }
-                *imm_p = (uint8_t)imm_rel;
+                *imm_p = EIGS_NARROW(uint8_t, imm_rel & 255);
             }
             /* Swap the slot: old → %rsi, s → values[slot_idx]. */
-            w = emit_mov_disp32_rdx_to_r10(w, (int32_t)offsetof(Env, values));
+            w = emit_mov_disp32_rdx_to_r10(w, EIGS_NARROW(int32_t, offsetof(Env, values)));
             w = emit_mov_r10_r9_8_to_rsi(w);
             w = emit_mov_r8_to_r10_r9_8(w);
             /* assign_counts bump — before the decref so %rdx/%r9 are
@@ -3212,13 +3212,13 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * the interpreter's gate. Both gates are gone — the counter
              * `when is x` reports now counts every assignment, so this is
              * an unconditional increment behind the NULL check. */
-            w = emit_mov_disp32_rdx_to_rdi(w, (int32_t)offsetof(Env, assign_counts));
+            w = emit_mov_disp32_rdx_to_rdi(w, EIGS_NARROW(int32_t, offsetof(Env, assign_counts)));
             w = emit_test_rdi_rdi(w);
             uint8_t *nb1_p;
             w = emit_je_rel8(w, &nb1_p);
             uint8_t *nb1_after = w;
             w = emit_incl_rdi_r9_4(w);
-            *nb1_p = (uint8_t)(w - nb1_after);
+            *nb1_p = EIGS_NARROW(uint8_t, w - nb1_after);
             /* Old-slot decref (immediate no-op / free at 0).
              * with_hook: the old binding can be any type (#728). */
             int set_bail = 0;
@@ -3254,10 +3254,10 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * Helper resolves the frame's local, dispatches on container type,
              * and pushes the result via vm_push_slot/vm_push. Same sp sync/
              * reload pattern as OP_GET_NAME; %r14 not needed. */
-            uint16_t slot = (uint16_t)(chunk->code[i + 1] |
-                                       ((uint16_t)chunk->code[i + 2] << 8));
-            uint16_t idx = (uint16_t)(chunk->code[i + 3] |
-                                      ((uint16_t)chunk->code[i + 4] << 8));
+            uint16_t slot = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                       ((uint16_t)chunk->code[i + 2] << 8)));
+            uint16_t idx = EIGS_NARROW(uint16_t, (chunk->code[i + 3] |
+                                      ((uint16_t)chunk->code[i + 4] << 8)));
             if (!jit_reserve(&bail_table, 1)) {
                 goto finish_emission;
             }
@@ -3272,7 +3272,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_test_rax_rax(w);
             uint8_t *ok_p;
             w = emit_je_rel32(w, &ok_p);
-            w = emit_mov_imm32_r13d(w, (uint32_t)(i + 5 - entry_offset));
+            w = emit_mov_imm32_r13d(w, EIGS_NARROW(uint32_t, i + 5 - entry_offset));
             w = emit_jmp_rel32(w, jit_bail_slot(&bail_table, &bail_patches));
             patch_rel32(ok_p, w);
             i += 5;
@@ -3284,10 +3284,10 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             int local = op == OP_LOCAL_DOT_GET || op == OP_LOCAL_DOT_SET;
             int store = op == OP_DOT_SET || op == OP_LOCAL_DOT_SET;
             int width = local ? 5 : 3;
-            uint16_t slot = local ? (uint16_t)(chunk->code[i + 1] |
-                                               (chunk->code[i + 2] << 8)) : 0;
-            uint16_t name_idx = (uint16_t)(chunk->code[i + width - 2] |
-                                           (chunk->code[i + width - 1] << 8));
+            uint16_t slot = local ? EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                               (chunk->code[i + 2] << 8))) : 0;
+            uint16_t name_idx = EIGS_NARROW(uint16_t, (chunk->code[i + width - 2] |
+                                           (chunk->code[i + width - 1] << 8)));
             if (!jit_reserve(&bail_table, 1)) {
                 goto finish_emission;
             }
@@ -3309,7 +3309,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                 uint8_t *slow_p[10]; /* probe (8), field (1), new value (1) */
                 int slow_n = 0;
                 int32_t target = g_layout.off_stack - (store ? 16 : 8);
-                w = local ? emit_mov_disp32_r12_to_rdi(w, (int32_t)slot * 8)
+                w = local ? emit_mov_disp32_r12_to_rdi(w, EIGS_NARROW(int32_t, slot) * 8)
                           : emit_load_stack_to_rdi(w, target);
                 w = emit_dict_cache_probe(w, h, key, slow_p, &slow_n);
                 w = emit_mov_rax_rsi(w);
@@ -3359,7 +3359,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_cmp_imm8_eax(w, 0);
             uint8_t *ok_p;
             w = emit_je_rel32(w, &ok_p);
-            w = emit_mov_imm32_r13d(w, (uint32_t)(i + width - entry_offset));
+            w = emit_mov_imm32_r13d(w, EIGS_NARROW(uint32_t, i + width - entry_offset));
             w = emit_jmp_rel32(w, jit_bail_slot(&bail_table, &bail_patches));
             patch_rel32(ok_p, w);
             if (done_p) patch_rel32(done_p, w);
@@ -3374,12 +3374,12 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * then load the arg regs (the name_idx → %ecx load clobbers
              * the cache but the sync already saved it), then call,
              * then reload sp from g_vm.sp. */
-            uint16_t slot = (uint16_t)(chunk->code[i + 1] |
-                                       ((uint16_t)chunk->code[i + 2] << 8));
-            uint16_t list_idx = (uint16_t)(chunk->code[i + 3] |
-                                           ((uint16_t)chunk->code[i + 4] << 8));
-            uint16_t name_idx = (uint16_t)(chunk->code[i + 5] |
-                                           ((uint16_t)chunk->code[i + 6] << 8));
+            uint16_t slot = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                       ((uint16_t)chunk->code[i + 2] << 8)));
+            uint16_t list_idx = EIGS_NARROW(uint16_t, (chunk->code[i + 3] |
+                                           ((uint16_t)chunk->code[i + 4] << 8)));
+            uint16_t name_idx = EIGS_NARROW(uint16_t, (chunk->code[i + 5] |
+                                           ((uint16_t)chunk->code[i + 6] << 8)));
             if (!jit_reserve(&bail_table, 1)) {
                 goto finish_emission;
             }
@@ -3396,7 +3396,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_test_rax_rax(w);
             uint8_t *ok_p;
             w = emit_je_rel32(w, &ok_p);
-            w = emit_mov_imm32_r13d(w, (uint32_t)(i + 7 - entry_offset));
+            w = emit_mov_imm32_r13d(w, EIGS_NARROW(uint32_t, i + 7 - entry_offset));
             w = emit_jmp_rel32(w, jit_bail_slot(&bail_table, &bail_patches));
             patch_rel32(ok_p, w);
             i += 7;
@@ -3418,8 +3418,8 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * No chunk needed; slot in %edi. Same sp sync/reload as
              * OBSERVE_NAME_POST. #972: guarded by the inline gate test — a
              * read-free program skips the call entirely. */
-            uint16_t slot = (uint16_t)(chunk->code[i + 1] |
-                                       ((uint16_t)chunk->code[i + 2] << 8));
+            uint16_t slot = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                       ((uint16_t)chunk->code[i + 2] << 8)));
             uint8_t *skip_p;
             w = emit_obs_gate_test(w, &skip_p);
             w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
@@ -3435,8 +3435,8 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             /* #262 C.2: jit_helper_report_slot(slot) — pushes the band string.
              * Sync sp before; the helper vm_push()es, so reload %ecx after to
              * pick up the new sp. slot in %edi; no chunk. */
-            uint16_t slot = (uint16_t)(chunk->code[i + 1] |
-                                       ((uint16_t)chunk->code[i + 2] << 8));
+            uint16_t slot = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                       ((uint16_t)chunk->code[i + 2] << 8)));
             w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
             w = emit_mov_imm32_edi(w, (uint32_t)slot);
             w = emit_push_rcx(w);
@@ -3451,8 +3451,8 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * sp synced before and reloaded after (the helper pattern). #972:
              * guarded by the inline gate test — a read-free program skips the
              * call (and the name resolution inside it) entirely. */
-            uint16_t name_idx = (uint16_t)(chunk->code[i + 1] |
-                                           ((uint16_t)chunk->code[i + 2] << 8));
+            uint16_t name_idx = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                           ((uint16_t)chunk->code[i + 2] << 8)));
             uint8_t *skip_p;
             w = emit_obs_gate_test(w, &skip_p);
             w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
@@ -3517,9 +3517,9 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * in place, as in vm_store_local_slot. If the old slot also
              * holds an immediate, simply store. Other replacements take
              * the full incref/decref path. */
-            uint16_t slot = (uint16_t)(chunk->code[i + 1] |
-                                       ((uint16_t)chunk->code[i + 2] << 8));
-            int32_t off = (int32_t)slot * 8;
+            uint16_t slot = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                       ((uint16_t)chunk->code[i + 2] << 8)));
+            int32_t off = EIGS_NARROW(int32_t, slot) * 8;
             uint8_t *swap_p[5], *plain_p[2], *done_p[2];
             int swap_n = 0, plain_n = 0, done_n = 0;
 #ifdef EIGS_JIT_CHECKED
@@ -3553,10 +3553,10 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_mov_rsi_rdi(w);
             w = emit_shl_16_rdi(w);
             w = emit_shr_16_rdi(w);
-            w = emit_cmpl_imm32_disp32_rdi(w, (int32_t)offsetof(Value, type),
-                                           (uint32_t)VAL_FLOAT);
+            w = emit_cmpl_imm32_disp32_rdi(w, EIGS_NARROW(int32_t, offsetof(Value, type)),
+                                           EIGS_NARROW(uint32_t, VAL_FLOAT));
             w = emit_jne_rel32(w, &swap_p[swap_n]); swap_n++;
-            w = emit_cmpl_imm32_disp32_rdi(w, (int32_t)offsetof(Value, refcount), 1);
+            w = emit_cmpl_imm32_disp32_rdi(w, EIGS_NARROW(int32_t, offsetof(Value, refcount)), 1);
             w = emit_jne_rel32(w, &swap_p[swap_n]); swap_n++;
             /* in-place: VAL_F64_RAW(existing) = tos bits. */
             w = emit_mov_rax_to_disp32_rdi(w, (int32_t)VAL_F64_OFFSET);
@@ -3801,10 +3801,10 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                 !jit_reserve(&bail_table, op == OP_JUMP_BACK ? 2 : 1)) {
                 goto finish_emission;
             }
-            uint16_t off = (uint16_t)(chunk->code[i + 1] |
-                                      ((uint16_t)chunk->code[i + 2] << 8));
-            int target = (op == OP_JUMP) ? (i + 3 + (int)off)
-                                         : (i + 3 - (int)off);
+            uint16_t off = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                      ((uint16_t)chunk->code[i + 2] << 8)));
+            int target = (op == OP_JUMP) ? (i + 3 + EIGS_NARROW(int, off))
+                                         : (i + 3 - EIGS_NARROW(int, off));
             if (op == OP_JUMP_BACK) {
                 /* #1149: a thunk may have called spawn after passing the
                  * entry-time single-threaded gate. Poll its retained exit scope
@@ -3835,7 +3835,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             /* r13d holds "bytes to advance from frame->ip on exit", and
              * frame->ip sits at entry_offset when the thunk is invoked.
              * The subtraction folds to identity when entry_offset == 0. */
-            w = emit_mov_imm32_r13d(w, (uint32_t)(target - entry_offset));
+            w = emit_mov_imm32_r13d(w, EIGS_NARROW(uint32_t, target - entry_offset));
             uint8_t *patch;
             w = emit_jmp_rel32(w, &patch);
             { JitPendingPatch *slot = jit_pending_slot(&pending_table, &pending);
@@ -3877,9 +3877,9 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                            op == OP_JUMP_IF_TRUE_PEEK);
             int take_on_falsy = (op == OP_JUMP_IF_FALSE ||
                                  op == OP_JUMP_IF_FALSE_PEEK);
-            uint16_t off = (uint16_t)(chunk->code[i + 1] |
-                                      ((uint16_t)chunk->code[i + 2] << 8));
-            int target = i + 3 + (int)off;
+            uint16_t off = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                      ((uint16_t)chunk->code[i + 2] << 8)));
+            int target = i + 3 + EIGS_NARROW(int, off);
 
             uint8_t *p_t;
             uint8_t *jif_num, *jif_decide;
@@ -3918,7 +3918,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                 w = emit_je_rel32(w, &skip_patch);
             }
             /* Taken arm. Same entry-relative encoding as OP_JUMP above. */
-            w = emit_mov_imm32_r13d(w, (uint32_t)(target - entry_offset));
+            w = emit_mov_imm32_r13d(w, EIGS_NARROW(uint32_t, target - entry_offset));
             uint8_t *jump_patch;
             w = emit_jmp_rel32(w, &jump_patch);
             { JitPendingPatch *slot = jit_pending_slot(&pending_table, &pending);
@@ -3951,9 +3951,9 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                 !jit_reserve(&bail_table, 1)) {
                 goto finish_emission;
             }
-            uint16_t off = (uint16_t)(chunk->code[i + 1] |
-                                      ((uint16_t)chunk->code[i + 2] << 8));
-            int target = i + 3 + (int)off;
+            uint16_t off = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                      ((uint16_t)chunk->code[i + 2] << 8)));
+            int target = i + 3 + EIGS_NARROW(int, off);
 
             w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
             w = emit_push_rcx(w);
@@ -3964,7 +3964,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_cmp_imm8_eax(w, 2);
             uint8_t *no_error_patch;
             w = emit_jne_rel32(w, &no_error_patch);
-            w = emit_mov_imm32_r13d(w, (uint32_t)(i + 3 - entry_offset));
+            w = emit_mov_imm32_r13d(w, EIGS_NARROW(uint32_t, i + 3 - entry_offset));
             w = emit_jmp_rel32(w, jit_bail_slot(&bail_table, &bail_patches));
             patch_rel32(no_error_patch, w);
             w = emit_cmp_imm8_eax(w, 0);
@@ -3974,7 +3974,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * ZF=1 (continue, eax == 0). */
             w = emit_je_rel32(w, &skip_patch);
             /* Taken arm: write target into r13d and jump. */
-            w = emit_mov_imm32_r13d(w, (uint32_t)(target - entry_offset));
+            w = emit_mov_imm32_r13d(w, EIGS_NARROW(uint32_t, target - entry_offset));
             uint8_t *jump_patch;
             w = emit_jmp_rel32(w, &jump_patch);
             { JitPendingPatch *slot = jit_pending_slot(&pending_table, &pending);
@@ -4001,12 +4001,12 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_jne_rel32(w, &slow_p[slow_n++]);
             w = emit_shl_16_rdi(w);
             w = emit_shr_16_rdi(w);
-            w = emit_cmpl_imm32_disp32_rdi(w, (int32_t)offsetof(Value, type),
-                                           (uint32_t)VAL_BUFFER);
+            w = emit_cmpl_imm32_disp32_rdi(w, EIGS_NARROW(int32_t, offsetof(Value, type)),
+                                           EIGS_NARROW(uint32_t, VAL_BUFFER));
             w = emit_jne_rel32(w, &slow_p[slow_n++]);
             w = emit_load_stack_to_rax(w, target + 8);
             w = emit_buffer_index(w, slow_p, &slow_n);
-            int32_t data = (int32_t)offsetof(Value, data.buffer.data);
+            int32_t data = EIGS_NARROW(int32_t, offsetof(Value, data.buffer.data));
             if (store) {
                 w = emit_load_stack_to_rax(w, target + 16);
                 w = emit_buffer_operand(w, 0, slow_p, &slow_n);
@@ -4042,7 +4042,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_cmp_imm8_eax(w, 0);
             uint8_t *ok_patch;
             w = emit_je_rel32(w, &ok_patch);
-            w = emit_mov_imm32_r13d(w, (uint32_t)(i + 1 - entry_offset));
+            w = emit_mov_imm32_r13d(w, EIGS_NARROW(uint32_t, i + 1 - entry_offset));
             w = emit_jmp_rel32(w, jit_bail_slot(&bail_table, &bail_patches));
             patch_rel32(ok_patch, w);
             patch_rel32(done_p, w);
@@ -4056,11 +4056,11 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             if (!jit_reserve(&pending_table, 1)) {
                 goto finish_emission;
             }
-            uint16_t off = (uint16_t)(chunk->code[i + 1] |
-                                      ((uint16_t)chunk->code[i + 2] << 8));
-            uint16_t counter_idx = (uint16_t)(chunk->code[i + 3] |
-                                              ((uint16_t)chunk->code[i + 4] << 8));
-            int target = i + 5 + (int)off;
+            uint16_t off = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                      ((uint16_t)chunk->code[i + 2] << 8)));
+            uint16_t counter_idx = EIGS_NARROW(uint16_t, (chunk->code[i + 3] |
+                                              ((uint16_t)chunk->code[i + 4] << 8)));
+            int target = i + 5 + EIGS_NARROW(int, off);
             void *loop_helper = (op == OP_LOOP_STALL_NAMED)
                                     ? (void *)&jit_helper_loop_stall_check
                                     : (void *)&jit_helper_loop_cap_check;
@@ -4077,7 +4077,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             uint8_t *skip_patch;
             /* Take when ZF=0 (exit, eax != 0); skip when ZF=1. */
             w = emit_je_rel32(w, &skip_patch);
-            w = emit_mov_imm32_r13d(w, (uint32_t)(target - entry_offset));
+            w = emit_mov_imm32_r13d(w, EIGS_NARROW(uint32_t, target - entry_offset));
             uint8_t *jump_patch;
             w = emit_jmp_rel32(w, &jump_patch);
             { JitPendingPatch *slot = jit_pending_slot(&pending_table, &pending);
@@ -4091,8 +4091,8 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * helpers.  The helper itself leaves the operand stack alone. */
             w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
             w = emit_push_rcx(w);
-            uint16_t counter_idx = (uint16_t)(chunk->code[i + 1] |
-                                              ((uint16_t)chunk->code[i + 2] << 8));
+            uint16_t counter_idx = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                              ((uint16_t)chunk->code[i + 2] << 8)));
             w = emit_mov_imm32_edi(w, counter_idx);
             w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&jit_helper_loop_enter);
             w = emit_call_rax(w);
@@ -4102,8 +4102,8 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
         } else if (op == OP_LOOP_EXIT_NAMED) {
             w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
             w = emit_push_rcx(w);
-            uint16_t counter_depth = (uint16_t)(chunk->code[i + 1] |
-                                                ((uint16_t)chunk->code[i + 2] << 8));
+            uint16_t counter_depth = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                                ((uint16_t)chunk->code[i + 2] << 8)));
             w = emit_mov_imm32_edi(w, counter_depth);
             w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&jit_helper_loop_exit);
             w = emit_call_rax(w);
@@ -4144,13 +4144,13 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             if (!jit_reserve(&bail_table, 3)) {
                 goto finish_emission;
             }
-            uint16_t argc = (uint16_t)(chunk->code[i + 1] |
-                                       ((uint16_t)chunk->code[i + 2] << 8));
-            w = emit_mov_imm32_r13d(w, (uint32_t)(op_start - entry_offset));
+            uint16_t argc = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
+                                       ((uint16_t)chunk->code[i + 2] << 8)));
+            w = emit_mov_imm32_r13d(w, EIGS_NARROW(uint32_t, op_start - entry_offset));
             w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
             w = emit_mov_r14_rdi(w);
             w = emit_mov_imm32_esi(w, (uint32_t)argc);
-            w = emit_mov_imm32_edx(w, (uint32_t)(op_start + 3));
+            w = emit_mov_imm32_edx(w, EIGS_NARROW(uint32_t, op_start + 3));
             w = emit_push_rcx(w);
             w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&jit_helper_call);
             w = emit_call_rax(w);
@@ -4163,7 +4163,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             uint8_t *plain_p;
             w = emit_jne_rel32(w, &plain_p);
             *jit_bail_slot(&bail_table, &bail_patches) = plain_p;
-            w = emit_mov_imm32_r13d(w, (uint32_t)-2);
+            w = emit_mov_imm32_r13d(w, (UINT32_MAX - 1));
             uint8_t *deep_p;
             w = emit_jmp_rel32(w, &deep_p);
             *jit_bail_slot(&bail_table, &bail_patches) = deep_p;
@@ -4171,10 +4171,10 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             /* #2540: a builtin that raised answers 0 like any completed call.
              * Leave past the CALL; CHECK_ERROR sees the latch. */
             w = emit_mov_disp32_rbx_to_rax(w, g_layout.off_vm_owner);
-            w = emit_cmpl_imm32_disp32_rax(w, (int32_t)offsetof(EigsThread, has_error), 0);
+            w = emit_cmpl_imm32_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EigsThread, has_error)), 0);
             uint8_t *clean_p;
             w = emit_je_rel32(w, &clean_p);
-            w = emit_mov_imm32_r13d(w, (uint32_t)(op_start + 3 - entry_offset));
+            w = emit_mov_imm32_r13d(w, EIGS_NARROW(uint32_t, op_start + 3 - entry_offset));
             w = emit_jmp_rel32(w, jit_bail_slot(&bail_table, &bail_patches));
             patch_rel32(clean_p, w);
             i += 3;
@@ -4201,7 +4201,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * Control falls through to the epilogue naturally (since
              * the scanner broke at OP_RETURN, the for-loop exits and
              * the epilogue is the next thing the writer emits). */
-            w = emit_mov_imm32_r13d(w, (uint32_t)-1);
+            w = emit_mov_imm32_r13d(w, UINT32_MAX);
             w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
             w = emit_push_rcx(w);
             w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&jit_helper_return);
@@ -4216,7 +4216,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * still lands in chunk->jit_advance and vm_run's post-thunk
              * code does the same frame/ip resync (or top-level return
              * via slot_null → make_null). */
-            w = emit_mov_imm32_r13d(w, (uint32_t)-1);
+            w = emit_mov_imm32_r13d(w, UINT32_MAX);
             w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
             w = emit_push_rcx(w);
             w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&jit_helper_return_null);
@@ -4295,7 +4295,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                             ((uint32_t)chunk->code[i + 3] << 16) |
                             ((uint32_t)chunk->code[i + 4] << 24);
             w = emit_movl_imm_at_disp32_rbx(w, g_layout.off_current_line,
-                                            (int32_t)line);
+                                            EIGS_NARROW(int32_t, line));
             /* Also stamp g_trace_current_line (the line prev_record_assign
              * writes into the history tape), mirroring the interpreter's
              * CASE(LINE). Resolve its per-attached-thread address when the
@@ -4308,7 +4308,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                 (uint64_t)(uintptr_t)&trace_current_line_addr);
             w = emit_call_rax(w);
             w = emit_pop_rcx(w);
-            w = emit_movl_imm_at_rax(w, (int32_t)line);
+            w = emit_movl_imm_at_rax(w, EIGS_NARROW(int32_t, line));
             /* Mirror CASE(LINE)'s tape hook.  On x86 the plain load supplies
              * the acquire semantics used by g_trace_enabled; trace_line owns
              * deduplication and tape locking.  %ecx is the cached VM sp and
@@ -4358,7 +4358,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
          * loops back — emitting another writeback would either be dead
          * code or worse, clobber the target-correct advance value. */
         if (has_bail_op && !skip_post_op_advance) {
-            w = emit_mov_imm32_r13d(w, (uint32_t)(i - entry_offset));
+            w = emit_mov_imm32_r13d(w, EIGS_NARROW(uint32_t, i - entry_offset));
         }
     }
 
@@ -4411,7 +4411,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
     publish = 1;
 finish_emission:
     free(byte_to_native);
-    if (!jit_finish_reservation(g_jit_cache, code, size, (size_t)(w - code), publish)) {
+    if (!jit_finish_reservation(g_jit_cache, code, size, EIGS_NARROW(size_t, w - code), publish)) {
         *out_state = 1;
         *out_code = NULL;
         return;
@@ -4429,10 +4429,10 @@ finish_emission:
                 chunk->name ? chunk->name : "?", entry_offset, prefix);
         for (int j = entry_offset; j < prefix; j++)
             fprintf(stderr, " %02x", chunk->code[j]);
-        fprintf(stderr, " ) -> %zu bytes native\n", (size_t)(w - code));
+        fprintf(stderr, " ) -> %zu bytes native\n", EIGS_NARROW(size_t, w - code));
         if (eigs_env_flag("EIGS_JIT_DUMP_NATIVE")) {
             fprintf(stderr, "[jit] native:");
-            for (size_t j = 0; j < (size_t)(w - code); j++) {
+            for (size_t j = 0; j < EIGS_NARROW(size_t, w - code); j++) {
                 if (j % 16 == 0) fprintf(stderr, "\n  ");
                 fprintf(stderr, " %02x", code[j]);
             }
@@ -4467,10 +4467,10 @@ void jit_try_compile_chunk(struct EigsChunk *chunk) {
         return;
     }
     jit_register_chunk(chunk);
-    if (chunk->exec_count   < (uint64_t)g_entry_threshold &&
-        chunk->back_edge_count < (uint32_t)g_iter_threshold) return;
+    if (chunk->exec_count   < EIGS_NARROW(uint64_t, g_entry_threshold) &&
+        chunk->back_edge_count < EIGS_NARROW(uint32_t, g_iter_threshold)) return;
     jit_compile_to_thunk(chunk, 0,
-                         (int)offsetof(struct EigsChunk, jit_advance),
+                         EIGS_NARROW(int, offsetof(struct EigsChunk, jit_advance)),
                          &chunk->jit_state, &chunk->jit_code,
                          &chunk->jit_advance, &chunk->jit_stop_op);
 }
@@ -4508,8 +4508,8 @@ void jit_try_compile_chunk_osr(struct EigsChunk *chunk, int entry_offset,
     }
     jit_register_chunk(chunk);
     jit_compile_to_thunk(chunk, entry_offset,
-                         (int)(offsetof(struct EigsChunk, jit_osr[0].advance) +
-                               (size_t)slot * sizeof(chunk->jit_osr[0])),
+                         EIGS_NARROW(int, (offsetof(struct EigsChunk, jit_osr[0].advance) +
+                               EIGS_NARROW(size_t, slot) * sizeof(chunk->jit_osr[0]))),
                          &chunk->jit_osr[slot].state,
                          &chunk->jit_osr[slot].code,
                          &chunk->jit_osr[slot].advance,

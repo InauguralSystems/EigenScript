@@ -147,7 +147,7 @@ static int json_get_int(const char *json, const char *key) {
     if (!p) return -1;
     p += strlen(pattern);
     while (*p == ' ' || *p == ':' || *p == '\t' || *p == '\n' || *p == '\r') p++;
-    if (*p == '-' || isdigit((unsigned char)*p)) return atoi(p);
+    if (*p == '-' || isdigit(eigs_char_byte(*p))) return atoi(p);
     return -1;
 }
 
@@ -168,7 +168,7 @@ static char* json_get_object(const char *json, const char *key) {
         else if (*p == '"') { p++; while (*p && *p != '"') { if (*p == '\\') p++; p++; } }
         p++;
     }
-    int len = (int)(p - start);
+    int len = EIGS_NARROW(int, p - start);
     char *result = xmalloc(len + 1);
     memcpy(result, start, len);
     result[len] = '\0';
@@ -200,7 +200,7 @@ static void snprintf_utf8(char *dst, size_t cap, const char *fmt, ...) {
 
 /* Send a raw JSON string with Content-Length header to stdout */
 static void lsp_send(const char *json) {
-    int len = (int)strlen(json);
+    int len = EIGS_NARROW(int, strlen(json));
     fprintf(stdout, "Content-Length: %d\r\n\r\n%s", len, json);
     fflush(stdout);
     fprintf(stderr, "[LSP] >>> %.*s\n", len > 200 ? 200 : len, json);
@@ -266,7 +266,7 @@ static char* lsp_read_message(void) {
     char *body = xmalloc(content_length + 1);
     int total_read = 0;
     while (total_read < content_length) {
-        int n = (int)fread(body + total_read, 1, content_length - total_read, stdin);
+        int n = EIGS_NARROW(int, fread(body + total_read, 1, content_length - total_read, stdin));
         if (n <= 0) { free(body); return NULL; }
         total_read += n;
     }
@@ -926,7 +926,7 @@ static void handle_did_open(const char *params) {
 
     if (doc->text) free(doc->text);
     doc->text = text;
-    doc->text_len = text ? (int)strlen(text) : 0;
+    doc->text_len = text ? EIGS_NARROW(int, strlen(text)) : 0;
 
     doc_analyze(doc);
     send_diagnostics(doc);
@@ -953,7 +953,7 @@ static void handle_did_change(const char *params) {
             if (new_text) {
                 if (doc->text) free(doc->text);
                 doc->text = new_text;
-                doc->text_len = (int)strlen(new_text);
+                doc->text_len = EIGS_NARROW(int, strlen(new_text));
             }
         }
     }
@@ -1296,7 +1296,7 @@ static void handle_definition(int id, const char *params) {
             strbuf_append(&sb, "{\"uri\":");
             json_escape_to(&sb, doc->uri);
             strbuf_append_fmt(&sb, ",\"range\":{\"start\":{\"line\":%d,\"character\":%d},\"end\":{\"line\":%d,\"character\":%d}}}",
-                s->line - 1, s->name_col, s->line - 1, s->name_col + (int)strlen(s->name));
+                s->line - 1, s->name_col, s->line - 1, s->name_col + EIGS_NARROW(int, strlen(s->name)));
             lsp_response(id, sb.data);
             strbuf_free(&sb);
             free(uri);
@@ -1334,14 +1334,14 @@ static void handle_references(int id, const char *params) {
 
     /* Collect all references */
     int loc_capacity = 64;
-    Location *locs = xmalloc((size_t)loc_capacity * sizeof *locs);
+    Location *locs = xmalloc(EIGS_NARROW(size_t, loc_capacity) * sizeof *locs);
     int loc_count = 0;
     for (;;) {
         loc_count = 0;
         collect_references(doc->ast, tok->str_val, locs, &loc_count, loc_capacity);
         if (loc_count < loc_capacity) break;
         loc_capacity *= 2;
-        locs = xrealloc(locs, (size_t)loc_capacity * sizeof *locs);
+        locs = xrealloc(locs, EIGS_NARROW(size_t, loc_capacity) * sizeof *locs);
     }
 
     /* Also add definition locations from symbol table */
@@ -1356,7 +1356,7 @@ static void handle_references(int id, const char *params) {
             if (!found) {
                 if (loc_count == loc_capacity) {
                     loc_capacity *= 2;
-                    locs = xrealloc(locs, (size_t)loc_capacity * sizeof *locs);
+                    locs = xrealloc(locs, EIGS_NARROW(size_t, loc_capacity) * sizeof *locs);
                 }
                 locs[loc_count].line = s->line;
                 locs[loc_count].col = s->name_col;
@@ -1373,7 +1373,7 @@ static void handle_references(int id, const char *params) {
         strbuf_append(&sb, "{\"uri\":");
         json_escape_to(&sb, doc->uri);
         strbuf_append_fmt(&sb, ",\"range\":{\"start\":{\"line\":%d,\"character\":%d},\"end\":{\"line\":%d,\"character\":%d}}}",
-            locs[i].line - 1, locs[i].col, locs[i].line - 1, locs[i].col + (int)strlen(tok->str_val));
+            locs[i].line - 1, locs[i].col, locs[i].line - 1, locs[i].col + EIGS_NARROW(int, strlen(tok->str_val)));
     }
     strbuf_append_char(&sb, ']');
     lsp_response(id, sb.data);
@@ -1436,7 +1436,7 @@ static void handle_document_symbol(int id, const char *params) {
         strbuf_append(&sb, "{\"name\":");
         json_escape_to(&sb, s->name);
         strbuf_append_fmt(&sb, ",\"kind\":%d", sym_to_lsp_kind(s->kind));
-        int nlen = (int)strlen(s->name);
+        int nlen = EIGS_NARROW(int, strlen(s->name));
         strbuf_append(&sb, ",\"range\":");
         append_range(&sb, s->line, s->name_col, nlen);
         strbuf_append(&sb, ",\"selectionRange\":");
@@ -1556,7 +1556,7 @@ static void scope_bind_add(RenameBudget *budget, FnScope *s, const char *name, i
     if (!rename_work_take_name(budget, name)) return;
     if (s->bind_count == s->bind_cap) {
         int nc = s->bind_cap ? s->bind_cap * 2 : 4;
-        s->binds = xrealloc_array(s->binds, (size_t)nc, sizeof(*s->binds));
+        s->binds = xrealloc_array(s->binds, EIGS_NARROW(size_t, nc), sizeof(*s->binds));
         s->bind_cap = nc;
     }
     s->binds[s->bind_count].name = xstrdup(name);
@@ -1594,8 +1594,8 @@ static FnScope *scopes_reserve(FnScope *out, int *cap, int n) {
     if (n < *cap) return out;
     int nc = *cap ? *cap * 2 : 16;
     while (nc <= n) nc *= 2;
-    FnScope *grown = xrealloc_array(out, (size_t)nc, sizeof(FnScope));
-    memset(grown + *cap, 0, (size_t)(nc - *cap) * sizeof(FnScope));
+    FnScope *grown = xrealloc_array(out, EIGS_NARROW(size_t, nc), sizeof(FnScope));
+    memset(grown + *cap, 0, EIGS_NARROW(size_t, nc - *cap) * sizeof(FnScope));
     *cap = nc;
     return grown;
 }
@@ -1693,7 +1693,7 @@ static int lambda_scope(RenameBudget *budget, Token *tk, int count, int i, FnSco
 static FnScope *build_scopes(RenameBudget *budget, Document *doc, int *out_n) {
     Token *tk = doc->tokens.tokens;
     int count = doc->tokens.count, n = 0, cap = 16, bracket_depth = 0;
-    FnScope *out = xcalloc((size_t)cap, sizeof(FnScope));
+    FnScope *out = xcalloc(EIGS_NARROW(size_t, cap), sizeof(FnScope));
     for (int i = 0; i < count; i++) {
         if (!rename_work_take(budget, 1)) break;
         TokType t = tk[i].type;
@@ -1881,7 +1881,7 @@ static void handle_rename(int id, const char *params) {
         free_scopes(scopes, nscopes);
         free(uri); free(new_name); lsp_response_null(id); return;
     }
-    int cursor_idx = (int)(tok - doc->tokens.tokens);
+    int cursor_idx = EIGS_NARROW(int, tok - doc->tokens.tokens);
     int cur_scope, cur_from;
     resolve_binding(&budget, scopes, nscopes, cursor_idx, name, &cur_scope, &cur_from);
     if (budget.exhausted) {
@@ -1944,7 +1944,7 @@ static void handle_workspace_symbol(int id, const char *params) {
                 int match = 0;
                 for (const char *h = s->name; *h && !match; h++) {
                     const char *a = h, *b = query;
-                    while (*a && *b && tolower((unsigned char)*a) == tolower((unsigned char)*b)) { a++; b++; }
+                    while (*a && *b && tolower(eigs_char_byte(*a)) == tolower(eigs_char_byte(*b))) { a++; b++; }
                     if (!*b) match = 1;
                 }
                 if (!match) continue;
@@ -1956,7 +1956,7 @@ static void handle_workspace_symbol(int id, const char *params) {
             strbuf_append_fmt(&sb, ",\"kind\":%d,\"location\":{\"uri\":", sym_to_lsp_kind(s->kind));
             json_escape_to(&sb, doc->uri);
             strbuf_append(&sb, ",\"range\":");
-            append_range(&sb, s->line, s->name_col, (int)strlen(s->name));
+            append_range(&sb, s->line, s->name_col, EIGS_NARROW(int, strlen(s->name)));
             strbuf_append(&sb, "}}");
         }
     }
@@ -2015,8 +2015,8 @@ static void handle_code_action(int id, const char *params) {
         if (q1) {
             const char *q2 = strchr(q1 + 1, '\'');
             if (q2) {
-                int L = (int)(q2 - q1 - 1);
-                if (L > 0 && L < (int)sizeof(vname)) { memcpy(vname, q1 + 1, L); vname[L] = '\0'; }
+                int L = EIGS_NARROW(int, q2 - q1 - 1);
+                if (L > 0 && L < EIGS_NARROW(int, sizeof(vname))) { memcpy(vname, q1 + 1, L); vname[L] = '\0'; }
             }
         }
         char title[200];
@@ -2128,7 +2128,7 @@ static void handle_semantic_tokens(int id, const char *params) {
          * server's advertised utf-8 position encoding. */
         while (source_line < line0 && source_line_start < source_end) {
             const char *nl = memchr(source_line_start, '\n',
-                                    (size_t)(source_end - source_line_start));
+                                    EIGS_NARROW(size_t, source_end - source_line_start));
             if (!nl) break;
             source_line_start = nl + 1;
             source_line++;
@@ -2137,17 +2137,17 @@ static void handle_semantic_tokens(int id, const char *params) {
             col > source_end - source_line_start)
             continue;
         const char *p = source_line_start + col;
-        int available = (int)(source_end - p);
+        int available = EIGS_NARROW(int, source_end - p);
         int remaining = len < available ? len : available;
         int piece_line = line0, piece_col = col;
         while (remaining > 0) {
-            const char *nl = memchr(p, '\n', (size_t)remaining);
-            int piece_len = nl ? (int)(nl - p) : remaining;
+            const char *nl = memchr(p, '\n', EIGS_NARROW(size_t, remaining));
+            int piece_len = nl ? EIGS_NARROW(int, nl - p) : remaining;
             if (piece_len > 0 && p[piece_len - 1] == '\r') piece_len--;
             append_semantic_token(&sb, piece_line, piece_col, piece_len, stype,
                                   &prev_line, &prev_col, &first);
             if (!nl) break;
-            remaining -= (int)(nl - p) + 1;
+            remaining -= EIGS_NARROW(int, nl - p) + 1;
             p = nl + 1;
             piece_line++;
             piece_col = 0;

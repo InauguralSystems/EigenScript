@@ -303,7 +303,7 @@ EigsThread *eigs_thread_attach(EigsState *st) {
             uint64_t v = 0;
             const char *p = vseed;
             while (*p >= '0' && *p <= '9' && v <= (1ULL << 40))
-                v = v * 10 + (uint64_t)(*p++ - '0');
+                v = v * 10 + EIGS_NARROW(uint64_t, *p++ - '0');
             if (*p == '\0' && v <= (1ULL << 40))
                 env_version_seed_floor(v);
         }

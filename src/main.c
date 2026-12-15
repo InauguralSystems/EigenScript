@@ -189,7 +189,7 @@ static void set_exe_dir(const char *argv0) {
     if (!g_exe_path) return;
     const char *last_slash = strrchr(g_exe_path, '/');
     if (!last_slash) return;
-    size_t dir_len = last_slash == g_exe_path ? 1 : (size_t)(last_slash - g_exe_path);
+    size_t dir_len = last_slash == g_exe_path ? 1 : EIGS_NARROW(size_t, last_slash - g_exe_path);
     /* Never turn an overlong anchor into a different, truncated directory. */
     if (dir_len >= sizeof(g_exe_dir)) return;
     memcpy(g_exe_dir, g_exe_path, dir_len);
@@ -388,7 +388,7 @@ int main(int argc, char **argv) {
         int rc = g_parse_errors ? 1 : 0;
         if (!rc) for (int i = 0; i < tl.count; i++) {
             Token *t = &tl.tokens[i];
-            printf("%d\t", (int)t->type);
+            printf("%d\t", EIGS_NARROW(int, t->type));
             if (t->type == TOK_NUM) {
                 if (t->number.is_int)
                     printf("i%lld", (long long)t->number.value.i64);

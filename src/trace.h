@@ -12,6 +12,7 @@
 #ifndef EIGENSCRIPT_TRACE_H
 #define EIGENSCRIPT_TRACE_H
 
+#include "int_narrow.h"
 #include <stdint.h>
 #include <stddef.h>
 
@@ -218,7 +219,7 @@ int trace_occ_window(void);
 int *trace_current_line_addr(void);
 #define g_trace_current_line (*trace_current_line_addr())
 #define trace_current_line_store(v) \
-    __atomic_store_n(&g_trace_current_line, (int)(v), __ATOMIC_RELAXED)
+    __atomic_store_n(&g_trace_current_line, EIGS_NARROW(int, v), __ATOMIC_RELAXED)
 #define trace_current_line_load() \
     __atomic_load_n(&g_trace_current_line, __ATOMIC_RELAXED)
 

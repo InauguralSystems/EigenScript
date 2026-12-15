@@ -69,9 +69,9 @@ void eigs_print_caret_src(FILE *out, const char *src, int line, int col) {
         s++;
     }
     const char *e = strchr(s, '\n');
-    size_t len = e ? (size_t)(e - s) : strlen(s);
+    size_t len = e ? EIGS_NARROW(size_t, e - s) : strlen(s);
     if (len > 200) len = 200;              /* pathological lines stay sane */
-    if ((size_t)col > len) return;
+    if (EIGS_NARROW(size_t, col) > len) return;
     /* #1048: the excerpt is raw SOURCE, so a file that is not valid UTF-8
      * would put a malformed byte on stderr (and, for `--lint`, into output a
      * consumer decodes). Show each such byte as `?` — one byte in, one byte
@@ -84,8 +84,8 @@ void eigs_print_caret_src(FILE *out, const char *src, int line, int col) {
         while (i < len) {
             int step = eigs_utf8_step((const unsigned char *)s + i, len - i);
             if (step > 0) {
-                memcpy(shown + o, s + i, (size_t)step);
-                o += (size_t)step; i += (size_t)step;
+                memcpy(shown + o, s + i, EIGS_NARROW(size_t, step));
+                o += EIGS_NARROW(size_t, step); i += EIGS_NARROW(size_t, step);
             } else {
                 shown[o++] = '?';   /* invalid byte, or a sequence the line cuts */
                 i++;
@@ -94,7 +94,7 @@ void eigs_print_caret_src(FILE *out, const char *src, int line, int col) {
         shown[o] = '\0';
         len = o;
     }
-    fprintf(out, "  %4d | %.*s\n", line, (int)len, shown);
+    fprintf(out, "  %4d | %.*s\n", line, EIGS_NARROW(int, len), shown);
     /* Columns are byte offsets (#881), but terminal cells are not: emit one
      * space per UTF-8 character before the token.  Preserve whitespace bytes
      * themselves so tabs (and the less common source whitespace accepted by
@@ -104,17 +104,17 @@ void eigs_print_caret_src(FILE *out, const char *src, int line, int col) {
      * fputc (the symbol gate rejects it). */
     char pad[201];
     size_t po = 0;
-    for (size_t i = 0; i < (size_t)col;) {
-        unsigned char c = (unsigned char)s[i];
+    for (size_t i = 0; i < EIGS_NARROW(size_t, col);) {
+        unsigned char c = eigs_char_byte(s[i]);
         if (isspace(c)) {
-            pad[po++] = (char)c;
+            pad[po++] = eigs_byte_char(EIGS_NARROW(unsigned char, c));
             i++;
             continue;
         }
         int step = eigs_utf8_step((const unsigned char *)s + i,
-                                  (size_t)col - i);
+                                  EIGS_NARROW(size_t, col) - i);
         pad[po++] = ' ';
-        i += step > 0 ? (size_t)step : 1;
+        i += step > 0 ? EIGS_NARROW(size_t, step) : 1;
     }
     pad[po] = '\0';
     fprintf(out, "       | %s^\n", pad);
@@ -752,7 +752,7 @@ static ASTNode *parse_group(Parser *p) {
     if (peak < 8 || depth) return parse_expression(p);
     p->base = start;
     p->group_end = end;
-    p->groups = xcalloc((size_t)(end - start + 1), sizeof(Group));
+    p->groups = xcalloc(EIGS_NARROW(size_t, end - start + 1), sizeof(Group));
     int *opens = xmalloc_array(peak, sizeof(int));
     int before = g_parse_errors;
     for (int i = start; i < end && g_parse_errors == before; i++) {

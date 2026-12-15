@@ -32,7 +32,7 @@ static void wake_channels_for_exit(EigsState *st);
 static int builtin_c_int(const Value *v, const char *who) {
     int64_t n = 0;
     eigs_int_arg_range(v, INT_MIN, INT_MAX, &n, who);
-    return (int)n;
+    return EIGS_NARROW(int, n);
 }
 
 /* #744: the extension ENTRY POINTS, not the extensions' private headers.
@@ -286,7 +286,7 @@ static int text_builder_reserve(Value *builder, size_t extra) {
     if (need <= builder->data.text_builder.cap) return 1;
     size_t cap = builder->data.text_builder.cap ? builder->data.text_builder.cap : 256;
     while (cap < need) {
-        if (cap > ((size_t)-1) / 2) {
+        if (cap > (SIZE_MAX) / 2) {
             cap = need;
             break;
         }
@@ -420,7 +420,7 @@ Value* builtin_bit_not(Value *arg) {
 
 /* popcount of x — number of set bits in the int64 representation */
 static Value* builtin_popcount(Value *arg) {
-    uint64_t bits = (uint64_t)eigs_int_arg(arg, "popcount");
+    uint64_t bits = eigs_i64_bits(eigs_int_arg(arg, "popcount"));
     if (g_has_error) return make_null();
     int count = 0;
     while (bits) {
@@ -432,14 +432,14 @@ static Value* builtin_popcount(Value *arg) {
 
 /* ctz of x — number of trailing zero bits, or 64 for zero */
 static Value* builtin_ctz(Value *arg) {
-    uint64_t bits = (uint64_t)eigs_int_arg(arg, "ctz");
+    uint64_t bits = eigs_i64_bits(eigs_int_arg(arg, "ctz"));
     if (g_has_error) return make_null();
     return make_int(bits ? __builtin_ctzll(bits) : 64);
 }
 
 /* clz of x — number of leading zero bits, or 64 for zero */
 static Value* builtin_clz(Value *arg) {
-    uint64_t bits = (uint64_t)eigs_int_arg(arg, "clz");
+    uint64_t bits = eigs_i64_bits(eigs_int_arg(arg, "clz"));
     if (g_has_error) return make_null();
     return make_int(bits ? __builtin_clzll(bits) : 64);
 }
@@ -525,8 +525,8 @@ Value* builtin_str(Value *arg) {
     if (arg && arg->type == VAL_INT) {
         char buf[32];   /* at most 20 characters including the sign */
         int n = eigs_int_text(buf, sizeof buf, eigs_int_arg(arg, "str"));
-        if (n > 0 && (size_t)n < sizeof buf)
-            return make_str_len(buf, (size_t)n);
+        if (n > 0 && EIGS_NARROW(size_t, n) < sizeof buf)
+            return make_str_len(buf, EIGS_NARROW(size_t, n));
     }
     char *s = value_to_string(arg);
     /* #965: value_to_string builds list/dict text in a strbuf whose payload
@@ -551,13 +551,13 @@ static int builtin_decimal_int(const char *s, size_t len, int64_t *out) {
     if (first == len) return 0;
     for (size_t i = first; i < len; i++)
         if (s[i] < '0' || s[i] > '9') return 0;
-    uint64_t limit = (uint64_t)INT64_MAX + (unsigned)neg, n = 0;
+    uint64_t limit = EIGS_NARROW(uint64_t, INT64_MAX) + EIGS_NARROW(unsigned, neg), n = 0;
     for (size_t i = first; i < len; i++) {
-        unsigned d = (unsigned)(s[i] - '0');
+        unsigned d = EIGS_NARROW(unsigned, s[i] - '0');
         if (n > (limit - d) / 10) return -1;
         n = n * 10 + d;
     }
-    *out = neg && n ? -1 - (int64_t)(n - 1) : (int64_t)n;
+    *out = neg && n ? -1 - EIGS_NARROW(int64_t, n - 1) : EIGS_NARROW(int64_t, n);
     return 1;
 }
 
@@ -582,8 +582,8 @@ Value* builtin_num(Value *arg) {
     }
     ARG_GUARD(arg->type != VAL_STR, "num", "a number or numeric string", make_float(0));
     const char *start = arg->data.str, *end = start + val_str_len(arg);
-    while (start < end && builtin_ascii_space((unsigned char)*start)) start++;
-    while (end > start && builtin_ascii_space((unsigned char)end[-1])) end--;
+    while (start < end && builtin_ascii_space(eigs_char_byte(*start))) start++;
+    while (end > start && builtin_ascii_space(eigs_char_byte(end[-1]))) end--;
     const char *p = start;
     int neg = p < end && *p == '-';
     if (p < end && (*p == '+' || *p == '-')) p++;
@@ -595,7 +595,7 @@ Value* builtin_num(Value *arg) {
         if (p == digits || p != end) goto invalid;
         if (!fits) {
             rt_error(EK_VALUE, 0, "num: hex integer exceeds 64 bits: %.*s%s",
-                     end - start > 120 ? 120 : (int)(end - start),
+                     end - start > 120 ? 120 : EIGS_NARROW(int, end - start),
                      start, end - start > 120 ? "..." : "");
             return make_null();
         }
@@ -617,9 +617,9 @@ Value* builtin_num(Value *arg) {
     }
     if (p != end) goto invalid;
     int64_t n;
-    if (builtin_decimal_int(start, (size_t)(end - start), &n) == 1) return make_int(n);
+    if (builtin_decimal_int(start, EIGS_NARROW(size_t, end - start), &n) == 1) return make_int(n);
     /* Isolate the validated span; no locale whitespace or suffix can leak in. */
-    size_t len = (size_t)(end - start);
+    size_t len = EIGS_NARROW(size_t, end - start);
     char *text = xmalloc(len + 1);
     memcpy(text, start, len);
     text[len] = '\0';
@@ -731,7 +731,7 @@ Value* builtin_set_exit_code(Value *arg) {
     }
     int64_t num;
     if (!eigs_int_arg_range(arg, 0, 255, &num, "set_exit_code")) return make_null();
-    eigs_state_set_graceful_exit_code(eigs_current_state(), (int)num);
+    eigs_state_set_graceful_exit_code(eigs_current_state(), EIGS_NARROW(int, num));
     return make_null();
 }
 
@@ -1035,7 +1035,7 @@ static int json_encode_string(strbuf *out, const char *s, size_t len) {
             rt_error(EK_VALUE, 0, "json_encode: invalid UTF-8 at byte %zu", i);
             return -1;
         }
-        i += (size_t)width;
+        i += EIGS_NARROW(size_t, width);
     }
     eigs_json_escape_bytes(out, s, len);
     return 0;
@@ -1254,9 +1254,9 @@ static int eigs_json_read_hex4(const char *s, int *pos, unsigned int *out) {
     unsigned int cp = 0;
     for (int i = 1; i <= 4; i++) {
         char c = s[*pos + i];
-        if (c >= '0' && c <= '9') cp = (cp << 4) | (unsigned int)(c - '0');
-        else if (c >= 'a' && c <= 'f') cp = (cp << 4) | (unsigned int)(c - 'a' + 10);
-        else if (c >= 'A' && c <= 'F') cp = (cp << 4) | (unsigned int)(c - 'A' + 10);
+        if (c >= '0' && c <= '9') cp = (cp << 4) | EIGS_NARROW(unsigned int, c - '0');
+        else if (c >= 'a' && c <= 'f') cp = (cp << 4) | EIGS_NARROW(unsigned int, c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F') cp = (cp << 4) | EIGS_NARROW(unsigned int, c - 'A' + 10);
         else return 0;
     }
     *pos += 4;
@@ -1409,30 +1409,30 @@ static Value* eigs_json_parse_number(const char *s, int *pos) {
     int start = *pos;
     int p = start;
     if (s[p] == '-') p++;
-    if (!isdigit((unsigned char)s[p])) {
+    if (!isdigit(eigs_char_byte(s[p]))) {
         /* failure is signalled out-of-band via g_json_parse_err; the 0 is a placeholder the caller never reads */
         g_json_parse_err = 1; *pos = p; return make_float(0);
     }
-    while (isdigit((unsigned char)s[p])) p++;
+    while (isdigit(eigs_char_byte(s[p]))) p++;
     if (s[p] == '.') {
         p++;
-        if (!isdigit((unsigned char)s[p])) {   /* "1." — frac needs digits */
+        if (!isdigit(eigs_char_byte(s[p]))) {   /* "1." — frac needs digits */
             /* failure is signalled out-of-band via g_json_parse_err; the 0 is a placeholder the caller never reads */
         g_json_parse_err = 1; *pos = p; return make_float(0);
         }
-        while (isdigit((unsigned char)s[p])) p++;
+        while (isdigit(eigs_char_byte(s[p]))) p++;
     }
     if (s[p] == 'e' || s[p] == 'E') {
         p++;
         if (s[p] == '+' || s[p] == '-') p++;
-        if (!isdigit((unsigned char)s[p])) {   /* "1e", "1e+" — exp needs digits */
+        if (!isdigit(eigs_char_byte(s[p]))) {   /* "1e", "1e+" — exp needs digits */
             /* failure is signalled out-of-band via g_json_parse_err; the 0 is a placeholder the caller never reads */
         g_json_parse_err = 1; *pos = p; return make_float(0);
         }
-        while (isdigit((unsigned char)s[p])) p++;
+        while (isdigit(eigs_char_byte(s[p]))) p++;
     }
     int64_t integer;
-    if (builtin_decimal_int(s + start, (size_t)(p - start), &integer) == 1) {
+    if (builtin_decimal_int(s + start, EIGS_NARROW(size_t, p - start), &integer) == 1) {
         *pos = p;
         return make_int(integer);
     }
@@ -1444,8 +1444,8 @@ static Value* eigs_json_parse_number(const char *s, int *pos) {
          * stops before. Re-parse just the scanned span so the value matches
          * the grammar the scanner accepted. */
         int n = p - start;
-        char *iso = xmalloc((size_t)n + 1);
-        memcpy(iso, s + start, (size_t)n);
+        char *iso = xmalloc(EIGS_NARROW(size_t, n) + 1);
+        memcpy(iso, s + start, EIGS_NARROW(size_t, n));
         iso[n] = '\0';
         d = strtod(iso, NULL);
         free(iso);
@@ -1605,8 +1605,8 @@ void eigs_json_escape_bytes(strbuf *out, const char *s, size_t len) {
             case '\r': strbuf_append_n(out, "\\r", 2); break;
             case '\t': strbuf_append_n(out, "\\t", 2); break;
             default:
-                if ((unsigned char)*c < 0x20) {
-                    strbuf_append_fmt(out, "\\u%04x", (unsigned char)*c);
+                if (eigs_char_byte(*c) < 0x20) {
+                    strbuf_append_fmt(out, "\\u%04x", eigs_char_byte(*c));
                 } else {
                     strbuf_append_char(out, *c);
                 }
@@ -1680,7 +1680,7 @@ Value* builtin_str_lower(Value *arg) {
 /* Search a half-open byte range, including zeroes. */
 static const char *find_bytes(const char *p, const char *end, const char *needle, size_t n) {
     if (!n) return p;
-    if (n > (size_t)(end - p)) return NULL;
+    if (n > EIGS_NARROW(size_t, end - p)) return NULL;
     for (; p <= end - n; p++)
         if (*p == needle[0] && !memcmp(p, needle, n)) return p;
     return NULL;
@@ -1753,7 +1753,7 @@ Value* builtin_split(Value *arg) {
     p = str;
     for (;;) {
         found = dlen ? find_bytes(p, end, delim, dlen) : NULL;
-        size_t len = (size_t)((found ? found : end) - p);
+        size_t len = EIGS_NARROW(size_t, ((found ? found : end) - p));
         char *seg = xmalloc(len + 1);
         memcpy(seg, p, len);
         seg[len] = 0;
@@ -1807,7 +1807,7 @@ Value* builtin_scan_ints(Value *arg) {
     const char *p = str;
     int line_leading = 1;
     while (*p) {
-        unsigned char ch = (unsigned char)*p;
+        unsigned char ch = eigs_char_byte(*p);
         if (isspace(ch)) {
             if (*p == '\n') line_leading = 1;
             p++;
@@ -1821,11 +1821,11 @@ Value* builtin_scan_ints(Value *arg) {
 
         line_leading = 0;
         const char *start = p;
-        while (*p && !isspace((unsigned char)*p)) p++;
+        while (*p && !isspace(eigs_char_byte(*p))) p++;
         int64_t value = 0;
-        int valid = builtin_decimal_int(start, (size_t)(p - start), &value);
+        int valid = builtin_decimal_int(start, EIGS_NARROW(size_t, p - start), &value);
         if (valid < 0) {
-            rt_error(EK_VALUE, 0, "scan_ints: integer token '%.*s' is outside int64", (int)(p - start), start);
+            rt_error(EK_VALUE, 0, "scan_ints: integer token '%.*s' is outside int64", EIGS_NARROW(int, p - start), start);
             val_decref(out);
             return make_null();
         }
@@ -1884,7 +1884,7 @@ Value* builtin_scan_int_tokens(Value *arg) {
     int line_leading = 1;
 
     while (*p) {
-        unsigned char ch = (unsigned char)*p;
+        unsigned char ch = eigs_char_byte(*p);
         if (isspace(ch)) {
             if (*p == '\n') {
                 line++;
@@ -1909,12 +1909,12 @@ Value* builtin_scan_int_tokens(Value *arg) {
         const char *start = p;
         int token_line = line;
         int token_col = col;
-        while (*p && !isspace((unsigned char)*p)) {
+        while (*p && !isspace(eigs_char_byte(*p))) {
             p++;
             col++;
         }
 
-        size_t len = (size_t)(p - start);
+        size_t len = EIGS_NARROW(size_t, p - start);
         char *token = xmalloc(len + 1);
         memcpy(token, start, len);
         token[len] = '\0';
@@ -1947,14 +1947,14 @@ Value* builtin_trim(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_STR, "trim", "a string", make_str(""));
     const char *s = arg->data.str;
     while (*s && (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r')) s++;
-    size_t len = val_str_len(arg) - (size_t)(s - arg->data.str);
+    size_t len = val_str_len(arg) - EIGS_NARROW(size_t, s - arg->data.str);
     while (len > 0 && (s[len-1] == ' ' || s[len-1] == '\t' || s[len-1] == '\n' || s[len-1] == '\r')) len--;
     return make_str_len(s, len);
 }
 
 /* Upper bound on a str_replace result, beyond which it raises rather than
  * attempt the allocation (a pathological count × replacement expansion). */
-#define STR_REPLACE_MAX ((size_t)256 * 1024 * 1024)
+#define STR_REPLACE_MAX (EIGS_NARROW(size_t, 256) * 1024 * 1024)
 
 Value* builtin_str_replace(Value *arg) {
     STRICT_LIST_MAX(arg, 3, "str_replace");
@@ -2007,7 +2007,7 @@ Value* builtin_str_replace(Value *arg) {
     char *dst = result;
     p = str;
     while (p < str + str_len) {
-        if ((size_t)(str + str_len - p) >= old_len && memcmp(p, old_s, old_len) == 0) {
+        if (EIGS_NARROW(size_t, str + str_len - p) >= old_len && memcmp(p, old_s, old_len) == 0) {
             memcpy(dst, new_s, new_len);
             dst += new_len;
             p += old_len;
@@ -2097,7 +2097,7 @@ Value* builtin_index_of(Value *arg) {
     if (start < 0) start = 0;
     /* Bound the scan by cached lengths. Even measuring the suffix on
      * every call would make a delimiter scanner quadratic. */
-    if ((uint64_t)start <= len) {
+    if (EIGS_NARROW(uint64_t, start) <= len) {
         const char *found = find_bytes(h->data.str + start, h->data.str + len, n->data.str, width);
         if (found) return make_int(found - h->data.str);
     }
@@ -2366,20 +2366,20 @@ Value* builtin_random_int(Value *arg) {
     if (g_has_error) return make_null();
     if (hi_i < lo_i) TRACE_NONDET_RET("random_int", make_int(lo_i));
     /* Unsigned subtraction handles all int64 bounds; span zero is 2^64. */
-    uint64_t span = (uint64_t)hi_i - (uint64_t)lo_i + 1;
-    if (span == 0 || span > (uint64_t)INT32_MAX + 1) {
+    uint64_t span = eigs_i64_bits(hi_i) - eigs_i64_bits(lo_i) + 1;
+    if (span == 0 || span > EIGS_NARROW(uint64_t, INT32_MAX) + 1) {
         rt_error(EK_VALUE, 0,
                  "random_int: range span %llu exceeds 2^31 (lrand48 supplies 31 bits)",
                  (unsigned long long)span);
         return make_null();
     }
-    TRACE_NONDET_RET("random_int", make_int(lo_i + (eigs_random_long() % (int64_t)span)));
+    TRACE_NONDET_RET("random_int", make_int(lo_i + (eigs_random_long() % EIGS_NARROW(int64_t, span))));
 }
 
 /* The one way to seed the shared stream: `seed_random` and the CLI's
  * EIGS_SEED_RANDOM (#2120, src/main.c) both come through here. */
 void eigs_seed_random(int64_t seed) {
-    uint64_t bits = (uint64_t)seed;
+    uint64_t bits = eigs_i64_bits(seed);
     pthread_mutex_lock(&g_random_lock);
     if (bits <= UINT32_MAX) {
         srand48((long)seed);
@@ -2390,8 +2390,8 @@ void eigs_seed_random(int64_t seed) {
         z = (z ^ (z >> 27)) * UINT64_C(0x94D049BB133111EB);
         z ^= z >> 31;
         unsigned short state[3] = {
-            (unsigned short)(z & 0xFFFF), (unsigned short)((z >> 16) & 0xFFFF),
-            (unsigned short)((z >> 32) & 0xFFFF)};
+            EIGS_NARROW(unsigned short, z & 0xFFFF), EIGS_NARROW(unsigned short, ((z >> 16) & 0xFFFF)),
+            EIGS_NARROW(unsigned short, ((z >> 32) & 0xFFFF))};
         seed48(state);
     }
     __atomic_store_n(&g_random_seeded, 1, __ATOMIC_RELEASE);
@@ -2775,7 +2775,7 @@ Value* builtin_token_name(Value *arg) {
         "NEWLINE", "INDENT", "DEDENT",
         "EOF"
     };
-    if (id >= 0 && id < (int)(sizeof(names) / sizeof(names[0]))) return make_str(names[id]);
+    if (id >= 0 && id < EIGS_NARROW(int, (sizeof(names) / sizeof(names[0])))) return make_str(names[id]);
     return make_str("?");
 }
 
@@ -2814,11 +2814,11 @@ Value* builtin_secure_equals(Value *arg) {
     size_t la = val_str_len(a), lb = val_str_len(b);
     size_t n = la > lb ? la : lb;
     /* volatile accumulator so the compiler cannot turn this into an early-out */
-    volatile unsigned char diff = (unsigned char)(la != lb);
+    volatile unsigned char diff = EIGS_NARROW(unsigned char, la != lb);
     for (size_t i = 0; i < n; i++) {
-        unsigned char ca = i < la ? (unsigned char)sa[i] : 0;
-        unsigned char cb = i < lb ? (unsigned char)sb[i] : 0;
-        diff |= (unsigned char)(ca ^ cb);
+        unsigned char ca = i < la ? eigs_char_byte(sa[i]) : 0;
+        unsigned char cb = i < lb ? eigs_char_byte(sb[i]) : 0;
+        diff |= EIGS_NARROW(unsigned char, ca ^ cb);
     }
     return make_bool(diff == 0);
 }
@@ -2862,14 +2862,14 @@ Value* builtin_chr(Value *arg) {
         }
         strbuf out;
         strbuf_init(&out);
-        strbuf_append_scalar(&out, (unsigned int)num);
+        strbuf_append_scalar(&out, EIGS_NARROW(unsigned int, num));
         return make_str_owned(strbuf_finish(&out));
     }
     if (num < 0 || num > 255) {
         rt_error(EK_VALUE, 0, "chr requires an integer byte in 0..255 (got %lld); for a codepoint use utf8_encode (lib/utf8.eigs)", (long long)num);
         return make_null();
     }
-    char buf[2] = { (char)(int)num, '\0' };
+    char buf[2] = { eigs_byte_char(EIGS_NARROW(unsigned char, num)), '\0' };
     return make_str(buf);
 }
 
@@ -2901,7 +2901,7 @@ Value* builtin_hex(Value *arg) {
     if (width < 0) width = 0;
     if (width > 16) width = 16;
     char buf[24];
-    snprintf(buf, sizeof(buf), "%0*llX", (int)width, (unsigned long long)num);
+    snprintf(buf, sizeof(buf), "%0*llX", EIGS_NARROW(int, width), EIGS_NARROW(unsigned long long, num));
     return make_str(buf);
 }
 
@@ -2921,7 +2921,7 @@ Value* builtin_ord(Value *arg) {
     /* an empty string has no first byte, so -1 is ord's documented
      * result for it, not a rejected argument. */
     if (!val_str_len(arg)) return make_int(-1);
-    return make_int((unsigned char)arg->data.str[0]);
+    return make_int(eigs_char_byte(arg->data.str[0]));
 }
 
 /* ==== BUILTIN: try_parse ==== */
@@ -3164,10 +3164,10 @@ static Value *desc_isolate_const(DescVerify *ctx, Value *v) {
         c->data.buffer.count = v->data.buffer.count;
         c->data.buffer.rows  = v->data.buffer.rows;
         c->data.buffer.cols  = v->data.buffer.cols;
-        c->data.buffer.data  = xcalloc(n > 0 ? (size_t)n : 1, sizeof(double));
+        c->data.buffer.data  = xcalloc(n > 0 ? EIGS_NARROW(size_t, n) : 1, sizeof(double));
         if (n > 0)
             memcpy(c->data.buffer.data, v->data.buffer.data,
-                   (size_t)n * sizeof(double));
+                   EIGS_NARROW(size_t, n) * sizeof(double));
         c->refcount = 1;
         return c;
     }
@@ -3358,7 +3358,7 @@ static EigsChunk *vm_build_chunk_desc_body(Value *desc, int off, int sandbox_mod
             chunk_free(chunk);
             return NULL;
         }
-        chunk->first_default = (int)first;
+        chunk->first_default = EIGS_NARROW(int, first);
     }
 
     /* local-slot names; local_count sizes the call frame (max with param_count) */
@@ -3379,8 +3379,8 @@ static EigsChunk *vm_build_chunk_desc_body(Value *desc, int off, int sandbox_mod
         chunk->local_count = lc;
         /* #1063: a descriptor carries no interrogation scan; record every
          * slot write (the unfiltered trace_assign path applies anyway). */
-        chunk->local_traced = xmalloc((size_t)(lc > 0 ? lc : 1));
-        memset(chunk->local_traced, 1, (size_t)(lc > 0 ? lc : 1));
+        chunk->local_traced = xmalloc(EIGS_NARROW(size_t, lc > 0 ? lc : 1));
+        memset(chunk->local_traced, 1, EIGS_NARROW(size_t, lc > 0 ? lc : 1));
     }
     /* The VM runs on its global value stack (VM_STACK_MAX), so max_stack is a
      * hint only. */
@@ -3789,18 +3789,18 @@ Value* builtin_sandbox_run(Value *arg) {
     /* #292: optional max_bytes (3rd element) — the allocation budget for this
      * run. Default 256 MiB: ample for the short generated snippets grade()
      * runs, small enough that even a few of them can't thrash a 4 GB box. */
-    size_t max_bytes = (size_t)256 * 1024 * 1024;
+    size_t max_bytes = EIGS_NARROW(size_t, 256) * 1024 * 1024;
     EIGS_VIEW(view_arg_2);
     if (arg && arg->type == VAL_LIST && arg->data.list.count >= 3 &&
         list_get_view(arg, 2, &view_arg_2) && val_is_number(list_get_view(arg, 2, &view_arg_2))) {
         int64_t requested = eigs_list_int(arg, 2, "sandbox_run");
         if (g_has_error) return make_null();
         if (requested > 0) {
-            if ((uint64_t)requested > SIZE_MAX) {
+            if (EIGS_NARROW(uint64_t, requested) > SIZE_MAX) {
                 rt_error(EK_VALUE, 0, "sandbox_run: byte limit exceeds size_t");
                 return make_null();
             }
-            max_bytes = (size_t)requested;
+            max_bytes = EIGS_NARROW(size_t, requested);
         }
     }
     /* VM instructions, cumulative across callback re-entry and function
@@ -3814,7 +3814,7 @@ Value* builtin_sandbox_run(Value *arg) {
         int64_t requested = eigs_list_int(arg, 3, "sandbox_run");
         if (g_has_error) return make_null();
         if (requested >= 1)
-            max_work = (uint64_t)requested;
+            max_work = EIGS_NARROW(uint64_t, requested);
     }
 
     /* Descriptor values are untrusted input. Start the run-owned intern scope
@@ -3917,7 +3917,7 @@ Value* builtin_sandbox_run(Value *arg) {
     env_global_shared_lock();
     int builtin_n = g_builtin_env->count;
     int snap_n = builtin_n;
-    const char **snap = xcalloc((size_t)builtin_n + g_global_env->count + 1, sizeof(char *));
+    const char **snap = xcalloc(EIGS_NARROW(size_t, builtin_n) + g_global_env->count + 1, sizeof(char *));
     for (int i = 0; i < builtin_n; i++) snap[i] = g_builtin_env->names[i];
     for (int i = 0; i < g_global_env->count; i++) {
         const char *name = g_global_env->names[i];
@@ -4010,7 +4010,7 @@ Value* builtin_sandbox_run(Value *arg) {
      * is compiled against exactly the environment it will execute in. */
     if (source_form) {
         size_t source_len = source ? strlen(source) : 0;
-        size_t fixed = (size_t)1024 * 1024;
+        size_t fixed = EIGS_NARROW(size_t, 1024) * 1024;
         int compile_fits = source_len <= (SIZE_MAX - fixed) / 128 &&
                            source_len * 128 + fixed <= max_bytes;
         if (!compile_fits) {
@@ -4151,7 +4151,7 @@ Value* builtin_sandbox_run(Value *arg) {
          * occupy without being a refusal; and not a later error. */
         Value *ev = make_dict(4);
         dict_set_owned(ev, "kind",
-                       make_str(err_kind_name((ErrKind)g_sandbox_refusal_kind)));
+                       make_str(err_kind_name(EIGS_NARROW(unsigned, g_sandbox_refusal_kind))));
         dict_set_owned(ev, "message", make_str(g_sandbox_refusal_msg));
         dict_set_owned(ev, "line", make_int(g_sandbox_refusal_line));
         dict_set_owned(ev, "file", make_str(g_sandbox_refusal_file));
@@ -4166,7 +4166,7 @@ Value* builtin_sandbox_run(Value *arg) {
          * parse) without re-running outside the sandbox. Keep the sandbox result compact. Live catch
          * bindings also retain frame snapshots. */
         Value *ev = make_dict(4);
-        dict_set_owned(ev, "kind", make_str(err_kind_name((ErrKind)g_error_kind)));
+        dict_set_owned(ev, "kind", make_str(err_kind_name(EIGS_NARROW(unsigned, g_error_kind))));
         dict_set_owned(ev, "message", make_str(g_error_raw));
         dict_set_owned(ev, "line", make_int(g_error_line));
         dict_set_owned(ev, "file", make_str(g_error_file));
@@ -4353,7 +4353,7 @@ Value* builtin_concat(Value *arg) {
     int total = a->data.list.count + b->data.list.count;
     /* #292: charge the new slots — `result is concat of [result, more]` in a loop
      * grows quadratically and would otherwise aggregate past the budget. */
-    if (!sandbox_charge((size_t)total * sizeof(Value *))) return make_null();
+    if (!sandbox_charge(EIGS_NARROW(size_t, total) * sizeof(Value *))) return make_null();
     Value *result = make_list(total);
     for (int i = 0; i < a->data.list.count; i++)
         list_append_slot(result, list_slot(a, i));
@@ -4371,7 +4371,7 @@ Value* builtin_concat(Value *arg) {
 static int range_bound(const Value *v, int *out) {
     int64_t n;
     if (!eigs_int_arg_range(v, INT_MIN, INT_MAX, &n, "range")) return 0;
-    *out = (int)n;
+    *out = EIGS_NARROW(int, n);
     return 1;
 }
 
@@ -4445,10 +4445,10 @@ Value* builtin_range(Value *arg) {
             "range: too many elements (%lld, max 1000000)", (long long)count64);
         return make_list(0);
     }
-    int count = (int)count64;
+    int count = EIGS_NARROW(int, count64);
     /* #292: range builds `count` fresh number Values — charge the sandbox budget
      * so a range-in-a-loop can't aggregate past it. */
-    if (!sandbox_charge((size_t)count * (sizeof(Value) + sizeof(Value *)))) return make_list(0);
+    if (!sandbox_charge(EIGS_NARROW(size_t, count) * (sizeof(Value) + sizeof(Value *)))) return make_list(0);
 
     Value *result = make_list_for_overwrite(count);
     /* Keep the induction value in int64: int bounds/step and the 1M cap
@@ -4475,11 +4475,11 @@ Value* builtin_fill(Value *arg) {
     BOOL_REFUSE(list_get_view(arg, 0, &view_arg_0), "fill");   /* the count; the value may be anything */
     int64_t n = eigs_list_int(arg, 0, "fill");
     if (g_has_error || !eigs_tensor_count_valid(n, "fill")) return make_null();
-    int count = (int)n;
+    int count = EIGS_NARROW(int, n);
     EigsSlot val = list_slot(arg, 1);
     /* #292: charge the sandbox budget — fill stores `count` slots pointing at the
      * shared value (the per-iteration aggregate that defeats the loop cap). */
-    if (!sandbox_charge((size_t)count * sizeof(Value *))) return make_null();
+    if (!sandbox_charge(EIGS_NARROW(size_t, count) * sizeof(Value *))) return make_null();
     Value *result = make_list(count);
     for (int i = 0; i < count; i++)
         list_append_slot(result, val);
@@ -4843,7 +4843,7 @@ static void *thread_entry(void *arg) {
      * Count it on the STATE so main fails the run. `exit of N` sets
      * g_has_error only to unwind and is latched separately — not a death. */
     if (g_has_error && !g_exit_requested) {
-        h->error_kind = (ErrKind)g_error_kind;
+        h->error_kind = EIGS_NARROW(unsigned, g_error_kind);
         h->error_message = xstrdup(g_error_raw);
         if (g_error_value)
             h->error_value = val_clone_for_send(g_error_value);
@@ -5093,7 +5093,7 @@ Value* builtin_thread_join(Value *arg) {
     int64_t gen = 0;
     if (gv && val_is_number(gv)) eigs_int_arg_range(gv, 0, UINT32_MAX, &gen, "thread_join");
     if (g_has_error) return make_null();
-    uint32_t hgen = (uint32_t)gen;
+    uint32_t hgen = EIGS_NARROW(uint32_t, gen);
     int why = HANDLE_CLAIM_GONE;
     ThreadHandle *h = (ThreadHandle*)handle_claim(hid, hgen, HANDLE_THREAD, &why);
     if (!h) {
@@ -5238,7 +5238,7 @@ static Channel* get_channel_why(Value *v, int *why, int *out_id, const char *who
     int64_t gen = 0;
     if (gv && val_is_number(gv)) eigs_int_arg_range(gv, 0, UINT32_MAX, &gen, who);
     if (g_has_error) return NULL;
-    return (Channel*)handle_lookup(*out_id, (uint32_t)gen, HANDLE_CHANNEL, why);
+    return (Channel*)handle_lookup(*out_id, EIGS_NARROW(uint32_t, gen), HANDLE_CHANNEL, why);
 }
 
 /* Non-raising form. ONE caller by design: `channel_closed`, whose documented
@@ -5300,7 +5300,7 @@ Value* builtin_channel(Value *arg) {
     /* A rendezvous needs one hand-off slot, but it is never asynchronous:
      * send publishes into the empty cell, then waits for a receiver to consume
      * its ticket before returning. */
-    ch->buffer = xcalloc((size_t)(capacity ? capacity : 1), sizeof(Value *));
+    ch->buffer = xcalloc(EIGS_NARROW(size_t, capacity ? capacity : 1), sizeof(Value *));
     pthread_mutex_init(&ch->mutex, NULL);
     pthread_condattr_t cattr;
     pthread_condattr_init(&cattr);
@@ -6430,10 +6430,10 @@ Value* builtin_sign_extend(Value *arg) {
     if (bits <= 0 || bits > 64 || bits == 64) return make_int(val);
     uint64_t mask = (UINT64_C(1) << bits) - 1;
     uint64_t sign = UINT64_C(1) << (bits - 1);
-    uint64_t result = ((((uint64_t)val & mask) ^ sign) - sign);
+    uint64_t result = (((eigs_i64_bits(val) & mask) ^ sign) - sign);
     /* Decode two's-complement bits without an implementation-defined cast. */
     int64_t signed_result = result <= INT64_MAX
-        ? (int64_t)result : -1 - (int64_t)(UINT64_MAX - result);
+        ? EIGS_NARROW(int64_t, result) : -1 - EIGS_NARROW(int64_t, UINT64_MAX - result);
     return make_int(signed_result);
 }
 
@@ -6999,7 +6999,7 @@ void eigs_bool_gate_exempt(BuiltinFn fn) {
     int seen = 0;
     for (int i = 0; i < g_bool_gate_host_n; i++) if (g_bool_gate_host[i] == fn) seen = 1;
     if (!seen) {
-        if (g_bool_gate_host_n < (int)(sizeof g_bool_gate_host / sizeof g_bool_gate_host[0]))
+        if (g_bool_gate_host_n < EIGS_NARROW(int, sizeof g_bool_gate_host / sizeof g_bool_gate_host[0]))
             g_bool_gate_host[g_bool_gate_host_n++] = fn;
         else g_bool_gate_host_overflow = 1;   /* past 64 hosts: gate no host fn */
     }

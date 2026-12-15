@@ -1776,8 +1776,8 @@ int main(void) {
     static char mixed[sizeof g_tape + 64];
     size_t ml = g_tape_len;
     memcpy(mixed, g_tape, ml);
-    ml += (size_t)snprintf(mixed + ml, sizeof mixed - ml,
-                           "V 1 0.0.0-elsewhere\nN host_sensor=888\n");
+    ml += EIGS_NARROW(size_t, snprintf(mixed + ml, sizeof mixed - ml,
+                           "V 1 0.0.0-elsewhere\nN host_sensor=888\n"));
     CHECK(eigs_set_replay_tape(mixed, ml, 0) == 0,
           "mixed-version journal refused at install");
 
@@ -1807,11 +1807,11 @@ int main(void) {
         CHECK(at != NULL, "#3004: recorded tape holds the record to corrupt");
         for (size_t i = 0; at && i < sizeof bad / sizeof bad[0]; i++) {
             static char corrupt[sizeof g_tape + 64];
-            size_t head = (size_t)(at - g_tape);
+            size_t head = EIGS_NARROW(size_t, at - g_tape);
             int n = snprintf(corrupt, sizeof corrupt, "%.*sN 0 host_sensor=%s\n%s",
-                             (int)head, g_tape, bad[i].value, at + sizeof good_rec - 1);
-            CHECK(n > 0 && (size_t)n < sizeof corrupt, "#3004: corrupt tape fits");
-            CHECK(eigs_set_replay_tape(corrupt, (size_t)n, bad[i].strict) == 1,
+                             EIGS_NARROW(int, head), g_tape, bad[i].value, at + sizeof good_rec - 1);
+            CHECK(n > 0 && EIGS_NARROW(size_t, n) < sizeof corrupt, "#3004: corrupt tape fits");
+            CHECK(eigs_set_replay_tape(corrupt, EIGS_NARROW(size_t, n), bad[i].strict) == 1,
                   "#3004: a tape with a bad N value installs");
             r = eigs_eval_string(bad[i].program);
             const char *msg = eigs_last_error_message();

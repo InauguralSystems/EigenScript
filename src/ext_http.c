@@ -12,6 +12,7 @@
 #define _GNU_SOURCE
 
 #include "ext_http_internal.h"
+#include "int_narrow.h"
 #include "ext_names.h"
 #include "state.h"
 #include "vendor/llhttp/llhttp.h"
@@ -112,7 +113,7 @@ static int http_port_override(const char *fn, int *port) {
         rt_error(EK_VALUE, 0, "%s: PORT must be 1 to 5 decimal digits from 1 to 65535", fn);
         return 0;
     }
-    *port = (int)value;
+    *port = EIGS_NARROW(int, value);
     return 1;
 }
 
@@ -220,7 +221,7 @@ static int route_header_name_valid(const char *name) {
     size_t n = strlen(name);
     if (n < 1 || n > 64) return 0;
     for (size_t i = 0; i < n; i++) {
-        unsigned char c = (unsigned char)name[i];
+        unsigned char c = eigs_char_byte(name[i]);
         if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
               (c >= '0' && c <= '9') || strchr("!#$%&'*+-.^_`|~", c))) return 0;
     }
@@ -234,7 +235,7 @@ static int route_header_value_valid(const char *value, size_t len) {
     if (len && (value[0] == ' ' || value[0] == '\t' ||
                 value[len - 1] == ' ' || value[len - 1] == '\t')) return 0;
     for (size_t i = 0; i < len; i++) {
-        unsigned char c = (unsigned char)value[i];
+        unsigned char c = eigs_char_byte(value[i]);
         if ((c < 32 && c != '\t') || c > 126) return 0;
     }
     return 1;
@@ -280,7 +281,7 @@ Value *builtin_http_respond(Value *arg) {
     Value *refused = NULL;
     size_t bytes = r->bytes;
     if (hn) {
-        names = xmalloc_array((size_t)hn, sizeof *names);
+        names = xmalloc_array(EIGS_NARROW(size_t, hn), sizeof *names);
         int ni = 0;  /* names is packed; the dict's index skips removed keys (#2482) */
         DICT_FOR_EACH(headers, i) {
             const char *name = headers->data.dict.keys[i];
@@ -298,7 +299,7 @@ Value *builtin_http_respond(Value *arg) {
             if (old >= 0)
                 bytes -= strlen(r->headers[old].name) + strlen(r->headers[old].value) + 4;
         }
-        qsort(names, (size_t)hn, sizeof *names, route_name_cmp);
+        qsort(names, EIGS_NARROW(size_t, hn), sizeof *names, route_name_cmp);
         for (int i = 1; i < hn; i++)
             if (strcasecmp(names[i - 1], names[i]) == 0) {
                 refused = route_response_error(EK_VALUE, "duplicate header name");
@@ -337,8 +338,8 @@ Value *builtin_http_respond(Value *arg) {
     if (r->header_count + hn > r->header_room) {
         int room = r->header_count + hn;
         if (room < 2 * r->header_room) room = 2 * r->header_room;
-        r->headers = xrealloc_array(r->headers, (size_t)room, sizeof *r->headers);
-        r->by_name = xrealloc_array(r->by_name, (size_t)room, sizeof *r->by_name);
+        r->headers = xrealloc_array(r->headers, EIGS_NARROW(size_t, room), sizeof *r->headers);
+        r->by_name = xrealloc_array(r->by_name, EIGS_NARROW(size_t, room), sizeof *r->by_name);
         r->header_room = room;
     }
     if (headers) DICT_FOR_EACH(headers, i) {
@@ -352,7 +353,7 @@ Value *builtin_http_respond(Value *arg) {
              * its own place among the sorted names. */
             at = r->header_count;
             memmove(r->by_name + where + 1, r->by_name + where,
-                    (size_t)(at - where) * sizeof *r->by_name);
+                    EIGS_NARROW(size_t, at - where) * sizeof *r->by_name);
             r->by_name[where] = at;
             r->headers[at].name = xstrdup(name);
             r->headers[at].value = NULL;
@@ -363,14 +364,14 @@ Value *builtin_http_respond(Value *arg) {
     }
     if (cookies && cookies->data.list.count) {
         int count = cookies->data.list.count;
-        r->cookies = xrealloc_array(r->cookies, (size_t)r->cookie_count + (size_t)count,
+        r->cookies = xrealloc_array(r->cookies, EIGS_NARROW(size_t, r->cookie_count) + EIGS_NARROW(size_t, count),
                                     sizeof *r->cookies);
         for (int i = 0; i < count; i++) {
             EIGS_VIEW(view);
             r->cookies[r->cookie_count++] = xstrdup(list_get_view(cookies, i, &view)->data.str);
         }
     }
-    r->status = (int)status;
+    r->status = EIGS_NARROW(int, status);
     r->bytes = bytes;
 done:
     free(names);
@@ -612,7 +613,7 @@ static int http_path_segments_valid(const char *path, size_t len,
         if (p == end && (dots == 1 || dots == 2)) {
             rt_error(EK_VALUE, 0,
                      "%s: %s '%s' must not hold a '.' or '..' segment (found '%.*s')",
-                     who, noun, path, (int)(end - start), path + start);
+                     who, noun, path, EIGS_NARROW(int, end - start), path + start);
             return 0;
         }
         start = end + 1;
@@ -863,7 +864,7 @@ Value* builtin_http_response_header(Value *arg) {
     if (nlen < 1 || nlen > HTTP_RESPONSE_NAME_MAX)
         return response_header_error(EK_VALUE, "name must be 1..64 bytes (RFC 7230 token)");
     for (size_t i = 0; i < nlen; i++) {
-        unsigned char c = (unsigned char)name->data.str[i];
+        unsigned char c = eigs_char_byte(name->data.str[i]);
         if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
               (c >= '0' && c <= '9') || strchr("!#$%&'*+-.^_`|~", c)))
             return response_header_error(EK_VALUE, "name must be an RFC 7230 token");
@@ -871,7 +872,7 @@ Value* builtin_http_response_header(Value *arg) {
     if (vlen > HTTP_RESPONSE_VALUE_MAX)
         return response_header_error(EK_VALUE, "value must be 0..1024 bytes");
     for (size_t i = 0; i < vlen; i++) {
-        unsigned char c = (unsigned char)value->data.str[i];
+        unsigned char c = eigs_char_byte(value->data.str[i]);
         if ((c < 32 && c != '\t') || c > 126)
             return response_header_error(EK_VALUE, "value requires visible ASCII, space or tab; no CR/LF/NUL");
     }
@@ -967,7 +968,7 @@ Value* builtin_http_early_bind(Value *arg) {
     int64_t port_value = 5000;
     if (arg && arg->type != VAL_NULL
         && !eigs_int_arg_range(arg, 0, 65535, &port_value, "http_early_bind")) return make_null();
-    int port = (int)port_value;
+    int port = EIGS_NARROW(int, port_value);
     if (g_server.early_bind_fd >= 0 || g_server.serving || g_server.response_header_rejected) {
         rt_error(EK_VALUE, 0, "http_early_bind: server already bound/serving or http_response_header rejected");
         return make_null();
@@ -1019,7 +1020,7 @@ Value* builtin_http_serve(Value *arg) {
     int64_t port_value = 5000;
     if (arg && arg->type != VAL_NULL
         && !eigs_int_arg_range(arg, 0, 65535, &port_value, "http_serve")) return make_null();
-    int port = (int)port_value;
+    int port = EIGS_NARROW(int, port_value);
     if (!http_validate_server_limits("http_serve") ||
         !http_port_override("http_serve", &port)) return make_null();
     if (port < 0 || port > 65535) {
@@ -1105,7 +1106,7 @@ static char *fetch_ca_file, *fetch_ca_dir;
 static void fetch_read_config(void) {
     long limit = http_env_limit("EIGS_HTTP_FETCH_MAX_BODY", 16777216, 0);
     fetch_body_limit_valid = limit >= 0;
-    if (fetch_body_limit_valid) fetch_body_limit = (size_t)limit;
+    if (fetch_body_limit_valid) fetch_body_limit = EIGS_NARROW(size_t, limit);
     const char *s;
     s = getenv("CURL_CA_BUNDLE");
     if (s && *s) fetch_ca_file = xstrdup(s);
@@ -1228,7 +1229,7 @@ static const char *fetch_url_problem(FetchRequest *r) {
                    strncmp(r->url, "https://", 8) == 0 ? 8 : 0;
     if (!start || start > r->url_len) return "url must begin http:// or https://";
     for (size_t i = 0; i < r->url_len; i++) {
-        unsigned char c = (unsigned char)r->url[i];
+        unsigned char c = eigs_char_byte(r->url[i]);
         if (c < 0x21 || c > 0x7e)
             return "url must contain only visible ASCII";
     }
@@ -1236,7 +1237,7 @@ static const char *fetch_url_problem(FetchRequest *r) {
     while (end < r->url_len && !strchr("/?#", r->url[end])) end++;
     if (end == start) return "url authority must not be empty";
     for (size_t i = start; i < end; i++) {
-        unsigned char c = (unsigned char)r->url[i];
+        unsigned char c = eigs_char_byte(r->url[i]);
         if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
               (c >= '0' && c <= '9') || strchr(".-_:[]", c)))
             return "url authority has a forbidden character";
@@ -1255,7 +1256,7 @@ static int fetch_headers_valid(FetchRequest *r, const char *fn) {
         if (h->name_len < 1 || h->name_len > 64)
             return fetch_error(fn, EK_VALUE, "header name must be 1 to 64 token bytes");
         for (size_t j = 0; j < h->name_len; j++)
-            if (!fetch_token((unsigned char)h->name[j]))
+            if (!fetch_token(eigs_char_byte(h->name[j])))
                 return fetch_error(fn, EK_VALUE, "header name must contain only token bytes");
         if (!strcasecmp(h->name, "Content-Length") ||
             !strcasecmp(h->name, "Transfer-Encoding") || !strcasecmp(h->name, "Expect"))
@@ -1267,7 +1268,7 @@ static int fetch_headers_valid(FetchRequest *r, const char *fn) {
             !strcasecmp(h->name, "Upgrade"))
             return fetch_error(fn, EK_VALUE, "Connection, Keep-Alive, Proxy-Connection, TE and Upgrade are reserved headers: the connection is the runtime's");
         for (size_t j = 0; j < h->value_len; j++) {
-            unsigned char c = (unsigned char)h->value[j];
+            unsigned char c = eigs_char_byte(h->value[j]);
             if (c != '\t' && (c < 0x20 || c > 0x7e))
                 return fetch_error(fn, EK_VALUE, "header value must contain visible ASCII, space or tab");
         }
@@ -1317,7 +1318,7 @@ static int fetch_request_dict(Value *arg, FetchRequest *r) {
             }
         } else if (!strcmp(k, "headers")) {
             if (v->type != VAL_DICT) return fetch_error(fn, EK_TYPE, "headers must be a dict");
-            size_t n = (size_t)v->data.dict.count;
+            size_t n = EIGS_NARROW(size_t, v->data.dict.count);
             r->headers = n ? xcalloc(n, sizeof *r->headers) : NULL;
             DICT_FOR_EACH(v, j) {
                 EIGS_VIEW(hv);
@@ -1530,12 +1531,12 @@ static Value *fetch_answer_headers(FetchAnswer *a) {
     while (pos < a->header_len) {
         char *line = a->headers + pos, *end = memchr(line, '\n', a->header_len - pos);
         if (!end) break;
-        pos = (size_t)(end - a->headers) + 1;
+        pos = EIGS_NARROW(size_t, end - a->headers) + 1;
         if (end > line && end[-1] == '\r') end--;
-        char *colon = memchr(line, ':', (size_t)(end - line));
+        char *colon = memchr(line, ':', EIGS_NARROW(size_t, end - line));
         if (!colon) continue; /* malformed lines remain the library's decision */
         uint32_t hash = 2166136261u;
-        for (char *p = line; p < colon; p++) { *p = (char)fetch_lower((unsigned char)*p); hash = (hash ^ (unsigned char)*p) * 16777619u; }
+        for (char *p = line; p < colon; p++) { *p = eigs_byte_char(EIGS_NARROW(unsigned char, fetch_lower(eigs_char_byte(*p)))); hash = (hash ^ eigs_char_byte(*p)) * 16777619u; }
         *colon = '\0';
         char *value = colon + 1;
         while (value < end && (*value == ' ' || *value == '\t')) value++;
@@ -1544,7 +1545,7 @@ static Value *fetch_answer_headers(FetchAnswer *a) {
         size_t bucket = hash & (room - 1);
         while (index[bucket] && strcmp(fields[index[bucket] - 1].name, line)) bucket = (bucket + 1) & (room - 1);
         size_t i = used++, group = index[bucket] ? index[bucket] - 1 : i;
-        fields[i] = (FetchField){line, value, (size_t)(end - value), (size_t)(end - value), SIZE_MAX, i, group};
+        fields[i] = (FetchField){line, value, EIGS_NARROW(size_t, end - value), EIGS_NARROW(size_t, end - value), SIZE_MAX, i, group};
         if (group == i) index[bucket] = i + 1;
         else {
             fields[fields[group].last].next = i;
@@ -1645,7 +1646,7 @@ static int fetch_location_valid(const FetchAnswer *a) {
         const char *line = a->headers + pos;
         const char *end = memchr(line, '\n', a->header_len - pos);
         if (!end) break;
-        pos = (size_t)(end - a->headers) + 1;
+        pos = EIGS_NARROW(size_t, end - a->headers) + 1;
         if (end - line < 9 || strncasecmp(line, "Location:", 9)) continue;
         if (seen++) return 0;
         const char *p = line + 9;
@@ -1657,7 +1658,7 @@ static int fetch_location_valid(const FetchAnswer *a) {
         const char *q = p;
         while (q < end && !strchr(":/?#", *q)) q++;
         if (q < end && *q == ':') {
-            FetchRequest target = {.url = p, .url_len = (size_t)(end - p)};
+            FetchRequest target = {.url = p, .url_len = EIGS_NARROW(size_t, end - p)};
             if (fetch_url_problem(&target)) return 0;
         } else if (end - p >= 2 && p[0] == '/' && p[1] == '/') {
             if (end - p == 2 || strchr("/?#", p[2])) return 0;
@@ -1676,7 +1677,7 @@ static int fetch_hop(FetchRequest *r, FetchAnswer *a, char **next) {
     int code = 0, host = -1, content_type = 0, user_agent = 0, accept = 0;
     for (size_t i = 0; i < r->header_count; i++) {
         if (fetch_omit(r, r->headers[i].name)) continue;
-        if (!strcasecmp(r->headers[i].name, "Host")) host = (int)i;
+        if (!strcasecmp(r->headers[i].name, "Host")) host = EIGS_NARROW(int, i);
         if (!strcasecmp(r->headers[i].name, "Content-Type")) content_type = 1;
         if (!strcasecmp(r->headers[i].name, "User-Agent")) user_agent = 1;
         if (!strcasecmp(r->headers[i].name, "Accept")) accept = 1;
@@ -1688,7 +1689,7 @@ static int fetch_hop(FetchRequest *r, FetchAnswer *a, char **next) {
      * cannot precede this Host in curl's earlier, generated-field block. */
     if (host >= 0 && (!fetch_line(&head, &tail, "Host:") || !fetch_header_line(&head, &tail, &r->headers[host]))) { code = 27; goto done; }
     for (size_t i = 0; i < r->header_count; i++)
-        if ((int)i != host && !fetch_omit(r, r->headers[i].name) &&
+        if (EIGS_NARROW(int, i) != host && !fetch_omit(r, r->headers[i].name) &&
             !fetch_header_line(&head, &tail, &r->headers[i])) { code = 27; goto done; }
     if ((!user_agent && !fetch_line(&head, &tail, "User-Agent: EigenScript/" EIGENSCRIPT_VERSION)) ||
         (!accept && !fetch_line(&head, &tail, "Accept: */*")) ||
@@ -1725,7 +1726,7 @@ static int fetch_hop(FetchRequest *r, FetchAnswer *a, char **next) {
     FETCH_SET(HEADERDATA, a);
     if (!strcmp(r->method, "HEAD")) FETCH_SET(NOBODY, 1L);
     else if (!strcmp(r->method, "POST") || !strcmp(r->method, "PUT") || !strcmp(r->method, "PATCH") || r->body_len) {
-        FETCH_SET(POSTFIELDSIZE, (long)r->body_len);
+        FETCH_SET(POSTFIELDSIZE, EIGS_NARROW(long, r->body_len));
         FETCH_SET(POSTFIELDS, r->body);
     }
     FETCH_SET(CUSTOMREQUEST, r->method);
@@ -1734,7 +1735,7 @@ static int fetch_hop(FetchRequest *r, FetchAnswer *a, char **next) {
     if (!code) {
         long status = 0;
         code = fetch_curl.easy_getinfo(easy, FETCH_CURLINFO_RESPONSE_CODE, &status);
-        if (!code && a->final_complete) a->status = (int)status;
+        if (!code && a->final_complete) a->status = EIGS_NARROW(int, status);
         if (!code && r->redirect == FETCH_FOLLOW && fetch_redirect_status(a->status)) {
             if (!fetch_location_valid(a)) { a->bad_location = 1; goto done; }
             char *resolved = NULL;
@@ -1871,20 +1872,20 @@ Value *builtin_http_post(Value *arg) {
         return make_null();
     }
     if (parsed) {
-        size_t n = parsed->type == VAL_DICT ? (size_t)parsed->data.dict.count : (size_t)parsed->data.list.count / 2;
+        size_t n = parsed->type == VAL_DICT ? EIGS_NARROW(size_t, parsed->data.dict.count) : EIGS_NARROW(size_t, parsed->data.list.count) / 2;
         r.headers = n ? xcalloc(n, sizeof *r.headers) : NULL;
         for (size_t i = 0, j = 0; i < n; i++) {
             EIGS_VIEW(kv); EIGS_VIEW(vv);
             char *name;
             Value *key = NULL, *field;
             if (parsed->type == VAL_DICT) {
-                while (j < (size_t)parsed->data.dict.used && !parsed->data.dict.keys[j]) j++;
+                while (j < EIGS_NARROW(size_t, parsed->data.dict.used) && !parsed->data.dict.keys[j]) j++;
                 name = xstrdup(parsed->data.dict.keys[j]);
-                field = dict_value_get_view(parsed, (int)j++, &vv);
+                field = dict_value_get_view(parsed, EIGS_NARROW(int, j++), &vv);
             } else {
-                key = list_get_view(parsed, (int)(i * 2), &kv);
+                key = list_get_view(parsed, EIGS_NARROW(int, i * 2), &kv);
                 name = value_to_string(key);
-                field = list_get_view(parsed, (int)(i * 2 + 1), &vv);
+                field = list_get_view(parsed, EIGS_NARROW(int, i * 2 + 1), &vv);
             }
             char *value = value_to_string(field);
             r.headers[r.header_count++] = (FetchHeader){name, value,
@@ -1917,7 +1918,7 @@ Value* builtin_http_request_headers(Value *arg) {
     }
     if (tls_request_head_end >= 0)
         TRACE_NONDET_RET("http_request_headers",
-                         make_str_len(tls_request_headers, (size_t)tls_request_head_end));
+                         make_str_len(tls_request_headers, EIGS_NARROW(size_t, tls_request_head_end)));
     TRACE_NONDET_RET("http_request_headers", make_str(tls_request_headers));
 }
 
@@ -1940,7 +1941,7 @@ Value *builtin_http_request_header(Value *arg) {
     size_t n = val_str_len(arg);
     int valid = n >= 1 && n <= 64;
     for (size_t i = 0; valid && i < n; i++)
-        valid = request_header_token((unsigned char)arg->data.str[i]);
+        valid = request_header_token(eigs_char_byte(arg->data.str[i]));
     if (!valid) {
         rt_error(EK_VALUE, 0, "http_request_header: invalid header name");
         return make_null();
@@ -1957,21 +1958,21 @@ Value *builtin_http_request_header(Value *arg) {
         /* The request reader guarantees CRLF framing and a token followed
          * by a colon on every field line. Skip the request line and stop
          * before the empty line, keeping the body outside the scan. */
-        p = memchr(p, '\n', (size_t)(end - p));
+        p = memchr(p, '\n', EIGS_NARROW(size_t, end - p));
         while (p && ++p < end && *p != '\r') {
             const char *line = p;
-            p = memchr(line, '\n', (size_t)(end - line));
+            p = memchr(line, '\n', EIGS_NARROW(size_t, end - line));
             if (!p) break;
             const char *eol = p - 1;
-            if ((size_t)(eol - line) <= n || line[n] != ':') continue;
+            if (EIGS_NARROW(size_t, eol - line) <= n || line[n] != ':') continue;
             size_t i = 0;
-            while (i < n && request_header_lower((unsigned char)line[i]) ==
-                            request_header_lower((unsigned char)arg->data.str[i])) i++;
+            while (i < n && request_header_lower(eigs_char_byte(line[i])) ==
+                            request_header_lower(eigs_char_byte(arg->data.str[i]))) i++;
             if (i != n) continue;
             const char *value = line + n + 1;
             while (value < eol && (*value == ' ' || *value == '\t')) value++;
             while (eol > value && (eol[-1] == ' ' || eol[-1] == '\t')) eol--;
-            list_append_owned(values, make_str_len(value, (size_t)(eol - value)));
+            list_append_owned(values, make_str_len(value, EIGS_NARROW(size_t, eol - value)));
         }
     }
     TRACE_NONDET_RECORD("http_request_header", values);
@@ -2018,7 +2019,7 @@ static int shared_find(SharedStore *s, const char *key) {
 /* Caller holds shared_mu. Replacing a value keeps the existing key. */
 static size_t shared_bytes_after_write(const SharedStore *s, int idx,
                                        size_t key_len, size_t json_len) {
-    size_t retained = (size_t)s->shared_bytes;
+    size_t retained = EIGS_NARROW(size_t, s->shared_bytes);
     if (idx >= 0)
         retained -= strlen(s->shared[idx].json);
     else
@@ -2066,7 +2067,7 @@ Value* builtin_shared_set(Value *arg) {
     pthread_mutex_lock(&s->shared_mu);
     int idx = shared_find(s, key_v->data.str);
     size_t total = shared_bytes_after_write(s, idx, key_len, json_len);
-    if (total > (size_t)cap) {
+    if (total > EIGS_NARROW(size_t, cap)) {
         pthread_mutex_unlock(&s->shared_mu);
         free(json);
         rt_error(EK_VALUE, 0, "shared_set: shared store byte cap is %ld bytes, write would use %zu bytes",
@@ -2086,7 +2087,7 @@ Value* builtin_shared_set(Value *arg) {
         s->shared[s->shared_count].json = json;
         s->shared_count++;
     }
-    s->shared_bytes = (long)total;
+    s->shared_bytes = EIGS_NARROW(long, total);
     pthread_mutex_unlock(&s->shared_mu);
     return make_null();
 }
@@ -2162,7 +2163,7 @@ Value* builtin_shared_incr(Value *arg) {
         return make_null();
     }
     size_t total = shared_bytes_after_write(s, idx, val_str_len(key_v), strlen(new_json));
-    if (total > (size_t)cap) {
+    if (total > EIGS_NARROW(size_t, cap)) {
         pthread_mutex_unlock(&s->shared_mu);
         free(new_json);
         val_decref(new_v);
@@ -2183,7 +2184,7 @@ Value* builtin_shared_incr(Value *arg) {
         s->shared[s->shared_count].json = new_json;
         s->shared_count++;
     }
-    s->shared_bytes = (long)total;
+    s->shared_bytes = EIGS_NARROW(long, total);
     pthread_mutex_unlock(&s->shared_mu);
     return new_v;
 }
@@ -2224,8 +2225,8 @@ Value* builtin_shared_delete(Value *arg) {
     int idx = shared_find(s, arg->data.str);
     int removed = 0;
     if (idx >= 0) {
-        s->shared_bytes -= (long)strlen(s->shared[idx].key);
-        s->shared_bytes -= (long)strlen(s->shared[idx].json);
+        s->shared_bytes -= EIGS_NARROW(long, strlen(s->shared[idx].key));
+        s->shared_bytes -= EIGS_NARROW(long, strlen(s->shared[idx].json));
         free(s->shared[idx].key);
         free(s->shared[idx].json);
         for (int i = idx + 1; i < s->shared_count; i++) {
@@ -2326,7 +2327,7 @@ static int write_all(int fd, const char *data, size_t len) {
         }
         if (n <= 0) return 0;
         data += n;
-        len -= (size_t)n;
+        len -= EIGS_NARROW(size_t, n);
     }
     return 1;
 }
@@ -2351,30 +2352,30 @@ static int send_response_with(int fd, int status, const char *status_text,
     content_type = route_header_value(response, "Content-Type", content_type);
     if (response && (status == 204 || status == 304)) content_type = NULL;
     char *header = xmalloc(cap);
-    size_t used = (size_t)snprintf(header, cap, "HTTP/1.1 %d %s\r\n", status, status_text);
+    size_t used = EIGS_NARROW(size_t, snprintf(header, cap, "HTTP/1.1 %d %s\r\n", status, status_text));
     if (content_type)
-        used += (size_t)snprintf(header + used, cap - used,
+        used += EIGS_NARROW(size_t, snprintf(header + used, cap - used,
                                 "Content-Type: %s\r\nContent-Length: %ld\r\n",
-                                content_type, body_len);
+                                content_type, body_len));
     if (allow)
-        used += (size_t)snprintf(header + used, cap - used, "Allow: %s\r\n", allow);
+        used += EIGS_NARROW(size_t, snprintf(header + used, cap - used, "Allow: %s\r\n", allow));
     if (cache_cors)
-        used += (size_t)snprintf(header + used, cap - used, "Cache-Control: %s\r\n",
-                                route_header_value(response, "Cache-Control", "no-cache"));
+        used += EIGS_NARROW(size_t, snprintf(header + used, cap - used, "Cache-Control: %s\r\n",
+                                route_header_value(response, "Cache-Control", "no-cache")));
     if (origin)
-        used += (size_t)snprintf(header + used, cap - used,
+        used += EIGS_NARROW(size_t, snprintf(header + used, cap - used,
                                 "Access-Control-Allow-Origin: %s\r\n"
                                 "Access-Control-Allow-Methods: %s\r\n"
                                 "Access-Control-Allow-Headers: %s\r\n",
                                 route_header_value(response, "Access-Control-Allow-Origin", origin),
                                 route_header_value(response, "Access-Control-Allow-Methods",
                                     status == 204 && allow ? allow : "GET, POST, OPTIONS"),
-                                route_header_value(response, "Access-Control-Allow-Headers", "Content-Type"));
-    used += (size_t)snprintf(header + used, cap - used, "Connection: close\r\n%s", extra);
+                                route_header_value(response, "Access-Control-Allow-Headers", "Content-Type")));
+    used += EIGS_NARROW(size_t, snprintf(header + used, cap - used, "Connection: close\r\n%s", extra));
     for (int i = 0; i < g_server.response_header_count; i++) {
         ResponseHeader *h = &g_server.response_headers[i];
-        used += (size_t)snprintf(header + used, cap - used, "%s: %s\r\n", h->name,
-                                route_header_value(response, h->name, h->value));
+        used += EIGS_NARROW(size_t, snprintf(header + used, cap - used, "%s: %s\r\n", h->name,
+                                route_header_value(response, h->name, h->value)));
     }
     if (response) {
         for (int i = 0; i < response->header_count; i++) {
@@ -2388,18 +2389,18 @@ static int send_response_with(int fd, int status, const char *status_text,
             for (int j = 0; j < g_server.response_header_count; j++)
                 if (strcasecmp(h->name, g_server.response_headers[j].name) == 0) registered = 1;
             if (!registered)
-                used += (size_t)snprintf(header + used, cap - used, "%s: %s\r\n", h->name, h->value);
+                used += EIGS_NARROW(size_t, snprintf(header + used, cap - used, "%s: %s\r\n", h->name, h->value));
         }
         for (int i = 0; i < response->cookie_count; i++)
-            used += (size_t)snprintf(header + used, cap - used, "Set-Cookie: %s\r\n", response->cookies[i]);
+            used += EIGS_NARROW(size_t, snprintf(header + used, cap - used, "Set-Cookie: %s\r\n", response->cookies[i]));
     }
-    used += (size_t)snprintf(header + used, cap - used, "\r\n");
+    used += EIGS_NARROW(size_t, snprintf(header + used, cap - used, "\r\n"));
     pthread_mutex_unlock(&g_server.response_mu);
     int sent = write_all(fd, header, used);
     free(header);
     if (sent && !tls_suppress_body && body && body_len > 0 &&
         !(response && (status == 204 || status == 304)))
-        sent = write_all(fd, body, (size_t)body_len);
+        sent = write_all(fd, body, EIGS_NARROW(size_t, body_len));
     return sent;
 }
 
@@ -2454,7 +2455,7 @@ static void send_404(int fd, const char *path) {
      * server still logs the miss via send_file. */
     (void)path;
     const char *body = "{\"error\": \"not_found\"}";
-    send_response(fd, 404, "Not Found", "application/json", body, (long)strlen(body));
+    send_response(fd, 404, "Not Found", "application/json", body, EIGS_NARROW(long, strlen(body)));
 }
 
 #define HTTP_MAX_STATIC_SIZE (64 * 1024 * 1024)  /* 64 MB cap for static files */
@@ -2469,8 +2470,8 @@ static void send_open_file_body(int fd, int file_fd, size_t size) {
         ssize_t n = read(file_fd, data, want);
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) return;
-        if (!write_all(fd, data, (size_t)n)) return;
-        total += (size_t)n;
+        if (!write_all(fd, data, EIGS_NARROW(size_t, n))) return;
+        total += EIGS_NARROW(size_t, n);
     }
 }
 
@@ -2489,8 +2490,8 @@ static void send_open_file(int fd, int file_fd, const char *filepath) {
         return;
     }
 
-    size_t size = (size_t)st.st_size;
-    if (!send_response(fd, 200, "OK", get_content_type(filepath), NULL, (long)size)) return;
+    size_t size = EIGS_NARROW(size_t, st.st_size);
+    if (!send_response(fd, 200, "OK", get_content_type(filepath), NULL, EIGS_NARROW(long, size))) return;
     if (!tls_suppress_body) send_open_file_body(fd, file_fd, size);
 }
 
@@ -2545,7 +2546,7 @@ static void generate_session_id(char *buf, int len) {
         return;
     }
     if (urand) fclose(urand);
-    snprintf(buf, len, "sess_%lx_%ld", (unsigned long)time(NULL), (long)getpid());
+    snprintf(buf, len, "sess_%lx_%ld", EIGS_NARROW(unsigned long, time(NULL)), (long)getpid());
 }
 
 /* ================================================================
@@ -2640,7 +2641,7 @@ static int door_hold(Door *d, char **buf, size_t *len, size_t *room, size_t cap,
         while (want < need) want *= 2;
         if (want > cap) want = cap;
         if (want < need) { d->over_budget = 1; return -1; }
-        long inc = (long)(want - *room);
+        long inc = EIGS_NARROW(long, want - *room);
         if (!http_reserve(inc, d->max_total)) { d->over_budget = 1; return -1; }
         d->charged += inc;
         *buf = xrealloc(*buf, want);
@@ -2655,7 +2656,7 @@ static int door_hold(Door *d, char **buf, size_t *len, size_t *room, size_t cap,
 static int door_lower(int c) { return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c; }
 
 static size_t door_head_offset(Door *d, const char *at) {
-    return d->head_len + (size_t)(at - d->copy_from);
+    return d->head_len + EIGS_NARROW(size_t, at - d->copy_from);
 }
 
 static int door_on_method(llhttp_t *p, const char *at, size_t n) {
@@ -2683,7 +2684,7 @@ static int door_on_header_field(llhttp_t *p, const char *at, size_t n) {
     Door *d = p->data;
     if (d->ev_head || d->phase != DOOR_HEAD) return 0;   /* a trailer field */
     for (size_t i = 0; i < n; i++, d->name_len++)
-        if (d->name_len < sizeof d->name) d->name[d->name_len] = (char)door_lower((unsigned char)at[i]);
+        if (d->name_len < sizeof d->name) d->name[d->name_len] = eigs_byte_char(EIGS_NARROW(unsigned char, door_lower(eigs_char_byte(at[i]))));
     return 0;
 }
 
@@ -2715,7 +2716,7 @@ static int door_on_header_value(llhttp_t *p, const char *at, size_t n) {
          * A pending space becomes internal only when another value byte
          * follows, even across parser callbacks. No structural host parse. */
         for (size_t i = 0; i < n; i++) {
-            unsigned char c = (unsigned char)at[i];
+            unsigned char c = eigs_char_byte(at[i]);
             if (c == ' ' || c == '\t') {
                 if (d->host_value_seen) d->host_trail = 1;
             } else {
@@ -2728,7 +2729,7 @@ static int door_on_header_value(llhttp_t *p, const char *at, size_t n) {
     }
     if (!d->field_is_te) return 0;
     for (size_t i = 0; i < n; i++) {
-        int c = (unsigned char)at[i];
+        int c = eigs_char_byte(at[i]);
         if (c == ',') { door_te_element_end(d); continue; }
         if (c == ' ' || c == '\t') {
             if (d->te_match || d->te_elem_bad) d->te_trail = 1;
@@ -2887,7 +2888,7 @@ static int door_feed(Door *d, const char *buf, size_t n) {
             uint64_t room = d->limit - d->count;
             if (room == 0) {
                 DoorPlace pl = d->place;
-                if (door_counts(d->phase, &pl, (unsigned char)buf[pos])) {
+                if (door_counts(d->phase, &pl, eigs_char_byte(buf[pos]))) {
                     d->why = "Headers too large";
                     return 431;
                 }
@@ -2900,16 +2901,16 @@ static int door_feed(Door *d, const char *buf, size_t n) {
         enum llhttp_errno err = llhttp_execute(&d->parser, buf + pos, end - pos);
         if (d->over_budget) { d->why = "Server overloaded"; return 503; }
         size_t q = end;
-        if (err == HPE_PAUSED) q = (size_t)(llhttp_get_error_pos(&d->parser) - buf);
+        if (err == HPE_PAUSED) q = EIGS_NARROW(size_t, (llhttp_get_error_pos(&d->parser) - buf));
         else if (err == HPE_PAUSED_H2_UPGRADE) { d->why = "HTTP version not supported"; return 505; }
         else if (err != HPE_OK) return door_parser_error(d, err);
         for (size_t i = pos; i < q; i++)
-            d->count += (uint64_t)door_counts(d->phase, &d->place, (unsigned char)buf[i]);
+            d->count += EIGS_NARROW(uint64_t, door_counts(d->phase, &d->place, eigs_char_byte(buf[i])));
         if (d->phase == DOOR_HEAD && d->head_started) {
             const char *from = d->copy_from;
             if (from < buf + q &&
                 door_hold(d, &d->head, &d->head_len, &d->head_room,
-                          d->limit + 1 > 1024 ? (size_t)d->limit + 1 : 1024, from, (size_t)(buf + q - from)) != 0)
+                          d->limit + 1 > 1024 ? (size_t)d->limit + 1 : 1024, from, EIGS_NARROW(size_t, buf + q - from)) != 0)
             { d->why = "Server overloaded"; return 503; }
             d->copy_from = buf + q;
         }
@@ -2995,7 +2996,7 @@ static void door_linger(int fd, char *buf, size_t room, uint64_t most) {
         ssize_t got = read(fd, buf, room);
         if (got < 0 && errno == EINTR) continue;
         if (got <= 0) break;
-        drained += (uint64_t)got;
+        drained += EIGS_NARROW(uint64_t, got);
     }
 }
 
@@ -3014,7 +3015,7 @@ static const char *door_status_text(int status) {
 
 static void door_refuse(int fd, const Door *d, int verdict) {
     const char *m = d->why ? d->why : door_status_text(verdict);
-    send_response(fd, verdict, door_status_text(verdict), "text/plain", m, (long)strlen(m));
+    send_response(fd, verdict, door_status_text(verdict), "text/plain", m, EIGS_NARROW(long, strlen(m)));
 }
 
 /* Startup is liveness-only: ordinary requests receive a retryable 503.
@@ -3058,7 +3059,7 @@ static void init_conn_reply(Server *s, InitConn *c, int verdict) {
 static void init_conn_open(InitConn *c, int fd) {
     c->fd = fd;
     c->door = xmalloc(sizeof *c->door);
-    door_init(c->door, (uint64_t)http_max_head(), (uint64_t)http_max_body(), http_max_body_total());
+    door_init(c->door, EIGS_NARROW(uint64_t, http_max_head()), EIGS_NARROW(uint64_t, http_max_body()), http_max_body_total());
     c->deadline = monotonic_now() + HTTP_INIT_CLIENT_SEC;
 }
 
@@ -3079,8 +3080,8 @@ static void init_conn_shed(Server *s, int fd) {
 static void *init_responder(void *arg) {
     Server *s = arg;
     eigs_http_active = s;
-    InitConn *clients = xmalloc_array((size_t)HTTP_INIT_MAX_CLIENTS, sizeof(InitConn));
-    struct pollfd *pfds = xmalloc_array((size_t)HTTP_INIT_MAX_CLIENTS + 1, sizeof(struct pollfd));
+    InitConn *clients = xmalloc_array(EIGS_NARROW(size_t, HTTP_INIT_MAX_CLIENTS), sizeof(InitConn));
+    struct pollfd *pfds = xmalloc_array(EIGS_NARROW(size_t, HTTP_INIT_MAX_CLIENTS) + 1, sizeof(struct pollfd));
     int n = 0;
     for (;;) {
         if (__atomic_load_n(&s->init_stop, __ATOMIC_ACQUIRE)) {
@@ -3100,7 +3101,7 @@ static void *init_responder(void *arg) {
             pfds[np].events = POLLIN;
             np++;
         }
-        int pr = poll(pfds, (nfds_t)np, 50);
+        int pr = poll(pfds, EIGS_NARROW(nfds_t, np), 50);
         if (__atomic_load_n(&s->init_stop, __ATOMIC_ACQUIRE)) continue;
         int base = li + 1;
         double now = monotonic_now();
@@ -3110,7 +3111,7 @@ static void *init_responder(void *arg) {
             if (pr > 0 && (pfds[base + i].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))) {
                 char buf[8192];
                 ssize_t got = recv(c->fd, buf, sizeof buf, MSG_DONTWAIT);
-                if (got > 0) verdict = door_feed(c->door, buf, (size_t)got);
+                if (got > 0) verdict = door_feed(c->door, buf, EIGS_NARROW(size_t, got));
                 else if (!got || (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK))
                     verdict = 400;
             }
@@ -3196,9 +3197,9 @@ static int door_read(int fd, Door *d, char *rbuf) {
             d->why = "Incomplete request";
             return received ? 400 : -1;
         }
-        received += (size_t)got;
+        received += EIGS_NARROW(size_t, got);
         last_byte = monotonic_now();
-        int verdict = door_feed(d, rbuf, (size_t)got);
+        int verdict = door_feed(d, rbuf, EIGS_NARROW(size_t, got));
         if (verdict) return verdict;
         if (d->phase == DOOR_HEAD && header_min_rate > 0) {
             double elapsed = last_byte - start;
@@ -3238,7 +3239,7 @@ static int route_authenticate(int fd, RouteResponse *response) {
     }
     if (invalid_shared_auth) {
         send_response(fd, 500, "Internal Server Error", "application/json",
-                      config_body, (long)(sizeof config_body - 1));
+                      config_body, EIGS_NARROW(long, sizeof config_body - 1));
         return 0;
     }
     if (!auth_src) {
@@ -3246,7 +3247,7 @@ static int route_authenticate(int fd, RouteResponse *response) {
         if (!auth_fn || (auth_fn->type != VAL_FN && auth_fn->type != VAL_BUILTIN)) {
             if (auth_fn) val_decref(auth_fn);
             send_response(fd, 500, "Internal Server Error", "application/json",
-                          config_body, (long)(sizeof config_body - 1));
+                          config_body, EIGS_NARROW(long, sizeof config_body - 1));
             return 0;
         }
         val_decref(auth_fn);
@@ -3268,7 +3269,7 @@ static int route_authenticate(int fd, RouteResponse *response) {
         static const char body500[] = "{\"error\": \"internal error\"}";
         if (auth_result) val_decref(auth_result);
         send_response(fd, 500, "Internal Server Error", "application/json",
-                      body500, (long)(sizeof body500 - 1));
+                      body500, EIGS_NARROW(long, sizeof body500 - 1));
         return 0;
     }
     char *auth_str = value_to_string(auth_result);
@@ -3306,8 +3307,8 @@ static void method_reply(int fd, MethodSet *set, int options) {
     char allow[1 HTTP_METHOD_MAP(METHOD_ROOM)];
     size_t used = 0;
     for (size_t i = 0; i < set->count; i++)
-        used += (size_t)snprintf(allow + used, sizeof allow - used, "%s%s",
-                                 i ? ", " : "", set->names[i]);
+        used += EIGS_NARROW(size_t, snprintf(allow + used, sizeof allow - used, "%s%s",
+                                 i ? ", " : "", set->names[i]));
     static const char body[] = "{\"error\": \"method_not_allowed\"}";
     if (options)
         send_response_with(fd, 204, "No Content", NULL, NULL, 0, 1, "", NULL, allow);
@@ -3323,7 +3324,7 @@ static void handle_request(int fd) {
     tls_suppress_body = 0;
     tls_write_deadline = 0.0;
     Door door;
-    door_init(&door, (uint64_t)http_max_head(), (uint64_t)http_max_body(), http_max_body_total());
+    door_init(&door, EIGS_NARROW(uint64_t, http_max_head()), EIGS_NARROW(uint64_t, http_max_body()), http_max_body_total());
     if (!http_reserve(HTTP_READ_ROOM, door.max_total)) {
         budget_event("refused", 0);
         /* No method has been read. Send the same empty 503 as the accept loop. */
@@ -3344,7 +3345,7 @@ static void handle_request(int fd) {
         goto done;
     }
 
-    const char *method = llhttp_method_name((llhttp_method_t)door.parser.method);
+    const char *method = llhttp_method_name(door.parser.method);
     /* The route identity is the target's path; its `?...` is request data
      * (lib/url.eigs parse_query decodes the query string). */
     path = xmalloc(door.url_len + 1);
@@ -3364,7 +3365,7 @@ static void handle_request(int fd) {
     tls_session_id = sess_id;
     tls_request_body = (RequestBody){door.body ? door.body : "", door.body_len};
     tls_request_headers = door.head;
-    tls_request_head_end = (int)door.head_len;
+    tls_request_head_end = EIGS_NARROW(int, door.head_len);
 
     MethodSet methods = {0};
     Route *selected = NULL;
@@ -3423,7 +3424,7 @@ static void handle_request(int fd) {
                 static const char body500[] = "{\"error\": \"internal error\"}";
                 route_response_clear(&response);
                 send_response(fd, 500, "Internal Server Error", "application/json",
-                              body500, (long)(sizeof body500 - 1));
+                              body500, EIGS_NARROW(long, sizeof body500 - 1));
                 env_decref(req_env);
                 free_tokenlist(&tl);
                 free_ast(ast);

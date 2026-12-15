@@ -4,6 +4,7 @@
 #ifndef EIGS_FLOAT_INT_H
 #define EIGS_FLOAT_INT_H
 
+#include "int_narrow.h"
 #include <limits.h>
 #include <math.h>
 #include <stdint.h>
@@ -15,17 +16,27 @@ int eigs_fti_round_clamp_u64(double x, uint64_t lo, uint64_t hi, uint64_t *out);
 int eigs_fti_trunc_checked_i64(double x, int64_t lo, int64_t hi, int64_t *out);
 int eigs_fti_trunc_checked_u64(double x, uint64_t lo, uint64_t hi, uint64_t *out);
 
-#define EIGS_FTI_SIGNED(T) ((T)-1 < (T)1)
-#define EIGS_FTI_MAX(T) \
-    ((T)(UINT64_MAX >> (64 - sizeof(T) * CHAR_BIT + EIGS_FTI_SIGNED(T))))
+/* Select integer constant expressions, including for compatible enums.
+ * GCC overflow builtins require a non-enum result pointer. */
+#define EIGS_FTI_SELECT(T, bound) _Generic(*(T *)0, \
+    char: bound(char, CHAR), signed char: bound(signed char, SCHAR), \
+    unsigned char: bound(unsigned char, UCHAR), short: bound(short, SHRT), \
+    unsigned short: bound(unsigned short, USHRT), int: bound(int, INT), \
+    unsigned int: bound(unsigned int, UINT), long: bound(long, LONG), \
+    unsigned long: bound(unsigned long, ULONG), long long: bound(long long, LLONG), \
+    unsigned long long: bound(unsigned long long, ULLONG))
+#define EIGS_FTI_ZERO(type, prefix) (type){0}
+#define EIGS_FTI_LIMIT(type, prefix) prefix##_MAX
+#define EIGS_FTI_MAX(T) EIGS_FTI_SELECT(T, EIGS_FTI_LIMIT)
+#define EIGS_FTI_SIGNED(T) (EIGS_FTI_MAX(T) >> (sizeof(T) * CHAR_BIT - 1) == 0)
 #define EIGS_FTI_MIN(T) \
-    (EIGS_FTI_SIGNED(T) ? (T)(-EIGS_FTI_MAX(T) - 1) : (T)0)
+    __builtin_choose_expr(EIGS_FTI_SIGNED(T), -EIGS_FTI_MAX(T) - 1, 0)
 #define EIGS_FTI_TYPES(T, out) \
     _Static_assert(CHAR_BIT == 8 && \
                    (sizeof(T) == 1 || sizeof(T) == 2 || \
                     sizeof(T) == 4 || sizeof(T) == 8) && \
-                   __builtin_classify_type((T)0) == 1 && \
-                   !__builtin_types_compatible_p(T, _Bool), \
+                   __builtin_classify_type(*(T *)0) == 1 && \
+                   __builtin_types_compatible_p(T *, __typeof__(EIGS_FTI_SELECT(T, EIGS_FTI_ZERO)) *), \
                    "float-to-int requires an 8/16/32/64-bit integer type"); \
     _Static_assert(__builtin_types_compatible_p(__typeof__(out), T *), \
                    "float-to-int out must have type T *")
@@ -38,6 +49,7 @@ int eigs_fti_trunc_checked_u64(double x, uint64_t lo, uint64_t hi, uint64_t *out
     __extension__ ({ \
         typedef T _eigs_fw_type; \
         EIGS_FTI_TYPES(_eigs_fw_type, out); \
+        typedef __typeof__(EIGS_FTI_SELECT(T, EIGS_FTI_ZERO)) _eigs_fw_integer; \
         double _eigs_fw_x = (x); \
         _eigs_fw_type _eigs_fw_lo = (lo), _eigs_fw_hi = (hi); \
         _eigs_fw_type *_eigs_fw_out = (out); \
@@ -45,13 +57,13 @@ int eigs_fti_trunc_checked_u64(double x, uint64_t lo, uint64_t hi, uint64_t *out
         if (EIGS_FTI_SIGNED(_eigs_fw_type)) { \
             int64_t _eigs_fw_w; \
             _eigs_fw_ok = eigs_fti_##rule##_i64(_eigs_fw_x, \
-                (int64_t)_eigs_fw_lo, (int64_t)_eigs_fw_hi, &_eigs_fw_w); \
-            if (_eigs_fw_ok) *_eigs_fw_out = (_eigs_fw_type)_eigs_fw_w; \
+                EIGS_NARROW(int64_t, _eigs_fw_lo), EIGS_NARROW(int64_t, _eigs_fw_hi), &_eigs_fw_w); \
+            if (_eigs_fw_ok) *_eigs_fw_out = EIGS_NARROW(_eigs_fw_integer, _eigs_fw_w); \
         } else { \
             uint64_t _eigs_fw_w; \
             _eigs_fw_ok = eigs_fti_##rule##_u64(_eigs_fw_x, \
-                (uint64_t)_eigs_fw_lo, (uint64_t)_eigs_fw_hi, &_eigs_fw_w); \
-            if (_eigs_fw_ok) *_eigs_fw_out = (_eigs_fw_type)_eigs_fw_w; \
+                EIGS_NARROW(uint64_t, _eigs_fw_lo), EIGS_NARROW(uint64_t, _eigs_fw_hi), &_eigs_fw_w); \
+            if (_eigs_fw_ok) *_eigs_fw_out = EIGS_NARROW(_eigs_fw_integer, _eigs_fw_w); \
         } \
         _eigs_fw_ok; \
     })
@@ -66,17 +78,13 @@ int eigs_fti_trunc_checked_u64(double x, uint64_t lo, uint64_t hi, uint64_t *out
 /* Compare integer constant bounds without the usual signed/unsigned promotion
  * trap (e.g. -1 <= UINT64_MAX). No bound is converted to double. */
 #define EIGS_FTI_NONNEG(a) ((a) > 0 || (a) == 0)
-/* Check in the constant's original type before any uint64_t cast. A wider
- * constant must not wrap into an apparently valid bound. */
+/* Reject wider constants first. Masking to 64 bits orders same-sign
+ * bounds by their residues, including negative signed limits. */
 #define EIGS_FTI_FITS64(a) \
     (EIGS_FTI_NONNEG(a) ? (a) <= UINT64_MAX : (a) >= INT64_MIN)
 #define EIGS_FTI_LE(a, b) \
     (EIGS_FTI_NONNEG(a) != EIGS_FTI_NONNEG(b) ? EIGS_FTI_NONNEG(b) \
-        : (uint64_t)(a) <= (uint64_t)(b))
-/* Unsigned subtraction handles even [INT64_MIN, INT64_MAX] without overflow
- * and avoids tautological unsigned >= 0 comparisons in instantiated macros. */
-#define EIGS_FTI_CONTAINS(value, lo, hi) \
-    ((uint64_t)(value) - (uint64_t)(lo) <= (uint64_t)(hi) - (uint64_t)(lo))
+        : ((a) & UINT64_MAX) <= ((b) & UINT64_MAX))
 #define EIGS_FTI_RANGE(T, lo, hi) \
     /* GCC warns on valid constant assertions such as 0 <= UINT64_MAX. */ \
     _Pragma("GCC diagnostic push") \

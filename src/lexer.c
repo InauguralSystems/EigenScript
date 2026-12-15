@@ -64,16 +64,16 @@ int eigs_scan_hex(const char **cursor, const char *end, int neg, int64_t *value)
     const char *p = *cursor;
     uint64_t bits = 0;
     int digit, fits = 1;
-    while ((!end || p < end) && (digit = hex_digit_value((unsigned char)*p)) >= 0) {
+    while ((!end || p < end) && (digit = hex_digit_value(eigs_char_byte(*p))) >= 0) {
         if (bits > UINT64_MAX / 16) fits = 0;
-        else bits = bits * UINT64_C(16) + (uint64_t)digit;
+        else bits = bits * UINT64_C(16) + EIGS_NARROW(uint64_t, digit);
         p++;
     }
     *cursor = p;
     if (!fits) return 0;
     if (neg) bits = UINT64_C(0) - bits;
     /* Interpret the bit pattern without an implementation-defined cast. */
-    *value = bits <= INT64_MAX ? (int64_t)bits : -1 - (int64_t)(UINT64_MAX - bits);
+    *value = bits <= INT64_MAX ? EIGS_NARROW(int64_t, bits) : -1 - EIGS_NARROW(int64_t, UINT64_MAX - bits);
     return 1;
 }
 
@@ -84,12 +84,12 @@ static const char *read_numeric_escape(unsigned char kind, const char **next,
                                        unsigned int *value) {
     const char *p = *next;
     if (kind == 'x') {
-        int hi = hex_digit_value((unsigned char)*p);
+        int hi = hex_digit_value(eigs_char_byte(*p));
         if (hi < 0) return "expected two hex digits after '\\x'";
-        int lo = hex_digit_value((unsigned char)p[1]);
+        int lo = hex_digit_value(eigs_char_byte(p[1]));
         if (lo < 0) return "expected two hex digits after '\\x'";
         *next = p + 2;
-        *value = (unsigned int)(hi * 16 + lo);
+        *value = EIGS_NARROW(unsigned int, hi * 16 + lo);
         return NULL;
     }
     const char *syntax = "expected hex digits in '\\u{...}'";
@@ -97,9 +97,9 @@ static const char *read_numeric_escape(unsigned char kind, const char **next,
     const char *digits = ++p;
     unsigned int cp = 0;
     int digit;
-    while ((digit = hex_digit_value((unsigned char)*p)) >= 0) {
+    while ((digit = hex_digit_value(eigs_char_byte(*p))) >= 0) {
         /* Keep scanning even after overflow, without wrapping back in range. */
-        if (cp <= 0x10ffff) cp = cp * 16 + (unsigned int)digit;
+        if (cp <= 0x10ffff) cp = cp * 16 + EIGS_NARROW(unsigned int, digit);
         p++;
     }
     int has_digits = p != digits;
@@ -121,7 +121,7 @@ static const char *lex_string_escape(const char *p, strbuf *buf, int fstring,
         (*col)++;
         return next;
     }
-    unsigned char kind = (unsigned char)*next++;
+    unsigned char kind = eigs_char_byte(*next++);
     unsigned int value = kind;
     char unknown[64];
     const char *error = NULL;
@@ -147,13 +147,13 @@ static const char *lex_string_escape(const char *p, strbuf *buf, int fstring,
     } else if (kind == 'u') {
         strbuf_append_scalar(buf, value);
     } else {
-        strbuf_append_char(buf, (char)value);
+        strbuf_append_char(buf, eigs_byte_char(EIGS_NARROW(unsigned char, value)));
     }
     if (kind == '\n') {
         (*line)++;
         *col = 0;
     } else {
-        *col += (int)(next - p);
+        *col += EIGS_NARROW(int, next - p);
     }
     return next;
 }
@@ -174,7 +174,7 @@ static void tok_add_len(TokenList *tl, TokType type, EigsNum number, const char 
     /* Default span: exact for str-valued tokens (identifiers, keywords);
      * numbers and strings overwrite this with their true source length at
      * the emission site, since their lexeme differs from str_val. */
-    t->len = str ? (int)len : 1;
+    t->len = str ? EIGS_NARROW(int, len) : 1;
     t->synth = 0;
 }
 
@@ -198,8 +198,8 @@ static void line_depth_set(TokenList *tl, size_t *capacity, int line, int depth)
         /* Reallocating at every statement copies a quadratic number of
          * bytes when the allocator always moves. Only expose initialized
          * lines to comment resolution and the formatter. */
-        if ((size_t)line > *capacity) {
-            *capacity = (size_t)line * 2;
+        if (EIGS_NARROW(size_t, line) > *capacity) {
+            *capacity = EIGS_NARROW(size_t, line) * 2;
             tl->line_depths = xrealloc_array(tl->line_depths, *capacity, sizeof(*tl->line_depths));
         }
         for (int i = old; i < line; i++) tl->line_depths[i] = -1;
@@ -252,7 +252,7 @@ const char *fstr_skip_escape(const char *p) {
     p++;
     if (*p == 'x' || *p == 'u') {
         unsigned int ignored;
-        unsigned char kind = (unsigned char)*p++;
+        unsigned char kind = eigs_char_byte(*p++);
         read_numeric_escape(kind, &p, &ignored);
         return p;
     }
@@ -473,8 +473,8 @@ int lexer_operator_len(const char *s, TokType *ty) {
     int best = 0;
     TokType best_ty = 0;
     if (!s || !s[0] || !s[1]) return 0;
-    if (!lex_multi_first[(unsigned char)s[0]]) return 0;
-    if (!lex_multi_second[(unsigned char)s[1]]) return 0;
+    if (!lex_multi_first[eigs_char_byte(s[0])]) return 0;
+    if (!lex_multi_second[eigs_char_byte(s[1])]) return 0;
     for (size_t k = 0; k < sizeof LEX_MULTI_OPS / sizeof LEX_MULTI_OPS[0]; k++) {
         const char *op = LEX_MULTI_OPS[k].sp;
         int n = LEX_MULTI_OPS[k].len;
@@ -652,7 +652,7 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
          * once a token array would consume the remaining allowance. */
         if (eigs_current && eigs_current->compile_remaining &&
             tl.capacity - tl.count <= MAX_INDENT + 2 &&
-            (size_t)tl.capacity * 2 * sizeof(Token) >= eigs_current->compile_remaining &&
+            EIGS_NARROW(size_t, tl.capacity) * 2 * sizeof(Token) >= eigs_current->compile_remaining &&
             tl.capacity > MAX_INDENT + 2) {
             eigs_current->compile_exhausted = 1;
             break;
@@ -871,8 +871,8 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
                 lexer_error_at(caret_source, tok_line, tok_col, "unterminated f-string");
             }
             strbuf_free(&buf);
-            if (layout) literal_span_add(&tl, (size_t)(literal_start - source),
-                                         (size_t)(p - source));
+            if (layout) literal_span_add(&tl, EIGS_NARROW(size_t, literal_start - source),
+                                         EIGS_NARROW(size_t, p - source));
             continue;
         }
 
@@ -895,9 +895,9 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
                 lexer_error_at(caret_source, tok_line, tok_col, "unterminated string");
             }
             tok_add_len(&tl, TOK_STR, (EigsNum){0}, buf.data, buf.len, tok_line, tok_col);
-            tl.tokens[tl.count - 1].len = (int)(p - str_start);  /* true source span */
-            if (layout) literal_span_add(&tl, (size_t)(str_start - source),
-                                         (size_t)(p - source));
+            tl.tokens[tl.count - 1].len = EIGS_NARROW(int, p - str_start);  /* true source span */
+            if (layout) literal_span_add(&tl, EIGS_NARROW(size_t, str_start - source),
+                                         EIGS_NARROW(size_t, p - source));
             strbuf_free(&buf);
             continue;
         }
@@ -907,18 +907,18 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
             /* Hex is parsed here rather than by strtod, whose hex-float
              * grammar is wider than ours and absent from mini_strtod. */
             if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
-                if (hex_digit_value((unsigned char)p[2]) >= 0) {
+                if (hex_digit_value(eigs_char_byte(p[2])) >= 0) {
                     int64_t value;
                     p += 2;
                     int fits = eigs_scan_hex(&p, NULL, 0, &value);
-                    col += (int)(p - num_start);
+                    col += EIGS_NARROW(int, p - num_start);
                     if (!fits) {
                         char msg[160];
                         snprintf(msg, sizeof(msg), "hex integer exceeds 64 bits: %.*s%s",
-                                 p - num_start > 120 ? 120 : (int)(p - num_start),
+                                 p - num_start > 120 ? 120 : EIGS_NARROW(int, p - num_start),
                                  num_start, p - num_start > 120 ? "..." : "");
                         EIGS_DIAG("Syntax error line %d:%d: %s\n", line, tok_col + 1, msg);
-                        int len = (int)(p - num_start);
+                        int len = EIGS_NARROW(int, p - num_start);
                         lexer_error_span(caret_source, line, tok_col, len, msg);
                         /* A recovery operand prevents a second parser error.
                          * Keep its span so the LSP won't hover a nearby token. */
@@ -928,7 +928,7 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
                     }
                     EigsNum number = { .is_int = 1, .value.i64 = value };
                     tok_add(&tl, TOK_NUM, number, NULL, line, tok_col);
-                    tl.tokens[tl.count - 1].len = (int)(p - num_start);
+                    tl.tokens[tl.count - 1].len = EIGS_NARROW(int, p - num_start);
                     continue;
                 }
                 /* A hex prefix without a digit lexes as `0` followed by
@@ -960,10 +960,10 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
                 number.is_int = 1;
                 number.value.i64 = integer;
             }
-            col += (int)(end - p);
+            col += EIGS_NARROW(int, end - p);
             p = end;
             tok_add(&tl, TOK_NUM, number, NULL, line, tok_col);
-            tl.tokens[tl.count - 1].len = (int)(end - num_start);
+            tl.tokens[tl.count - 1].len = EIGS_NARROW(int, end - num_start);
             continue;
         }
 
@@ -985,8 +985,8 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
             continue;
         }
 
-        if (lex_multi_first[(unsigned char)*p] &&
-            p[1] && lex_multi_second[(unsigned char)p[1]]) {
+        if (lex_multi_first[eigs_char_byte(*p)] &&
+            p[1] && lex_multi_second[eigs_char_byte(p[1])]) {
             TokType op_ty = 0;
             int op_n = lexer_operator_len(p, &op_ty);
             if (op_n > 1) {
@@ -1032,10 +1032,10 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
                      * message — which `--lint --json` and the LSP then publish
                      * as a payload strict decoders reject. `\xNN` says which
                      * byte it was and is ASCII on every channel. */
-                    unsigned char bad = (unsigned char)*p;
+                    unsigned char bad = eigs_char_byte(*p);
                     char shown[8];
                     if (bad >= 0x20 && bad < 0x7F) {
-                        shown[0] = (char)bad; shown[1] = '\0';
+                        shown[0] = eigs_byte_char(EIGS_NARROW(unsigned char, bad)); shown[1] = '\0';
                     } else {
                         snprintf(shown, sizeof(shown), "\\x%02x", bad);
                     }

@@ -339,7 +339,7 @@ static inline int eigs_cmp_int_float(int64_t i, double f) {
  * stores (#1758 R1.2). */
 #define VAL_F64_RAW(v)  ((v)->data.f64_)
 #define VAL_I64_RAW(v)  ((v)->data.i64_)
-#define VAL_F64_OFFSET  ((int32_t)offsetof(Value, data.f64_))
+#define VAL_F64_OFFSET  (EIGS_NARROW(int32_t, offsetof(Value, data.f64_)))
 
 /* EigsSlot union — full inline helpers in value_slot.h, which is
  * included below after the Value struct is fully declared. We need the
@@ -1957,8 +1957,8 @@ static inline int num_to_i64_exact(double x, int64_t *out) {
 static inline int64_t eigs_bit_shift(int64_t a, int64_t count, int right) {
     if (count <= -64 || count >= 64) return 0;
     if (count < 0) { count = -count; right = !right; }
-    uint64_t bits = right ? (uint64_t)a >> count : (uint64_t)a << count;
-    return bits <= INT64_MAX ? (int64_t)bits : -1 - (int64_t)(UINT64_MAX - bits);
+    uint64_t bits = right ? eigs_i64_bits(a) >> count : eigs_i64_bits(a) << count;
+    return bits <= INT64_MAX ? EIGS_NARROW(int64_t, bits) : -1 - EIGS_NARROW(int64_t, UINT64_MAX - bits);
 }
 
 /* #2444: transport is lossless. Only conversions require finite cells. */

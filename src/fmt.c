@@ -29,24 +29,24 @@ static int is_exponent_sign(const char *s, int len, int i) {
     if (s[i] != '+' && s[i] != '-') return 0;
     if (i < 2 || i + 1 >= len) return 0;
     if (s[i - 1] != 'e' && s[i - 1] != 'E') return 0;
-    if (!isdigit((unsigned char)s[i + 1])) return 0;
+    if (!isdigit(eigs_char_byte(s[i + 1]))) return 0;
 
     int j = i - 2;
     int seen_digit = 0, seen_dot = 0;
     while (j >= 0) {
-        if (isdigit((unsigned char)s[j])) { seen_digit = 1; j--; }
+        if (isdigit(eigs_char_byte(s[j]))) { seen_digit = 1; j--; }
         else if (s[j] == '.' && !seen_dot) { seen_dot = 1; j--; }
         else break;
     }
     if (!seen_digit) return 0;
-    if (j >= 0 && (isalnum((unsigned char)s[j]) || s[j] == '_')) return 0;
+    if (j >= 0 && (isalnum(eigs_char_byte(s[j])) || s[j] == '_')) return 0;
     return 1;
 }
 
 /* Fix operator spacing on a literal-free source fragment.  Literal ranges are
  * supplied by the lexer and never enter this function. */
 static void fix_spacing(const char *line, strbuf *out) {
-    int len = (int)strlen(line);
+    int len = EIGS_NARROW(int, strlen(line));
     if (len == 0) return;
 
     /* Work on a mutable copy */
@@ -85,7 +85,7 @@ static void fix_spacing(const char *line, strbuf *out) {
     strbuf_init(&tmp2);
     in_comment = 0;
     const char *s = tmp.data;
-    len = (int)tmp.len;
+    len = EIGS_NARROW(int, tmp.len);
 
     for (int i = 0; i < len; i++) {
         if (in_comment) {
@@ -133,7 +133,7 @@ static void fix_spacing(const char *line, strbuf *out) {
     strbuf_init(&tmp3);
     in_comment = 0;
     s = tmp2.data;
-    len = (int)tmp2.len;
+    len = EIGS_NARROW(int, tmp2.len);
 
     for (int i = 0; i < len; i++) {
         if (in_comment) {
@@ -219,7 +219,7 @@ static void select_placeholder_prefix(const char *source, size_t source_len,
         int in_range = 1;
         if (source[pos] < '0' || source[pos] > '9') continue;
         do {
-            size_t digit = (size_t)(source[pos] - '0');
+            size_t digit = EIGS_NARROW(size_t, source[pos] - '0');
             if (in_range) {
                 if (nonce > (source_len - digit) / 10) in_range = 0;
                 else nonce = nonce * 10 + digit;
@@ -408,7 +408,7 @@ static int fmt_check_source(int dir, const char *name, const char *source, size_
     if (fd < 0) return errno;
     int error = 0;
     if (fstat(fd, st) < 0) error = errno;
-    else if (!S_ISREG(st->st_mode) || (uintmax_t)st->st_size != len) error = ESTALE;
+    else if (!S_ISREG(st->st_mode) || EIGS_NARROW(uintmax_t, st->st_size) != len) error = ESTALE;
     else if (st->st_nlink > 1) error = EMLINK;
     while (!error && len) {
         char buf[8192];
@@ -416,11 +416,11 @@ static int fmt_check_source(int dir, const char *name, const char *source, size_
         if (n < 0) {
             if (errno == EINTR) continue;
             error = errno;
-        } else if (!n || memcmp(buf, source, (size_t)n) != 0) {
+        } else if (!n || memcmp(buf, source, EIGS_NARROW(size_t, n)) != 0) {
             error = ESTALE;
         } else {
             source += n;
-            len -= (size_t)n;
+            len -= EIGS_NARROW(size_t, n);
         }
     }
     close(fd);
@@ -494,9 +494,9 @@ int eigenscript_fmt(const char *path, int write_mode) {
         size_t flen = strlen(formatted);
         int error = 0;
         if (write_mode) {
-            if (flen != (size_t)src_size || memcmp(source, formatted, flen) != 0) {
+            if (flen != EIGS_NARROW(size_t, src_size) || memcmp(source, formatted, flen) != 0) {
                 char *target = realpath(path, NULL);
-                error = target ? fmt_replace_file(target, source, (size_t)src_size, formatted, flen)
+                error = target ? fmt_replace_file(target, source, EIGS_NARROW(size_t, src_size), formatted, flen)
                                : errno;
                 free(target);
             }

@@ -22,9 +22,9 @@ size_t lint_utf8_prefix(const char *s, size_t max) {
     /* Back up to the last byte that STARTS a character; a lone lead byte at
      * the cut counts (a bare 0xE2 is exactly the #1048 payload). */
     size_t i = n;
-    while (i > 0 && ((unsigned char)s[i - 1] & 0xC0) == 0x80) i--;
+    while (i > 0 && (eigs_char_byte(s[i - 1]) & 0xC0) == 0x80) i--;
     if (i == 0) return 0;                      /* only continuation bytes */
-    unsigned char lead = (unsigned char)s[i - 1];
+    unsigned char lead = eigs_char_byte(s[i - 1]);
     size_t need = lead < 0xC0 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
     return (i - 1 + need == n) ? n : i - 1;    /* complete: keep. cut: drop it */
 }
@@ -35,7 +35,7 @@ static void lint_vdiag(LintContext *ctx, int line, int col, int len,
     if (ctx->warning_count == ctx->warning_capacity) {
         int capacity = ctx->warning_capacity ? ctx->warning_capacity * 2 : 64;
         ctx->warnings = xrealloc(ctx->warnings,
-                                 (size_t)capacity * sizeof *ctx->warnings);
+                                 EIGS_NARROW(size_t, capacity) * sizeof *ctx->warnings);
         ctx->warning_capacity = capacity;
     }
     LintWarning *w = &ctx->warnings[ctx->warning_count++];
@@ -1388,15 +1388,15 @@ static void w023_names_unknown(W023Names *set) {
 static void w023_name_add(const char *name, W023Names *set) {
     if (!name) { w023_names_unknown(set); return; }
     if (set->unknown || w023_name_present(set, name)) return;
-    if (set->count == INT_MAX || (size_t)(set->count + 1) > SIZE_MAX / sizeof(*set->names)) { w023_names_unknown(set); return; }
+    if (set->count == INT_MAX || EIGS_NARROW(size_t, set->count + 1) > SIZE_MAX / sizeof(*set->names)) { w023_names_unknown(set); return; }
     if (set->count == set->capacity) {
         int capacity = set->capacity ? set->capacity : 8;
-        if (capacity > INT_MAX / 2 || (size_t)capacity > SIZE_MAX / sizeof(*set->names)) { w023_names_unknown(set); return; }
+        if (capacity > INT_MAX / 2 || EIGS_NARROW(size_t, capacity) > SIZE_MAX / sizeof(*set->names)) { w023_names_unknown(set); return; }
         while (capacity <= set->count) {
             if (capacity > INT_MAX / 2) { w023_names_unknown(set); return; }
             capacity *= 2;
         }
-        char **names = realloc(set->names, (size_t)capacity * sizeof(*set->names));
+        char **names = realloc(set->names, EIGS_NARROW(size_t, capacity) * sizeof(*set->names));
         if (!names) { w023_names_unknown(set); return; }
         set->names = names;
         set->capacity = capacity;
@@ -1406,10 +1406,10 @@ static void w023_name_add(const char *name, W023Names *set) {
 static int w023_names_copy(W023Names *dst, const W023Names *src) {
     *dst = (W023Names){ .unknown = src->unknown };
     if (src->unknown || !src->count) return 0;
-    if ((size_t)src->count > SIZE_MAX / sizeof(*dst->names)) { dst->unknown = 1; return -1; }
-    dst->names = malloc((size_t)src->count * sizeof(*dst->names));
+    if (EIGS_NARROW(size_t, src->count) > SIZE_MAX / sizeof(*dst->names)) { dst->unknown = 1; return -1; }
+    dst->names = malloc(EIGS_NARROW(size_t, src->count) * sizeof(*dst->names));
     if (!dst->names) { dst->unknown = 1; return -1; }
-    memcpy(dst->names, src->names, (size_t)src->count * sizeof(*dst->names));
+    memcpy(dst->names, src->names, EIGS_NARROW(size_t, src->count) * sizeof(*dst->names));
     dst->count = dst->capacity = src->count;
     return 0;
 }
@@ -1778,7 +1778,7 @@ static void w016_scan(ASTNode *n, LintContext *ctx) {
     switch (n->type) {
         case AST_PREDICATE: {
             int k = n->data.predicate.kind;
-            const char *nm = (k >= 0) ? eigs_predicate_name((unsigned)k) : "predicate";
+            const char *nm = (k >= 0) ? eigs_predicate_name(EIGS_NARROW(unsigned, k)) : "predicate";
             lint_warn(ctx, n->line, "W016",
                 "bare '%s' reads the last-observed binding (an invisible "
                 "alias) — write '%s of <var>'", nm, nm);
@@ -2247,7 +2247,7 @@ static void w022_collect_defines(ASTNode *n, W022Table *t) {
         } else {
             if (t->count == t->cap) {
                 t->cap = t->cap ? t->cap * 2 : 16;
-                t->fns = xrealloc(t->fns, (size_t)t->cap * sizeof(W022Fn));
+                t->fns = xrealloc(t->fns, EIGS_NARROW(size_t, t->cap) * sizeof(W022Fn));
             }
             t->fns[t->count].name = strdup(n->data.func.name);
             t->fns[t->count].param_count = n->data.func.param_count;
@@ -2343,7 +2343,7 @@ static void collect_no_arg_builtins(W022Table *t) {
         if (w022_find(t, name)) continue;
         if (t->count == t->cap) {
             t->cap = t->cap ? t->cap * 2 : 16;
-            t->fns = xrealloc(t->fns, (size_t)t->cap * sizeof *t->fns);
+            t->fns = xrealloc(t->fns, EIGS_NARROW(size_t, t->cap) * sizeof *t->fns);
         }
         t->fns[t->count++] = (W022Fn){ .name = strdup(name) };
     }
@@ -2654,15 +2654,15 @@ static void check_dead_unobserved(ASTNode *ast, LintContext *ctx) {
 typedef struct { const char *names[W018_MAX_CATCH_VARS]; int count; } W018Scope;
 
 static int w018_valid_kind(const char *s) {
-    for (int k = EK_INTERNAL; k <= EK_USER; k++)
-        if (strcmp(s, err_kind_name((ErrKind)k)) == 0) return 1;
+    for (ErrKind k = EK_INTERNAL; k <= EK_USER; k++)
+        if (strcmp(s, err_kind_name(k)) == 0) return 1;
     return 0;
 }
 
 /* Levenshtein bounded by cap; returns min(distance, cap+1). Kind names and
  * literals are short, so the O(la*lb) DP over two rows is trivial. */
 static int w018_edit_distance(const char *a, const char *b, int cap) {
-    int la = (int)strlen(a), lb = (int)strlen(b);
+    int la = EIGS_NARROW(int, strlen(a)), lb = EIGS_NARROW(int, strlen(b));
     int diff = la - lb; if (diff < 0) diff = -diff;
     if (diff > cap) return cap + 1;
     if (lb >= 64) return cap + 1;
@@ -2693,18 +2693,18 @@ static const char *w018_near_miss(const char *s) {
         int folded = 0;
         for (size_t i = 0; i < n; i++) {
             char c = s[i];
-            if (c >= 'A' && c <= 'Z') { c = (char)(c - 'A' + 'a'); folded = 1; }
+            if (c >= 'A' && c <= 'Z') { c = eigs_byte_char(EIGS_NARROW(unsigned char, (c - 'A' + 'a'))); folded = 1; }
             low[i] = c;
         }
         low[n] = '\0';
         if (folded && w018_valid_kind(low)) {
-            for (int k = EK_INTERNAL; k <= EK_USER; k++)
-                if (strcmp(low, err_kind_name((ErrKind)k)) == 0)
-                    return err_kind_name((ErrKind)k);
+            for (ErrKind k = EK_INTERNAL; k <= EK_USER; k++)
+                if (strcmp(low, err_kind_name(k)) == 0)
+                    return err_kind_name(k);
         }
     }
-    for (int k = EK_INTERNAL; k <= EK_USER; k++) {
-        const char *m = err_kind_name((ErrKind)k);
+    for (ErrKind k = EK_INTERNAL; k <= EK_USER; k++) {
+        const char *m = err_kind_name(k);
         if (w018_edit_distance(s, m, 1) <= 1) return m;
     }
     return NULL;
@@ -2976,7 +2976,7 @@ static const char *w024_observer_read(ASTNode *n, const char **subject) {
         static const char *forms[] = {
             "converged of", "stable of", "improving of",
             "diverging of", "oscillating of", "equilibrium of" };
-        const char *nm = (k >= 0) ? eigs_predicate_name((unsigned)k) : NULL;
+        const char *nm = (k >= 0) ? eigs_predicate_name(EIGS_NARROW(unsigned, k)) : NULL;
         if (!nm) return NULL;
         for (size_t i = 0; i < sizeof(forms) / sizeof(forms[0]); i++)
             if (strncmp(forms[i], nm, strlen(nm)) == 0 && forms[i][strlen(nm)] == ' ') {
@@ -3311,7 +3311,7 @@ static void w024_ellipsize(const char *s, char *out, size_t cap, size_t budget) 
     size_t tail = keep - head;
     /* Walk the tail start forward to a character boundary. */
     size_t ts = n - tail;
-    while (ts < n && ((unsigned char)s[ts] & 0xC0) == 0x80) ts++;
+    while (ts < n && (eigs_char_byte(s[ts]) & 0xC0) == 0x80) ts++;
     memcpy(out, s, head);
     memcpy(out + head, "...", 3);
     memcpy(out + head + 3, s + ts, n - ts);
@@ -3332,7 +3332,7 @@ static void w024_render(ASTNode *n, char *buf, size_t cap) {
     int nch = 0, deep = 0;
     ASTNode *base = n;
     while (base && (base->type == AST_INDEX || base->type == AST_DOT)) {
-        if (nch < (int)(sizeof chain / sizeof chain[0])) chain[nch++] = base;
+        if (nch < EIGS_NARROW(int, sizeof chain / sizeof chain[0])) chain[nch++] = base;
         else deep = 1;
         base = (base->type == AST_INDEX) ? base->data.index.target
                                          : base->data.dot.target;
@@ -3351,7 +3351,7 @@ static void w024_render(ASTNode *n, char *buf, size_t cap) {
             char key[24];
             w024_ellipsize(chain[i]->data.dot.key ? chain[i]->data.dot.key : "..",
                            key, sizeof key, 16);
-            so += (size_t)snprintf(sfx + so, sizeof sfx - so, ".%s", key);
+            so += EIGS_NARROW(size_t, snprintf(sfx + so, sizeof sfx - so, ".%s", key));
             if (so >= sizeof sfx) { so = sizeof sfx - 1; sfx[so] = '\0'; break; }
         }
     }
@@ -3631,7 +3631,7 @@ void eigs_lint_run_checks(ASTNode *ast, const char *path,
          * by input length — reachable via `--lint` and via the LSP's
          * lint_collect, on exactly the machine-generated shape (#397's
          * `make lib` amalgamation, iLambdaAi's output) that gets big. */
-        func_names = xcalloc((size_t)ast->data.program.count, sizeof(char *));
+        func_names = xcalloc(EIGS_NARROW(size_t, ast->data.program.count), sizeof(char *));
         for (int i = 0; i < ast->data.program.count; i++) {
             ASTNode *s = ast->data.program.stmts[i];
             if (s && s->type == AST_FUNC)
@@ -3704,7 +3704,7 @@ LintDiag *lint_collect_alloc(ASTNode *ast, const char *path,
     LintContext ctx = {0};
     eigs_lint_run_checks(ast, path, source, &ctx);
     LintDiag *out = ctx.warning_count
-        ? xmalloc((size_t)ctx.warning_count * sizeof *out) : NULL;
+        ? xmalloc(EIGS_NARROW(size_t, ctx.warning_count) * sizeof *out) : NULL;
     for (int i = 0; i < ctx.warning_count; i++) {
         out[i].line = ctx.warnings[i].line;
         out[i].col = ctx.warnings[i].col;
@@ -3734,7 +3734,7 @@ static int comment_allows(const char *after_marker, const char *code) {
         if (!*p || *p == '\n') break;
         const char *tk = p;
         while (*p && *p != ' ' && *p != '\t' && *p != ',' && *p != '\n') p++;
-        size_t len = (size_t)(p - tk);
+        size_t len = EIGS_NARROW(size_t, p - tk);
         if (len == 3 && strncmp(tk, "all", 3) == 0) return 1;
         if (len == clen && strncmp(tk, code, clen) == 0) return 1;
     }
