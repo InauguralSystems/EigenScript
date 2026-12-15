@@ -59,7 +59,7 @@ A passing test establishes only the exercised property.
 | Native execution | cache cbf287e8, constant loads 1ed6ff27, local loads a4f389da | Check emitted reads against known operands and verify the instruction at which execution resumes. |
 | Observer | entropy and default observation 3e8b7a34, binding slots ebbb111b | [#1667](https://github.com/InauguralSystems/EigenScript/issues/1667) recorded the decision in a50da66b. Distance scored 428/510 versus entropy 373/510. [#2755](https://github.com/InauguralSystems/EigenScript/issues/2755) compares instruction counts for observation on demand. |
 | Temporal trace | 19673214 | Compare previous values and line queries against a hand-enumerated assignment sequence. |
-| Slot representation | 4542f2c7 | The num_guard, Zeno clamp and NaN-box reliance on num_guard are moot. f685b613 (#1758, #1776) canonicalizes NaNs in src/value_slot.h. |
+| Slot representation | 4542f2c7 | The former numeric guard, Zeno clamping and the assumption that the guard made NaN boxing safe are moot. f685b613 (#1758, #1776) canonicalizes NaNs in src/value_slot.h. |
 | Model extensions | 3e8b7a34 | Moot. 6ce48dad (#2178) removed model_* from this tree. |
 | State, embedding and smoke driver | 04e0e98f, 3225b70c | Check retained values across evaluations and independent states. |
 | HTTP and PostgreSQL | 3e8b7a34 | Compare protocol responses and query results with independent clients. |
