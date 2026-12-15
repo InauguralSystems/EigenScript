@@ -459,8 +459,12 @@ chains and chains longer than 32 errors raise `value`.
 
 ### Ask Your Code
 
-Bindings retain their observed assignment history. Programs that never
-read observer state can skip that bookkeeping through the observer gate.
+Observation is opt-in by asking. A named question such as `what is x`,
+`report of x` or `converged of x` selects x from its first assignment,
+even if the question occurs later or in a closure. A bare predicate such
+as `converged` selects every possible last binding in the unit. It reads
+the most recently observed binding at runtime. Scratch writes inside
+`unobserved:` leave that choice alone.
 Six questions, in plain English:
 
 At the REPL, where an interrogative displays its answer:
@@ -582,7 +586,7 @@ by `python3 reports/convergence_loops/report1990.py`. See
 
 ### Don't Ask — `unobserved`
 
-With the observer gate open, assignments maintain history before a query.
+Selected bindings maintain history before a query.
 `unobserved:` elides non-numeric entropy/comparison work while keeping numeric
 samples complete:
 

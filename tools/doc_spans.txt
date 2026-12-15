@@ -15,7 +15,7 @@ GAP_ANALYSIS.md 45 ROADMAP cffi ctypes docker ffmpeg gfx_
 HEAP_CAP_MEASUREMENT.md 23
 INSTRUMENTS.md 441 CODSPEED CODSPEED_RUNNER_MODE VmRSS alloc_heavy awk codspeed conservative_observed_loop conservative_unobserved_loop dict_ops gh git l1m llm macos max_ci observed_loop observer_gate_soft_keyword perl plants python3 rc_expect rc_ok sanitizers score selftest string_build totals ubuntu werror
 JIT_STAGE5_INLINE_IC.md 135 off_callframe_env values_base
-OBSERVER.md 349 EXPECT FLOOR INT_ XDG_CACHE_HOME cg_annotate expect_converging expect_monotone expect_regime invariant_stable max_obs min_delta objdump obs_stall_trajectory observer_slot_ observer_slot_update_num plants regime score step_fn x_0
+OBSERVER.md 349 EXPECT FLOOR INT_ XDG_CACHE_HOME cg_annotate expect_converging expect_monotone expect_regime invariant_stable max_obs min_delta objdump obs_stall_trajectory observer_slot_ plants regime score step_fn x_0
 PACKAGE_DESIGN.md 59 git proc_
 PACKAGE_SPEC.md 94 alice bob git edition
 PERFORMANCE.md 103 check_regression codspeed conservative_observed_loop conservative_unobserved_loop cpu_instrs linux max_ci observed_loop python3 section_skip

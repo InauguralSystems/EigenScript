@@ -149,6 +149,11 @@ static inline int vm_iter_limit(EigsSlot s, int len) {
     return len;
 }
 
+/* A live dump may opt a read-free unit into sampling after compilation.
+ * Only compiler-elided stores need this fallback. Keep diagnostics out of
+ * the last-binding alias and the temporal history selection. */
+void vm_dump_sample(Env *env, int slot, EigsSlot value);
+
 /* #830: route an assignment to the history through the entry point the
  * running chunk's provenance warrants. A compiler-produced chunk was scanned
  * for temporal queries and its names armed, so #827's armed-name filter is a
@@ -166,6 +171,23 @@ static inline void vm_trace_assign(const EigsChunk *chunk, const char *name,
         trace_assign_filtered_at_line(name, value, g_vm.current_line);
     else
         trace_assign_at_line(name, value, g_vm.current_line);
+}
+
+static inline void vm_trace_name_store(EigsChunk *chunk, int idx, int op) {
+    const char *name = chunk->const_interns[idx];
+    EigsSlot value = g_vm.stack[g_vm.sp - 1];
+    vm_trace_assign(chunk, name, value);
+    if (chunk->observer_elided && g_obs_dump_armed) {
+        CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
+        Env *start = op == OP_SET_FN_NAME_LOCAL
+            ? vm_fn_name_write_target(chunk, frame, idx) : frame->env;
+        /* This hook precedes SET. Only sample an existing target, never
+         * an outer namesake that a new local is about to shadow. */
+        int slot, depth;
+        Env *e = env_resolve_chain(start, name, env_hash_name(name), &slot, &depth);
+        if (e && e != g_builtin_env && (op == OP_SET_NAME || depth == 0))
+            vm_dump_sample(e, slot, value);
+    }
 }
 
 /* Local-slot target lift: for LOCAL_DOT and LOCAL_IDX superinstructions
@@ -577,6 +599,9 @@ static inline Env *vm_observe_binding(EigsChunk *chunk, int idx, Env *start, int
  * interrogated parameter rebound twice answered null. */
 static inline void vm_trace_local_slot(const EigsChunk *chunk, uint16_t slot) {
     if (slot >= chunk->local_count || !chunk->local_names) return;
+    if (chunk->observer_elided && g_obs_dump_armed)
+        vm_dump_sample(g_vm.frames[g_vm.frame_count - 1].fn_env, slot,
+                       g_vm.stack[g_vm.sp - 1]);
     /* Only a slot whose name THIS chunk interrogates records (local_traced);
      * a same-named local in another function must not rewrite the caller's
      * history through the name-keyed table. */

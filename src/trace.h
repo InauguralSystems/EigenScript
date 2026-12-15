@@ -100,7 +100,8 @@ extern int g_trace_enabled_storage;
 #define g_trace_enabled __atomic_load_n(&g_trace_enabled_storage, __ATOMIC_ACQUIRE)
 #define trace_enabled_store(v) __atomic_store_n(&g_trace_enabled_storage, (v), __ATOMIC_RELEASE)
 
-/* 1 when assignment history must be recorded: set by the compiler when
+/* 1 when stores must enter the shared hooks. A live observer dump
+ * can request these without arming history. The compiler requests them when
  * it sees `prev of`, any `at <expr>` qualifier, or a reference to the
  * `state_at` builtin — and by trace_init when EIGS_TRACE opens a tape.
  * The per-assign history append (prev-table, line stamps, the tape's A
@@ -111,7 +112,7 @@ extern int g_trace_enabled_storage;
  *
  * #827: this flag alone is too coarse — it is whole-program, so a
  * `prev of v` inside a function nothing ever calls used to arm recording
- * for every name. Set it only through the two arming entry points below,
+ * for every name. For history use the two arming entry points below,
  * which also record WHICH names a temporal query can reach. Never write
  * `g_trace_hist = 1` directly: an armed flag with no armed name records
  * nothing. */
@@ -163,6 +164,9 @@ void trace_arm_suppress_begin(void);
 void trace_arm_suppress_end(void);
 void trace_arm_observer_history(void);
 
+/* Enter the interpreter and native store hooks for live diagnostics
+ * without selecting any additional names for temporal history. */
+void trace_arm_assignment_hooks(void);
 void trace_arm_history_all(void);
 void trace_arm_history_all_mt(void);
 void trace_arm_history_name(const char *name);
