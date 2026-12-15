@@ -11,15 +11,10 @@ echo "PLAN: 19"
 #
 #   LIVE rows run a probe program and compare its capture against a
 #   hand-written expected file (never against the binary's own output —
-#   §4). They see the defect BEHAVIOURALLY: on a binary without the fix the
-#   keys come back as freed bytes and every new field reads `null`.
-#   Measured discriminating against a pristine pre-fix release build — all
-#   six MT probes red, `dict_keys_mt_single` (the no-spawn control) green on
-#   both, which is what makes the st-mt-identity row meaningful (§64).
-#   `dict_keys_mt_module` needs the ASAN lane to red on the module-namespace
-#   half alone: the capture includes stderr, so the ASan report lands inside
-#   it and `exact` fires. Verified by building the `env-name-not-rehomed`
-#   mutant with `make asan` — 3 rows red, this probe among them.
+#   §4). Workers publish ordinary dictionaries through join results,
+#   while a namespace publishes bindings through its shared environment.
+#   The single-thread control must produce exactly the same keys and values.
+#   ASan also checks the lifetime of names consumed during namespace refresh.
 #
 #   STRUCTURAL rows pin the CONSTRUCTION in src/eigenscript.c. They exist for
 #   the one property no live row on this box can witness: that the

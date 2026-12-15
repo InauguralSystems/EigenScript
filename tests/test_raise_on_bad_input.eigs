@@ -285,7 +285,7 @@ catch e:
 assert_true of [send_closed == 1 and send_closed_k == "value", "send to closed channel raises value"]
 
 # happy path: send/recv on an open channel still works, and recv on a
-# closed-but-empty channel still returns null (EOF-like — that half is kept)
+# drained channel distinguishes close from a delivered null.
 sc_ok is channel of null
 send of [sc_ok, 7]
 assert_eq of [recv of sc_ok, [true, 7], "send/recv on an open channel still works"]
