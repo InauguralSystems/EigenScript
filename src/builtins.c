@@ -5318,14 +5318,15 @@ Value* builtin_channel(Value *arg) {
         }
         capacity = EIGS_NARROW(int, requested_integer);
     }
-    if (!sandbox_charge((size_t)(capacity ? capacity : 1) * sizeof(Value *)))
+    size_t cells = EIGS_NARROW(size_t, capacity ? capacity : 1);
+    if (!sandbox_charge(cells * sizeof(Value *)))
         return make_null();
     Channel *ch = xcalloc(1, sizeof(Channel));
     ch->capacity = capacity;
     /* A rendezvous needs one hand-off slot, but it is never asynchronous:
      * send publishes into the empty cell, then waits for a receiver to consume
      * its ticket before returning. */
-    ch->buffer = xcalloc(EIGS_NARROW(size_t, capacity ? capacity : 1), sizeof(Value *));
+    ch->buffer = xcalloc(cells, sizeof(Value *));
     pthread_mutex_init(&ch->mutex, NULL);
     pthread_condattr_t cattr;
     pthread_condattr_init(&cattr);
