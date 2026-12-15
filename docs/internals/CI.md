@@ -905,7 +905,7 @@ SECTION_TIME: [99u] 41.20
 ```
 
 The default table `tests/section_weights.txt` uses sanitizer timings.
-The server and PostgreSQL suite steps set `WEIGHTS_FILE` to
+The server and PostgreSQL suite steps instead load
 `tests/server_section_weights.txt`. Both use release builds that run
 the HTTP memory gate in [45c/47]. Sanitizer builds skip that gate because
 the allocator changes the memory readings.
@@ -955,9 +955,11 @@ gh api "repos/InauguralSystems/EigenScript/actions/runs/$run/jobs?per_page=100" 
 tools/section_plan.sh --print-weights /tmp/server-shards.log | grep '^\[' > /tmp/server-weights.txt
 ```
 
-After updating the table, run
-`WEIGHTS_FILE=tests/server_section_weights.txt bash tools/section_plan.sh --shards 3 --check`
-and check for a full disjoint union and zero unmeasured sections.
+After updating the table, check for a full disjoint union and zero unmeasured sections.
+
+```bash
+WEIGHTS_FILE=tests/server_section_weights.txt bash tools/section_plan.sh --shards 3 --check
+```
 
 The split is longest-processing-time greedy over (weight desc, chunk start asc)
 — **deterministic**, so CI never depends on runner timing. A section missing
