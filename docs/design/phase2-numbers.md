@@ -702,6 +702,7 @@ result).**
 | name | disposition | what an int (an SMI) does there, as of R1.1 |
 |---|---|---|
 | `builtins.c:bool_gate_name` | guarded | skips every non-pointer slot (`!slot_is_ptr`); an SMI is never a builtin (D2) |
+| `builtins.c:weak_target_bound` | guarded | Only heap slots can hold a weak target. The heap tag guards the pointer comparison. |
 | `builtins.c:sort_cmp_str` | guarded | reached only after `builtin_sort` proved every element a string (its homogeneity test names `VAL_NUM`, compile-forced) (D2) |
 | `builtins_host.c:ls_entry_cmp` | guarded | sorts the string entries `ls` built itself (D2) |
 | `container.h:dict_value_get_f64` | guarded | final float-storage reader: an SMI returns 0 without writing the output; no allocation or ownership transfer (D1) |

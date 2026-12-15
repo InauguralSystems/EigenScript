@@ -157,23 +157,14 @@ static inline int vm_iter_limit(EigsSlot s, int len) {
  * the last-binding alias and the temporal history selection. */
 void vm_dump_sample(Env *env, int slot, EigsSlot value);
 
-/* #830: route an assignment to the history through the entry point the
- * running chunk's provenance warrants. A compiler-produced chunk was scanned
- * for temporal queries and its names armed, so #827's armed-name filter is a
- * sound per-assign CPU saving there; a chunk assembled from a descriptor
- * (vm_run_bytecode / sandbox_run) was never scanned, so filtering it drops
- * assignments the chunk's own `prev of` / `at` reads then miss. Both callers
- * are already behind the `g_trace_hist` branch, so this costs the hot path
- * nothing. */
+/* Descriptor stores need unfiltered history when temporal reads are
+ * armed. The assignment hook alone may only be feeding the tape. */
 static inline void vm_trace_assign(const EigsChunk *chunk, const char *name,
                                    EigsSlot value) {
     /* g_vm.current_line is per-thread. The process-wide trace stamp is not
      * updated while workers are live (#297), so consulting it here filed
      * main-thread stores under the stale pre-spawn line (#1439). */
-    if (chunk->compiler_scanned)
-        trace_assign_filtered_at_line(name, value, g_vm.current_line);
-    else
-        trace_assign_at_line(name, value, g_vm.current_line);
+    trace_assign_vm_at_line(name, value, g_vm.current_line, chunk->compiler_scanned);
 }
 
 static inline void vm_trace_name_store(EigsChunk *chunk, int idx, int op) {

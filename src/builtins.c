@@ -1080,15 +1080,33 @@ static Value *builtin_weak_ref(Value *arg) {
     return handle;
 }
 
+/* The active caller owns its lexical chain. A matching binding proves
+ * reachability even when the collector also pins the target. Search recent
+ * bindings first and never cache the proof across assignments. */
+static int weak_target_bound(Value *target) {
+    for (Env *env = g_builtin_call_env; env; env = env->parent) {
+        for (int i = env->count - 1; i >= 0; --i) {
+            EigsSlot slot = env->values[i];
+            if (slot_is_heap(slot) && slot_as_ptr(slot) == target) return 1;
+        }
+    }
+    return 0;
+}
+
 static Value *builtin_weak_get(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_WEAK, "weak_get", "a weak reference", make_null());
     /* Replayed weak placeholders have no target in this state. */
     if (!arg->identity_slot) return make_null();
     if (!identity_begin("weak_get")) return make_null();
-    /* The call argument roots the handle through collection. Drain even
-     * indirect candidate pins before looking at the borrowed pointer. */
-    gc_collect_cycles();
-    Value *target = eigs_current->state->identities[arg->identity_slot].target;
+    ObjectIdentity *id = &eigs_current->state->identities[arg->identity_slot];
+    Value *target = id->target;
+    if (target && !weak_target_bound(target)) {
+        /* A candidate pin on an indirect owner can keep the target alive.
+         * The argument owns the identity entry through collection, but its
+         * borrowed target may clear. Read it again before promotion. */
+        gc_collect_cycles();
+        target = id->target;
+    }
     if (target) val_incref(target);
     eigs_process_single_thread_end();
     return target ? target : make_null();
@@ -3493,8 +3511,8 @@ static EigsChunk *vm_build_chunk_desc_body(Value *desc, int off, int sandbox_mod
             chunk->local_names[i] = env_intern_name((nm && nm->type == VAL_STR) ? nm->data.str : "");
         }
         chunk->local_count = lc;
-        /* #1063: a descriptor carries no interrogation scan; record every
-         * slot write (the unfiltered trace_assign path applies anyway). */
+        /* Descriptors lack per-slot interrogation metadata. Include all
+         * slots when temporal history is requested. */
         chunk->local_traced = xmalloc((size_t)(lc > 0 ? lc : 1));
         memset(chunk->local_traced, 1, (size_t)(lc > 0 ? lc : 1));
     }
@@ -7456,7 +7474,7 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "identity_key", make_builtin(builtin_identity_key));
     /* @api {"name": "weak_ref", "section": "type-system-print", "signature": "`weak_ref of object`", "summary": "Observe a container or user function without keeping it alive.", "args": "`object`", "returns": "weak", "example": "print of (weak_ref of {})"} */
     env_set_local_owned(env, "weak_ref", make_builtin(builtin_weak_ref));
-    /* @api {"name": "weak_get", "section": "type-system-print", "signature": "`weak_get of handle`", "summary": "Collect cycles and return the live target or null.", "args": "`handle`", "returns": "object or null", "example": "print of (weak_get of (weak_ref of {}))"} */
+    /* @api {"name": "weak_get", "section": "type-system-print", "signature": "`weak_get of handle`", "summary": "Return the live target or null, collecting cycles if needed.", "args": "`handle`", "returns": "object or null", "example": "print of (weak_get of (weak_ref of {}))"} */
     env_set_local_owned(env, "weak_get", make_builtin(builtin_weak_get));
     /* @api {"name": "type", "section": "type-system-print", "signature": "`type of value`", "summary": "Return type name: \"num\", \"bool\", \"str\", \"list\", \"dict\", \"buffer\", \"text_builder\", \"weak\", \"fn\", \"builtin\", \"null\" (the null value; the type label matches the literal)", "args": "`value`", "returns": "str", "example": "print of (type of \"Hello\")"} */
     env_set_local_owned(env, "type", make_builtin(builtin_type));
