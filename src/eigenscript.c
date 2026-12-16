@@ -3889,6 +3889,21 @@ void eigs_module_member_error(Value *dict, const char *key, int line) {
     Env *env = eigs_module_ns_env(dict);
     rt_error(EK_UNDEFINED_NAME, line, "module '%s' has no member '%s'",
              env && env->module_name ? env->module_name : "?", key);
+    /* Keep the caught and JSON messages exact. Only the pending text
+     * diagnostic needs a suggestion. Read public names under the same
+     * lock as projection, without touching any exported values. */
+    if (!env || !g_error_print_pending || g_json_diagnostics ||
+        g_sandbox_active || strlen(key) < 3) return;
+    env_shared_lock(env);
+    for (int i = 0; i < env->count; i++) {
+        const char *name = env->names[i];
+        if (!module_ns_public(name) || !eigs_name_one_edit(key, name, 1)) continue;
+        size_t used = strlen(g_error_msg);
+        snprintf(g_error_msg + used, sizeof(g_error_msg) - used,
+                 "\nDid you mean '%s'?", name);
+        break;
+    }
+    env_shared_unlock(env);
 }
 
 void eigs_module_ns_attach(Value *dict, Env *env) {

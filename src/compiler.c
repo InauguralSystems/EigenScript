@@ -481,9 +481,27 @@ static void emit_op_u16_u16_u16(Compiler *c, uint8_t op, uint16_t a1, uint16_t a
     adjust_stack(c, op_stack_effect(op));
 }
 
-static void emit_call(Compiler *c, uint16_t argc, int line) {
+static void emit_call(Compiler *c, uint16_t argc, ASTNode *call) {
+    int line = call->line;
     chunk_emit(c->chunk, OP_CALL, line);
     chunk_emit_u16(c->chunk, argc, line);
+    ASTNode *fn = call->data.relation.left;
+    if (fn->type == AST_DOT && fn->data.dot.target->type == AST_IDENT) {
+        EigsChunk *chunk = c->chunk;
+        if (chunk->member_call_count == chunk->member_call_cap) {
+            int cap = chunk->member_call_cap ? chunk->member_call_cap * 2 : 8;
+            chunk->member_calls = xrealloc_array(chunk->member_calls, cap,
+                                                 sizeof(*chunk->member_calls));
+            chunk->member_call_cap = cap;
+        }
+        strbuf name;
+        strbuf_init(&name);
+        strbuf_append(&name, fn->data.dot.target->data.ident.name);
+        strbuf_append_char(&name, '.');
+        strbuf_append(&name, fn->data.dot.key);
+        chunk->member_calls[chunk->member_call_count++] =
+            (EigsMemberCall){chunk->code_len, strbuf_finish(&name)};
+    }
     /* CALL pops fn + argc args, pushes result = -(argc+1) + 1 = -argc */
     adjust_stack(c, -EIGS_NARROW(int, argc));
     /* #174: the callee runs its own OP_LINE stream, leaving the VM's
@@ -3160,7 +3178,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
                     last->data.relation.right->parenthesized ||
                     last->data.relation.right->data.list.count > UINT16_MAX) {
                     if (last) compile_node(c, last);
-                    emit_call(c, EIGS_NARROW(uint16_t, n), node->line);
+                    emit_call(c, EIGS_NARROW(uint16_t, n), node);
                     break;
                 }
                 if (used == cap) {
@@ -3177,13 +3195,13 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
             while (used) {
                 node = pending[--used];
                 c->chunk->cur_col = node->col;
-                emit_call(c, EIGS_NARROW(uint16_t, node->data.relation.right->data.list.count), node->line);
+                emit_call(c, EIGS_NARROW(uint16_t, node->data.relation.right->data.list.count), node);
             }
             free(pending);
         } else {
             /* Single arg */
             compile_node(c, arg_node);
-            emit_call(c, 1, node->line);
+            emit_call(c, 1, node);
         }
         break;
     }
