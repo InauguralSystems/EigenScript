@@ -702,7 +702,8 @@ result).**
 | name | disposition | what an int (an SMI) does there, as of R1.1 |
 |---|---|---|
 | `builtins.c:bool_gate_name` | guarded | skips every non-pointer slot (`!slot_is_ptr`); an SMI is never a builtin (D2) |
-| `builtins.c:weak_env_holds` | guarded | The heap tag guards the target comparison and container type check. Container readers return no pointer for immediate numbers. |
+| `builtins.c:weak_env_holds` | guarded | Only heap bindings can witness a strong path to a weak target. |
+| `builtins.c:weak_path` | guarded | Closure slots require a heap tag before following the edge. Container readers return no pointer for immediate numbers. |
 | `builtins.c:sort_cmp_str` | guarded | reached only after `builtin_sort` proved every element a string (its homogeneity test names `VAL_NUM`, compile-forced) (D2) |
 | `builtins_host.c:ls_entry_cmp` | guarded | sorts the string entries `ls` built itself (D2) |
 | `container.h:dict_value_get_f64` | guarded | final float-storage reader: an SMI returns 0 without writing the output; no allocation or ownership transfer (D1) |
@@ -773,7 +774,7 @@ result).**
 | `vm.c:vm_run_ex/CASE(MOD)` | smi-arm | two SMIs and a nonzero divisor use the operator API’s floor remainder helper. All other pairs still enter the full operator, including the zero-divisor diagnostic (D1) |
 | `vm.c:#define ARITH_FAST` | smi-arm | two SMIs use checked `vm_int_arith` directly. Float pairs can reuse a box. Boxed integers and mixed pairs use the remaining numeric arms (D1) |
 | `vm.c:#define GENERIC_CMP` | smi-arm | two SMIs and two floats compare inline; every other equality pair goes to `generic_equality`, and every other ordered pair goes to `ordered_comparison` (D1) |
-| `vm.c:generic_equality` | smi-arm | exact and floating numbers are compared by value; every non-number pair is borrowed by `values_equal_op` after conversion to Values (D1) |
+| `vm.c:generic_equality` | smi-arm | exact and floating numbers are compared by value; `values_equal_op` borrows heap operands directly and receives temporary Values for immediates (D1) |
 | `vm.c:#define INT_BINOP_R` | smi-arm | two exact integer slots (`slot_int_value`: an SMI or a boxed int) take the int64 result inline; every other pair goes to the generic export (D1) |
 | `vm.c:#define INT_ARITH` | smi-arm | two exact integer slots use checked int64 arithmetic; the result is an SMI when it fits and an owned int box otherwise, and overflow raises (R1.3) (D1) |
 | `vm.c:#define READ_SLICE_BOUND` | smi-arm | an int bound is its value when a C `int` holds it, else a value error (D1) |

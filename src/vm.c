@@ -843,9 +843,13 @@ static __attribute__((noinline)) EigsSlot generic_equality(EigsOperator op,
         }
         return slot_from_bool(op == EIGS_OP_EQ ? cmp == 0 : cmp != 0);
     }
-    Value *av = slot_to_value(a), *bv = slot_to_value(b);
+    /* Borrow heap operands directly. An extra retain/release here would
+     * consume the weak promotion match before the stack drops its slot. */
+    Value *av = slot_is_heap(a) ? slot_as_ptr(a) : slot_to_value(a);
+    Value *bv = slot_is_heap(b) ? slot_as_ptr(b) : slot_to_value(b);
     int eq = values_equal_op(av, bv, op == EIGS_OP_EQ ? "==" : "!=");
-    val_decref(av); val_decref(bv);
+    if (!slot_is_heap(a)) val_decref(av);
+    if (!slot_is_heap(b)) val_decref(bv);
     return slot_from_bool(op == EIGS_OP_EQ ? eq : !eq);
 }
 
@@ -3389,6 +3393,7 @@ vm_budget_dispatch:
             if (!result) {
                 result = make_null();
             } else {
+                vm_weak_temp(arg, result, chunk, ip);
                 /* Borrow protocol (#546/#720) — see vm_borrow_compensate. */
                 vm_borrow_compensate(arg, result, 1, fn_val, frame->env);
             }

@@ -1144,9 +1144,12 @@ The last strong drop clears an acyclic target unless a collector pin
 delays reclamation. Unreachable cycles and objects held only through
 such pins clear at collection. A read can promote a target directly if a binding
 in an active caller or the reader's lexical chain holds it, either
-directly or in a list or dictionary. A read can also reuse a completed
-full collection while no potential cycle root has lost a reference
-and no capture or parallel execution has intervened. Otherwise the
+directly or along a short path through containers or closure bindings.
+The search has a fixed budget for child slots across all bindings.
+A read can also reuse a completed full collection while no potential
+cycle root has lost an owner and no capture or parallel execution has
+intervened. Releasing a temporary promotion consumed immediately by
+a field read, for example, leaves the original owners intact. Otherwise the
 read collects before promotion so an indirect pin cannot make an
 unreachable target observable. These checks use program events and
 current owners, independent of elapsed time and tape position.

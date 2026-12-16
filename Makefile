@@ -1208,3 +1208,11 @@ build/$(GENERIC_OPS_VARIANT)/test_generic_ops: tests/test_generic_ops.c build/$(
 	$(CC) $(FLAGS_$(GENERIC_OPS_VARIANT)) -I$(SRC_DIR) -Ibuild/$(GENERIC_OPS_VARIANT) -o $@ $< $(GENERIC_OPS_OBJ) $(LIBS_$(GENERIC_OPS_VARIANT))
 .PHONY: generic-ops-test
 generic-ops-test: build/$(GENERIC_OPS_VARIANT)/test_generic_ops
+
+WEAK_VARIANT ?= release
+WEAK_OBJ := $(filter-out build/$(WEAK_VARIANT)/main.o,$(OBJ_$(WEAK_VARIANT)))
+build/$(WEAK_VARIANT)/test_weak_events: tests/test_weak_events.c $(WEAK_OBJ) $(wildcard $(SRC_DIR)/*.h) Makefile tools/werror_flags.txt
+	$(CC) $(FLAGS_$(WEAK_VARIANT)) -I$(SRC_DIR) -o $@ $< $(WEAK_OBJ) $(LIBS_$(WEAK_VARIANT))
+.PHONY: weak-events-test
+weak-events-test: build/$(WEAK_VARIANT)/test_weak_events
+	$<

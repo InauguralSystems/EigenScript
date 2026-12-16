@@ -1,0 +1,22 @@
+# The witness search must miss. Keep a captured environment alive so
+# even a collection without value candidates is visible in GC debug.
+define hold_deep(a) as:
+    return () => a
+deep is [[[[{"k": 5}]]]]
+h is weak_ref of deep[0][0][0][0]
+items is [[[[[6, 7, 8]]]]]
+list_handle is weak_ref of items[0][0][0][0]
+keeper is hold_deep of 1
+assert of (keeper != null)
+i is 0
+loop while i < 100:
+    assert of ((weak_get of h).k == 5)
+    assert of (weak_get of h != null)
+    weak_get of h
+    assert of ((weak_get of list_handle)[0] == 6)
+    assert of ((weak_get of list_handle)[2] == 8)
+    i is i + 1
+# An escaping promotion can replace a strong owner with a self edge.
+deep[0][0][0][0].self is weak_get of h
+deep is null
+print of (weak_get of h)

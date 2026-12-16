@@ -6599,7 +6599,13 @@ void gc_flush_thread_roots(void) {
  * enter after spawn. It has already decremented, so must never pin in MT. */
 void gc_note_possible_root(Value *v) {
     if (g_vm_multithreaded || !g_gc_enabled || g_in_gc || v->gc_buffered) return;
-    eigs_current->state->weak_gc_clean = 0;
+    EigsState *st = eigs_current->state;
+    if (st->weak_temp_slot) {
+        int paired = st->weak_temp_slot == v->identity_slot;
+        st->weak_temp_slot = 0;
+        if (paired && st->weak_gc_clean) return;
+    }
+    st->weak_gc_clean = 0;
     if (v->type == VAL_FN) return;
     v->gc_buffered = 1;
     v->refcount++;
@@ -6632,6 +6638,7 @@ static void gc_drain_value_candidates(int include_captured_envs) {
      * The early MT/in_gc return above must leave live debt/cursor intact. */
     g_gc_val_admissions = 0;
     g_gc_val_cursor = 0;
+    eigs_current->state->weak_temp_slot = 0;
     eigs_current->state->weak_gc_clean = include_captured_envs && completed;
 }
 

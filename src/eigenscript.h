@@ -517,7 +517,6 @@ struct Env {
 typedef struct {
     Value *target;
     int64_t key;
-    int element_hint;  /* Untrusted list/dict index, checked on every read. */
     uint32_t owners;
     uint32_t next_free;
 } ObjectIdentity;
@@ -1109,6 +1108,8 @@ struct EigsState {
      * reference or a new capture enters the registry, another pass
      * cannot expose more garbage. Only used in single-threaded mode. */
     int weak_gc_clean;
+    /* Identity of a nonescaping promotion awaiting its matching drop. */
+    uint32_t weak_temp_slot;
     /* #307, #1862: private candidate buffers are folded into this one
      * under gc_lock. Only the single-threaded collector drains it. */
     GcValueRoots    gc_roots;
