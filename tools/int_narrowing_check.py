@@ -32,6 +32,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -247,13 +248,25 @@ def profiles():
     rows = census.make_value("narrowing-profiles").splitlines()
     if not rows:
         sys.exit("no Makefile profiles")
+    # Minimal Debian Clang installs omit compiler-rt headers. Search the
+    # build compiler's ASan interface only after Clang's own system headers.
+    gcc = shutil.which("gcc")
+    fallback = []
+    if gcc:
+        include = subprocess.check_output([gcc, "-print-file-name=include"], text=True).strip()
+        if (Path(include) / "sanitizer/asan_interface.h").is_file():
+            fallback = ["-idirafter", include]
     for row in rows:
         name, sources, flags = row.split("|")
         units = sorted(census_units.intersection(ROOT / s for s in sources.split()))
         if not units or not flags:
             sys.exit(f"incomplete Makefile profile: {name}")
         remaining.difference_update(units)
-        yield name, units, shlex.split(flags)
+        args = shlex.split(flags)
+        if any("address" in arg.removeprefix("-fsanitize=").split(",")
+               for arg in args if arg.startswith("-fsanitize=")):
+            args.extend(fallback)
+        yield name, units, args
     if remaining:
         yield "standalone", sorted(remaining), None
 
