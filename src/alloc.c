@@ -135,9 +135,22 @@ void eigs_heap_arm_recovery(void) {
      * the limit. Leave one slice for that overshoot and one for cleanup. */
     if (!base) base = heap_limit > UINT64_MAX - EIGS_HEAP_RECOVERY_ROOM
         ? UINT64_MAX : heap_limit + EIGS_HEAP_RECOVERY_ROOM;
-    if (base - heap_limit >= 8 * EIGS_HEAP_RECOVERY_ROOM) return;
+    if (base - heap_limit >= EIGS_HEAP_MAX_RECOVERY) return;
     eigs_current->heap_recovery = base > UINT64_MAX - EIGS_HEAP_RECOVERY_ROOM
         ? UINT64_MAX : base + EIGS_HEAP_RECOVERY_ROOM;
+}
+
+/* A tape carries only the allowance above the cap. Never import an
+ * absolute ceiling from a process with a different budget. */
+int64_t eigs_heap_recovery_bytes(void) {
+    uint64_t ceiling = eigs_current->heap_recovery;
+    return ceiling ? EIGS_NARROW(int64_t, ceiling - heap_limit) : 0;
+}
+
+void eigs_heap_restore_recovery(uint64_t room) {
+    if (!heap_limit || !room) eigs_current->heap_recovery = 0;
+    else eigs_current->heap_recovery = heap_limit > UINT64_MAX - room
+        ? UINT64_MAX : heap_limit + room;
 }
 
 int eigs_heap_capped(void) {

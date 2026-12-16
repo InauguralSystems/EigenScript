@@ -3393,6 +3393,7 @@ static int replay_take(const char *fn, Value **out, int host, int chunk, Value *
     /* The marker is outside the value grammar so no successful return,
      * including a list of the same shape, can be mistaken for a raise. */
     int raised = hit->value[0] == '!';
+    int64_t pending = 0, room = -1;
     ErrKind kind = EK_INTERNAL;
     int64_t origin = 0;
     /* The retained count can be smaller after a heap refusal. The tape
@@ -3415,7 +3416,11 @@ static int replay_take(const char *fn, Value **out, int host, int chunk, Value *
     if (raised) {
         if ((!host && !records_container_limit(fn)) || !replay_expected_kinds(fn) ||
             !v || v->type != VAL_LIST ||
-            v->data.list.count != 5 || !list_get_int(v, 3, &origin) ||
+            (v->data.list.count != 5 &&
+             (host || v->data.list.count != 7 ||
+              !list_get_int(v, 5, &pending) || pending < 0 || pending > 1 ||
+              !list_get_int(v, 6, &room) || room < 0 || room > EIGS_HEAP_MAX_RECOVERY)) ||
+            !list_get_int(v, 3, &origin) ||
             origin < 0 || origin > INT_MAX || list_elem_type(v, 4) != VAL_STR ||
             val_str_has_nul(list_get_ref(v, 4)) || list_elem_type(v, 0) != VAL_STR ||
             list_elem_type(v, 1) != VAL_STR || val_str_has_nul(list_get_ref(v, 0)) ||
@@ -3478,10 +3483,6 @@ static int replay_take(const char *fn, Value **out, int host, int chunk, Value *
     if (raised) {
         /* Error reporting and frame capture must run outside the tape lock.
          * A callback that threw a value already owns its catch payload. */
-        if (!host) {
-            eigs_current->heap_pending = 0;
-            eigs_heap_arm_recovery();
-        }
         int line = EIGS_NARROW(int, origin);
         rt_error(kind, line, "%s", list_get_ref(v, 1)->data.str);
         /* The public diagnostic can include a nested source location or
@@ -3492,6 +3493,18 @@ static int replay_take(const char *fn, Value **out, int host, int chunk, Value *
             g_error_value = list_get_owned(v, 2);
         val_decref(v);
         v = make_null();
+        /* The failed result belongs to the caller's unwind on live runs.
+         * Replay never retains it. Drop the temporary diagnostic before
+         * restoring the flags, since decoding can itself cross the cap. */
+        if (!host) {
+            /* The failed growth ran the collector before reporting the
+             * refusal. It can retire pins to previous results, changing
+             * live bytes even though the failed result never escapes. */
+            vm_heap_exceeds_after_collect(0, 1);
+            eigs_current->heap_pending = EIGS_NARROW(unsigned short, pending);
+            if (room < 0) eigs_heap_arm_recovery(); /* legacy five-field raise */
+            else eigs_heap_restore_recovery(EIGS_NARROW(uint64_t, room));
+        }
     }
     *out = v;
     return 1;
@@ -4064,12 +4077,14 @@ static void trace_outcome(const char *fn, const TapeField *fields,
                  fn ? fn : "?");
 }
 
+static void trace_raise(const char *fn, int container_limit);
+
 void trace_nondet_value(const char *fn, Value *v) {
     /* The pending error wins over the retained prefix, even when the
      * outer dictionary looks complete. Never reclassify a host result. */
     if (!trace_host_depth && eigs_current && g_has_error && g_error_kind == EK_LIMIT &&
         records_container_limit(fn) && !strcmp(g_error_raw, "heap cap exceeded")) {
-        trace_host_raise(fn);
+        trace_raise(fn, 1);
         return;
     }
     TapeField field = {.type = TF_VALUE, .value = v};
@@ -4144,6 +4159,10 @@ static Value *trace_raise_snapshot(Value *v, const WfAncestor *parent) {
 }
 
 void trace_host_raise(const char *fn) {
+    trace_raise(fn, 0);
+}
+
+static void trace_raise(const char *fn, int container_limit) {
     /* The live catch and the encoder must see the same inert leaves. */
     Value *snapshot = trace_raise_snapshot(g_error_value, NULL);
     if (snapshot) {
@@ -4153,9 +4172,11 @@ void trace_host_raise(const char *fn) {
     TapeField fields[] = {
         tape_text(err_kind_name(EIGS_NARROW(unsigned, g_error_kind))),
         tape_text(g_error_raw), {.type = TF_VALUE, .value = g_error_value},
-        tape_integer(g_error_line), tape_text(g_error_msg)
+        tape_integer(g_error_line), tape_text(g_error_msg),
+        tape_integer(container_limit ? eigs_current->heap_pending : 0),
+        tape_integer(container_limit ? eigs_heap_recovery_bytes() : 0)
     };
-    trace_outcome(fn, fields, 5, 1, 1);
+    trace_outcome(fn, fields, container_limit ? 7 : 5, 1, 1);
 }
 
 static void trace_encoded_locked(const char *fn, const char *data, size_t len) {

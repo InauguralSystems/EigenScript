@@ -1,0 +1,1 @@
+- Replay restores the pending heap limit and recovery allowance after a recorded container refusal so handlers see the same allocation boundary as live execution.

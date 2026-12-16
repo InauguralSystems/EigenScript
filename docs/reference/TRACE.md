@@ -883,11 +883,22 @@ Format **v15** records a registered host callback that raises as
 distinguishes a raise from any returned value. The list uses the usual
 value encoding and continuation framing. The payload is the saved catch
 value when present and `null` otherwise. The original line and formatted
-host diagnostic survive nested calls. The same raise encoding carries
-a heap limit error from `ls`, `args`, `gfx_read`, `http_request_header` or
-`http_fetch` when container construction fails. Replay raises the error
-without publishing the partially built container. Only raised payloads admit opaque
-placeholders. `<fn>` and `<builtin>` raise a value error on invocation.
+host diagnostic survive nested calls.
+
+The format number stays **v15**. A heap refusal while building the result
+of `ls`, `args`, `gfx_read`, `http_request_header` or `http_fetch` extends
+the raise with two integers, `pending` (0 or 1) and `room` (bytes above
+the cap, zero when disarmed, at most eight 64 KiB slices). For example,
+`!["limit", "heap cap exceeded", null, 10, "heap cap exceeded", 0, 131072]`.
+Replay releases the decoded diagnostic, repeats the refusal's reclamation
+pass and restores both fields relative to the replay process's cap.
+The partial result is discarded on live unwind and never built on replay.
+Older five-field builtin raises lack this state and retain the single
+recovery step as a best effort. Older readers reject the extended raise.
+Successful capped `ls` records preserve directory order so growth charges
+see the same filename lengths. Both paths sort before returning to the program.
+
+Only raised payloads admit opaque placeholders. `<fn>` and `<builtin>` raise a value error on invocation.
 `<bytes>` and `<text>` restore empty byte buffers and text builders. In both recording
 and replay, cycle back-edges, weak references and runtime handles become
 `null`. The runtime tags channel, thread and store dictionaries and numeric

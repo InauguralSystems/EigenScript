@@ -379,7 +379,16 @@ Value* builtin_ls(Value *arg) {
      * TAKE short-circuits before opendir — the recorded listing is served and
      * the live directory is never read. */
     Value *replayed = NULL;
-    if (file_io_replay("ls", &replayed)) return replayed;
+    if (file_io_replay("ls", &replayed)) {
+        /* The tape also accepts synthetic lists. Only a listing of strings
+         * satisfies the comparator's precondition. */
+        if (replayed && replayed->type == VAL_LIST) {
+            for (int i = 0; i < replayed->data.list.count; i++)
+                if (list_elem_type(replayed, i) != VAL_STR) return replayed;
+            list_sort(replayed, ls_entry_cmp);
+        }
+        return replayed;
+    }
     Value *list = make_list(0);
     DIR *d = opendir(arg->data.str);
     if (!d) {
@@ -393,6 +402,14 @@ Value* builtin_ls(Value *arg) {
         list_append_owned(list, make_str(entry->d_name));
     }
     closedir(d);
+    /* Growth charges depend on the lengths of the names already read.
+     * Preserve construction order under a cap. On refusal, snapshot only
+     * after the sort's scratch allocation has been released. */
+    if (g_trace_enabled && eigs_heap_capped() && !g_has_error) {
+        trace_nondet_value("ls", list);
+        list_sort(list, ls_entry_cmp);
+        return list;
+    }
     list_sort(list, ls_entry_cmp);
     TRACE_NONDET_RECORD("ls", list);
 }
