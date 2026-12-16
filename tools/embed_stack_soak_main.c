@@ -92,6 +92,10 @@ static int guard_probe(void) {
 }
 
 int main(int argc, char **argv) {
+    /* #3112: the freestanding profile takes its hash key from the host. */
+    static const unsigned char key[16] = { 0x31, 0x12, 0x50, 0xa1, 0x50, 0xa1, 0x31, 0x12,
+                                           0x50, 0xa1, 0x31, 0x12, 0x50, 0xa1, 0x31, 0x12 };
+    if (eigs_set_hash_key(key) != 0) { fprintf(stderr, "eigs_set_hash_key failed\n"); return 2; }
     EigsState *st = eigs_open();
     if (!st) { fprintf(stderr, "eigs_open failed\n"); return 2; }
 
