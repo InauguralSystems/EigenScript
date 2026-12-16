@@ -520,7 +520,7 @@ Value* builtin_len(Value *arg) {
     if (arg->type == VAL_STR)
         return make_int(val_str_len(arg));
     if (arg->type == VAL_DICT) {
-        eigs_module_ns_sync(arg);        /* #1057 whole-dict reader */
+        eigs_module_ns_sync_keys(arg);   /* #1057 whole-dict reader, names only */
         return make_int(arg->data.dict.count);
     }
     if (arg->type == VAL_BYTES) return make_int(arg->data.bytes.count);
@@ -836,7 +836,7 @@ Value* builtin_throw(Value *arg) {
 Value* builtin_keys(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_DICT, "keys", "a dict", make_list(0));
     if (arg->type == VAL_DICT) {
-        eigs_module_ns_sync(arg);        /* #1057 whole-dict reader */
+        eigs_module_ns_sync_keys(arg);   /* #1057 whole-dict reader, names only */
         Value *list = make_list(arg->data.dict.count);
         DICT_FOR_EACH(arg, i)
             list_append_owned(list, make_str(arg->data.dict.keys[i]));
@@ -7157,12 +7157,30 @@ static int bool_gate_is_host(BuiltinFn fn) {
 
 /* A replay take also forwards the record to any active sink. Only live
  * calls record here, so simultaneous recording and replay cannot double it. */
+/* A host result must belong to the calling thread, as if read from a
+ * binding (#3109). A pointer the host kept from another thread raises the
+ * owner error instead of reaching this thread's stack. */
+static Value *host_result_for_reader(Value *result) {
+    if (!result || g_has_error) return result;
+    return value_for_reader(result);
+}
+
+Value *eigs_host_call(Value *callee, Value *arg, int has_bool) {
+    BuiltinFn fn = callee->data.builtin;
+    if (callee->data.tape_name)
+        return eigs_taped_call(callee->data.tape_name, fn, arg);
+    if (has_bool && eigs_bool_gate_slow(fn, arg)) return NULL;
+    return host_result_for_reader(fn(arg));
+}
+
 Value *eigs_taped_call(const char *name, BuiltinFn fn, Value *arg) {
     Value *result = NULL;
     if (g_replay_enabled && trace_replay_host(name, &result)) return result;
-    if (trace_host_depth) return fn(arg);
+    if (trace_host_depth) return host_result_for_reader(fn(arg));
     trace_host_depth++;
-    result = fn(arg);
+    /* Check before recording: the tape then holds the raise, and a replay
+     * raises too instead of handing back a recorded value. */
+    result = host_result_for_reader(fn(arg));
     trace_host_depth--;
     if (g_trace_enabled && g_has_error) {
         if (!g_exit_requested) trace_host_raise(name);

@@ -3645,6 +3645,16 @@ static EigsSlot binding_for_reader(EigsSlot s) {
     return result;
 }
 
+/* The same check for references that reach a thread by another route
+ * (#3109): a chunk constant pushed by OP_CONST, and a value a host callback
+ * returns. */
+Value *value_for_reader(Value *v) {
+    if (!v || !value_foreign(v)) return v;
+    Value *view = value_reader_view(v);
+    val_decref(v);
+    return view;
+}
+
 
 /* ==== Module namespaces: a LIVE VIEW of the module env (#1057) ========
  *
@@ -3887,7 +3897,7 @@ Env *eigs_module_ns_detach(Value *dict) {
  * entry when the module has no such binding — a key written onto the
  * namespace that the module does not define stays readable. */
 static EigsSlot module_ns_project(Value *d, Env *e, const char *key, uint32_t h,
-                                  int *found) {
+                                  int *found, int keys_only) {
     /* #607: find + load under one hold, exactly as env_get_hashed_slot does —
      * a concurrent module-env grow republishes names/values. No-op when the
      * process is single-threaded. */
@@ -3897,7 +3907,14 @@ static EigsSlot module_ns_project(Value *d, Env *e, const char *key, uint32_t h,
     if (ei >= 0) slot_incref(s);       /* pin across the unlock */
     env_shared_unlock(e);
     /* A module may export a mutable value. Check its pinned binding
-     * before installing anything in this thread's private mirror. */
+     * before installing anything in this thread's private mirror. A reader
+     * of names only (keys, len, truthiness) never touches the value, so a
+     * foreign export enters the mirror as null: every value reader syncs or
+     * projects again and raises then (#3109). */
+    if (ei >= 0 && keys_only && slot_is_ptr(s) && value_foreign(slot_as_ptr(s))) {
+        slot_decref(s);
+        s = slot_null();
+    }
     if (ei >= 0) s = binding_for_reader(s);
     env_shared_lock(e);
     h = dict_probe_hash(d, key);
@@ -3945,7 +3962,7 @@ static EigsSlot module_ns_project(Value *d, Env *e, const char *key, uint32_t h,
  * value_to_string / json / `for k in M` / equality) call this first; a
  * single-field read does not need it (dict_get_hashed projects that one
  * key). Also picks up module bindings created after the import. */
-void eigs_module_ns_sync(Value *dict) {
+static void module_ns_sync_ex(Value *dict, int keys_only) {
     if (!dict || !dict->module_ns) return;
     Env *e = eigs_module_ns_env(dict);
     if (!e) return;
@@ -3961,8 +3978,18 @@ void eigs_module_ns_sync(Value *dict) {
         env_shared_unlock(e);
         if (!module_ns_public(nm)) continue;
         int found;
-        (void)module_ns_project(dict, e, nm, env_hash_name(nm), &found);
+        (void)module_ns_project(dict, e, nm, env_hash_name(nm), &found, keys_only);
     }
+}
+
+void eigs_module_ns_sync(Value *dict) {
+    module_ns_sync_ex(dict, 0);
+}
+
+/* For readers of the NAMES only: `keys`, `len`, truthiness. A worker may
+ * list a module that exports a container it cannot read (#3109). */
+void eigs_module_ns_sync_keys(Value *dict) {
+    module_ns_sync_ex(dict, 1);
 }
 
 /* ---- Process-global dict-key intern table (#293, #1141) ----------------
@@ -4355,7 +4382,7 @@ EigsSlot dict_get_hashed_slot(Value *dict, const char *key, uint32_t h, int *fou
         if (h == 0) h = env_hash_name(key);
         Env *me = eigs_module_ns_env(dict);
         if (me && module_ns_public(key))
-            return module_ns_project(dict, me, key, h, found);
+            return module_ns_project(dict, me, key, h, found, 0);
         if (me) {
             /* #1161: a module-PRIVATE (`_`-prefixed) key is never projected,
              * so it never took the mirror hold above — but a sibling worker
@@ -4471,7 +4498,7 @@ int is_truthy(Value *v) {
         case VAL_WEAK:
         case VAL_FN: return 1;
         case VAL_BUILTIN: return 1;
-        case VAL_DICT: eigs_module_ns_sync(v); return v->data.dict.count > 0;
+        case VAL_DICT: eigs_module_ns_sync_keys(v); return v->data.dict.count > 0;
         case VAL_BYTES: return v->data.bytes.count > 0;
         case VAL_BUFFER: return v->data.buffer.count > 0;
         case VAL_TEXT_BUILDER: return v->data.text_builder.len > 0;

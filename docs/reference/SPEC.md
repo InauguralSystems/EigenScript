@@ -3346,7 +3346,9 @@ reference, resource handles remain shared, repeated aliases split into separate
 copies. An OS-thread transfer that would share a mutable tail beyond
 depth 64 raises `value`. Only the owner thread may access a list, dict,
 byte buffer, numeric buffer or text builder. A foreign access raises
-`value` naming the kind and owner. The
+`value` naming the kind and owner. That includes a container in the
+constant pool of a `vm_run_bytecode` function and one a host function
+returns (#3109). The
 executable kind-by-kind contract is in `docs/reference/CONCURRENCY.md`.
 
 ```eigenscript

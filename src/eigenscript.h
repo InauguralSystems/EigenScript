@@ -567,7 +567,9 @@ struct Value {
         struct { char *name; char **params; uint32_t *param_hashes; int param_count; ASTNode **body; int body_count; Env *closure; EnvInternTable *param_intern_tbl; } fn;
         /* Registration identity belongs to the value. The same C function
          * can be registered under different names and replay policies. */
-        struct { BuiltinFn builtin; char *tape_name; /* owned by the registered builtin, NULL for live calls */ };
+        /* `host` marks eigs_register_function*: its result is checked for
+         * the calling thread (#3109) on the cold path below. */
+        struct { BuiltinFn builtin; char *tape_name; /* owned by the registered builtin, NULL for live calls */ unsigned char host; };
         /* count is live entries; used includes order-array tombstones. */
         struct { char **keys; EigsSlot *vals; int count; int used; int capacity; uint32_t owner; EnvHash hash; EnvInternRef *intern_refs; } dict;
         struct { uint8_t *data; int count; uint32_t owner; } bytes;
@@ -1483,6 +1485,18 @@ static inline uint32_t value_owner(void) {
 int channel_identity_matches(const Value *v, int id, uint32_t gen);
 Value *make_resource_handle(HandleType kind, int id, uint32_t gen);
 int value_foreign(const Value *v);
+/* #3109: the kinds that carry an owner thread (mutable_owner's list). */
+static inline int value_confinable(const Value *v) {
+    return v && (v->type == VAL_LIST || v->type == VAL_DICT ||
+                 v->type == VAL_BYTES || v->type == VAL_BUFFER ||
+                 v->type == VAL_TEXT_BUILDER);
+}
+/* #3109: the reader check for a reference that arrives WITHOUT a binding
+ * read (a constant, a host callback's result). Takes an owned reference and
+ * returns an owned one: v itself when this thread owns it, a fresh local view
+ * of a foreign resource handle or module namespace, or NULL with a `value`
+ * error naming the owner. */
+Value *value_for_reader(Value *v);
 /* A new local view of a foreign resource or namespace, or a value error. */
 Value *value_reader_view(Value *v);
 int value_require_owner(const Value *v);
@@ -2157,10 +2171,13 @@ static inline int eigs_bool_gate(BuiltinFn fn, const Value *arg) {
     return eigs_builtin_has_bool(arg) && eigs_bool_gate_slow(fn, arg);
 }
 Value *eigs_taped_call(const char *name, BuiltinFn fn, Value *arg);
+/* A host function (eigs_register_function*) may return a pointer it took on
+ * another thread. Its result passes the reader check (#3109). */
+Value *eigs_host_call(Value *callee, Value *arg, int has_bool);
 static inline Value *eigs_call_builtin_checked(Value *callee, Value *arg, int has_bool) {
     BuiltinFn fn = callee->data.builtin;
-    if (__builtin_expect(callee->data.tape_name != NULL, 0))
-        return eigs_taped_call(callee->data.tape_name, fn, arg);
+    if (__builtin_expect(callee->data.host, 0))
+        return eigs_host_call(callee, arg, has_bool);
     if (has_bool && eigs_bool_gate_slow(fn, arg)) return NULL;
     return fn(arg);
 }
@@ -2315,6 +2332,7 @@ Env *eigs_module_ns_env(Value *dict);
 void eigs_module_member_error(Value *dict, const char *key, int line);
 Env *eigs_module_ns_detach(Value *dict);
 void eigs_module_ns_sync(Value *dict);
+void eigs_module_ns_sync_keys(Value *dict);   /* names only (#3109) */
 /* Raw (non-routed) dict store — writes the dict's own slot without going
  * through a module namespace's env. The namespace projection uses it. */
 int dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val);

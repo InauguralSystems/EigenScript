@@ -1,0 +1,62 @@
+# #3109: a function built by vm_run_bytecode keeps its constant pool by
+# reference, and a function value reaches any thread. A container constant
+# must raise the owner error on any other thread, as a binding read does.
+#   short   [CONST, RETURN]; two workers append through the parent's list.
+#   heated  NULL/POP padding around the CONST, heated into the JIT on the
+#           owner thread first. Workers interpret (#728), so this pins that
+#           they still check.
+#   jit     a worker builds the getter over ITS list and returns it; after
+#           the join the main thread calls it 3000 times, long enough for
+#           the JIT to compile it. Every call must raise: an embedded
+#           constant pointer would skip the check once compiled.
+mode is "short"
+if (len of (args of null)) > 0:
+    mode is (args of null)[0]
+ABI is 1
+if mode == "jit":
+    define make_getter() as:
+        mine is [0]
+        body is [1,35, 1,35, 1,35, 0,0,0, 1,35, 40]
+        inner is [body, [mine], [], 0, "getM", []]
+        return vm_run_bytecode of [ABI, [38,0,0, 40], [], [inner]]
+    getM is thread_join of (spawn of make_getter)
+    raised is 0
+    last is null
+    for i in range of 3000:
+        try:
+            append of [getM of null, i]
+        catch e:
+            raised is raised + 1
+            last is e
+    assert of [raised == 3000, "every call raised, compiled or not"]
+    throw of last
+L is [0]
+code is [0,0,0, 40]
+if mode == "heated":
+    code is [1,35, 1,35, 1,35, 0,0,0, 1,35, 40]
+inner is [code, [L], [], 0, "getL", []]
+getL is vm_run_bytecode of [ABI, [38,0,0, 40], [], [inner]]
+# The owner reads and writes through the constant as before.
+for i in range of 2000:
+    append of [getL of null, i]
+assert of [(len of L) == 2001, "owner appends through the constant"]
+define writer() as:
+    lst is getL of null
+    for i in range of 20000:
+        append of [lst, i]
+define attempt() as:
+    try:
+        writer of null
+    catch e:
+        return e
+    return null
+first is spawn of attempt
+second is spawn of attempt
+a is thread_join of first
+b is thread_join of second
+assert of [a != null and b != null, "both writers rejected"]
+assert of [a.kind == "value" and b.kind == "value", "value errors"]
+assert of [(len of L) == 2001, "the owner's list is unchanged"]
+if a.message < b.message:
+    throw of a
+throw of b

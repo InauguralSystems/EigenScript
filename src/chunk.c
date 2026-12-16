@@ -257,6 +257,8 @@ static void const_dedup_grow(EigsChunk *c) {
 }
 
 static int chunk_add_constant_ex(EigsChunk *chunk, Value *val, int dedup) {
+    /* #3109: a mutable constant is owned by this thread; CONST checks it. */
+    if (value_confinable(val)) chunk->confined_consts = 1;
     /* Deduplicate numbers and strings via the hash index — the linear
      * scan here was O(pool) per add: 92% of compile time on a 12k-name
      * generated program (#341). */
@@ -330,6 +332,17 @@ int chunk_add_constant(EigsChunk *chunk, Value *val) {
  * return either copy, and const_equal guarantees they are interchangeable.) */
 int chunk_add_constant_positional(EigsChunk *chunk, Value *val) {
     return chunk_add_constant_ex(chunk, val, 0);
+}
+
+/* The compiler's literal page (#2217 shape): a list of strings and numbers
+ * that only the emitted `CONST page; INT_CONST i; INDEX_GET` sequence reads.
+ * No opcode hands the page itself to user code, and nothing writes it after
+ * compilation, so any thread may read it and CONST skips the owner check. */
+int chunk_add_literal_page(EigsChunk *chunk, Value *page) {
+    uint8_t confined = chunk->confined_consts;
+    int idx = chunk_add_constant_ex(chunk, page, 0);
+    chunk->confined_consts = confined;
+    return idx;
 }
 
 /* ---- Nested functions ---- */

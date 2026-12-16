@@ -1,0 +1,36 @@
+# #3109: `keys of M` in a worker must not raise because module M exports a
+# container. Names cross threads; the container's value does not.
+import ck_mod
+define names() as:
+    return [keys of ck_mod, len of ck_mod, ck_mod.count]
+define vals() as:
+    try:
+        return values of ck_mod
+    catch e:
+        return e.message
+define field() as:
+    try:
+        return ck_mod.data
+    catch e:
+        return e.message
+define both() as:
+    # names first, then a value read: the names-only sync must not leave a
+    # null where the value read should raise.
+    k is keys of ck_mod
+    try:
+        return [k, ck_mod.data]
+    catch e:
+        return e.message
+n is thread_join of (spawn of names)
+assert of [n[0] == ["data", "count"], "worker keys"]
+assert of [n[1] == 2, "worker len"]
+assert of [n[2] == 3, "worker number export"]
+v is thread_join of (spawn of vals)
+assert of [(index_of of [v, "list belongs to owner thread 0"]) >= 0, "worker values raise"]
+f is thread_join of (spawn of field)
+assert of [(index_of of [f, "list belongs to owner thread 0"]) >= 0, "worker field read raises"]
+b is thread_join of (spawn of both)
+assert of [(index_of of [b, "list belongs to owner thread 0"]) >= 0, "field read after keys raises"]
+assert of [(keys of ck_mod) == ["data", "count"], "owner keys"]
+assert of [ck_mod.data == [1, 2], "owner reads its export"]
+print of "confine keys: PASS"

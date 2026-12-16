@@ -18,7 +18,35 @@ Reading or writing another thread's container raises a catchable `value`
 error naming the kind and owner, even through a captured binding.
 Numbers, booleans, null, strings, function code and resource handles
 can cross threads. Shared module and captured bindings are atomic
-references. A racing read sees a complete value, though scheduling
+references.
+
+The check applies wherever a container reaches a thread, not only at a
+binding read (#3109). A function from `vm_run_bytecode` keeps its constant
+pool by reference, so a list in that pool is checked when the function
+pushes it, in the interpreter and the JIT. A host function's result is
+checked when it returns. A worker may still list a module's names:
+`keys of M` and `len of M` work when `M` exports a container, while
+`values of M` and `M.data` raise.
+
+These are the paths by which a container can reach another thread, each
+with its check:
+
+| path | check |
+|---|---|
+| a captured, module or global binding (including `eigs_get_global`), an import, an observer query | the binding read |
+| spawn arguments, channel messages, `thread_join` results, re-raised errors | deep copy |
+| a constant pushed by `OP_CONST` (a `vm_run_bytecode` function) | the push, in both tiers |
+| a host function's result (`eigs_register_function*`) | the return |
+| the `eigs_value_*` container accessors | the call |
+
+The compiler's own literal pages are constants too. Any thread may read
+one, because only the indexing code emitted after it reads it and nothing
+writes it after compilation.
+
+Host threads that attach with `eigs_thread_attach` all share owner 0 with
+the main thread. Confinement separates spawn workers from each other and
+from that group; it does not separate host threads, which must serialize
+their own access (`docs/reference/EMBEDDING.md`). A racing read sees a complete value, though scheduling
 determines which assignment wins. Use cooperative tasks for mutable
 state shared on a single OS thread.
 

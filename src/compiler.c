@@ -2214,7 +2214,7 @@ static void compile_large_literal(Compiler *c, ASTNode *node) {
             }
             if (!page || page->data.list.count == 256) {
                 page = make_list(256);
-                index = check_const_index(chunk_add_constant(c->chunk, page));
+                index = check_const_index(chunk_add_literal_page(c->chunk, page));
                 val_decref(page); /* the chunk owns it for the rest of compilation */
             }
             int offset = page->data.list.count;

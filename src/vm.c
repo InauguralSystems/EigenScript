@@ -2580,6 +2580,15 @@ vm_budget_dispatch:
          * skips an incref/decref pair on every push/pop. */
         if (v->type == VAL_FLOAT) {
             vm_push_slot(slot_from_f64(VAL_F64_RAW(v)));
+        } else if (__builtin_expect(chunk->confined_consts, 0) &&
+                   value_foreign(v)) {
+            /* #3109: a function value carries its chunk to every thread,
+             * so a container in the pool is checked like a binding read.
+             * The JIT scanner leaves these pushes to this handler. */
+            val_incref(v);
+            v = value_for_reader(v);
+            if (!v) { vm_push_slot(slot_null()); CHECK_ERROR(); DISPATCH(); }
+            vm_push(v);
         } else {
             val_incref(v);
             vm_push(v);

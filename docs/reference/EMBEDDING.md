@@ -736,6 +736,40 @@ The return value's reference is **adopted** by the runtime — return a
 fresh `eigs_value_new_*` (or any other `make_*`-equivalent), and do
 **not** release it yourself.
 
+### Host-held pointers and threads
+
+A list, dict, byte buffer, numeric buffer or text builder belongs to the
+thread that created it (`docs/reference/CONCURRENCY.md`). A pointer the host
+keeps does not change that. If a script calls a host function from a
+`spawn` worker, the callback runs on the worker, and these rules hold
+(#3109):
+
+- A result that is another thread's container raises `value` ("list belongs
+  to owner thread 0, accessed by thread 1") in the worker instead of reaching
+  it. This holds for the live and the recorded form; a recording keeps the
+  raise, so replay raises too. A resource handle or module namespace
+  returns as the worker's own view, as a binding read gives.
+- `eigs_value_list_len`, `_list_get`, `_list_append`, `_dict_get`,
+  `_dict_set`, `_buffer_len`, `_buffer_get` and `_buffer_set` refuse another
+  thread's container with the same error and their failure sentinel. So do
+  `_list_append` and `_dict_set` for an item or value that is another
+  thread's container.
+- `eigs_get_global` reads a binding like a script does, so a worker gets
+  `NULL` and the owner error for another thread's container.
+
+The check compares the container's owner with the calling thread's worker
+id. Only `spawn` gives a thread its own id. Every thread attached with
+`eigs_thread_attach` has id 0, the main thread's, so the runtime does not
+separate host threads from each other: a host that shares a container
+between its own threads must serialize that access itself. A thread with
+no attached state has no error channel, and the accessors keep their
+earlier behaviour there.
+
+The check covers the container the host passes in or returns, not
+containers nested inside it. The runtime keeps nesting safe by refusing a
+foreign item at `_list_append` and `_dict_set`, so a list the host builds
+through the API on a worker cannot hold another thread's container.
+
 ```c
 static EigsValue *host_add(EigsValue *arg) {
     if (eigs_value_type(arg) != EIGS_TYPE_LIST) return eigs_value_new_null();
