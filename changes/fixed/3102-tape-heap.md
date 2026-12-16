@@ -1,0 +1,1 @@
+- Recording large values no longer spends the program's heap budget on encoding. Strict file replay exits with status 3 when a call has no matching record, even inside `try` (#3102).

@@ -1407,11 +1407,7 @@ static Value *http_nondet_error(const char *fn, ErrKind kind, const char *suffix
     char message[256];
     snprintf(message, sizeof message, "%s: %s", fn, suffix);
     if (__builtin_expect(g_trace_enabled, 0)) {
-        Value *v = make_list(2);
-        list_append_owned(v, make_str(err_kind_name(kind)));
-        list_append_owned(v, make_str(message));
-        trace_nondet_value(fn, v);
-        val_decref(v);
+        trace_nondet_error(fn, err_kind_name(kind), message);
     }
     rt_error(kind, 0, "%s", message);
     return make_null();

@@ -173,8 +173,8 @@ still running
   the cap reports again, and it keeps that room until live bytes fall
   64 KiB under the limit. Native operations and
   compilation can overshoot before control returns to the VM.
-  Capped execution disables JIT compilation. Tape bookkeeping is excluded
-  from the budget. Values returned to the program by replay still count.
+  Capped execution disables JIT compilation. Tape bookkeeping, including N-record
+  encoding and continuation buffers, is excluded from the budget. Values returned to the program by replay still count.
   Replay recomputes the check without a new tape event. With the same build,
   heap setting, starting state and sequence of program allocations and
   releases, replay refuses at the same allocation as recording. Concurrent

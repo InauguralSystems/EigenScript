@@ -329,6 +329,12 @@ extern __thread unsigned trace_host_depth;
 int trace_replay_host(const char *fn, struct Value **out);
 void trace_host_raise(const char *fn);
 void trace_nondet_value(const char *fn, struct Value *v);
+/* Borrowed for the synchronous write. Recorder metadata never needs a
+ * runtime list, string or boxed integer. */
+void trace_nondet_string(const char *fn, const char *text);
+void trace_nondet_integer(const char *fn, int64_t number);
+void trace_nondet_pair(const char *fn, int64_t first, int64_t second);
+void trace_nondet_error(const char *fn, const char *kind, const char *message);
 /* Module sources are split into bounded string records so even a source whose
  * escaped spelling exceeds the per-record budget remains replayable. */
 /* Returns 0 when recording raised (currently, an over-cap source). */
@@ -433,8 +439,8 @@ int trace_name_is_internal(const char *name);
  * anyway (Phase 3.0 lenient policy — strict ordering is the contract,
  * names are for human-readable debug). Set EIGS_REPLAY_STRICT=1 to make
  * a mismatch fatal instead: the process reports the divergence and exits
- * with status 3, for harnesses that want tape/program drift loud. Missing
- * correspondence, exhaustion, or a later V boundary raises without consulting
+ * with status 3. Missing correspondence, exhaustion and later V boundaries
+ * also exit 3 in strict file replay. Otherwise they raise without consulting
  * a live source. Only explicit non-replayable value markers return 0. */
 extern int g_replay_enabled_storage;
 #define g_replay_enabled __atomic_load_n(&g_replay_enabled_storage, __ATOMIC_ACQUIRE)
@@ -470,7 +476,7 @@ int trace_declare_kind(const char *name, unsigned kinds);
     Value *_tr_v;                                                    \
     if (__builtin_expect(g_replay_enabled, 0)) {                     \
         /* Legacy hook stays compatible; TAKE resolves the caller's \
-         * key/causal stream and raises on missing correspondence. */ \
+         * key/causal stream and fails on missing correspondence. */ \
         if (trace_replay_refuse_off_owner((name)))                   \
             return make_null();                                      \
         if (trace_replay_take((name), &_tr_v))                       \

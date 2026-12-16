@@ -312,10 +312,7 @@ Value* builtin_md5_file(Value *arg) {
         char message[4096];
         snprintf(message, sizeof message, "md5_file: cannot open '%s'", arg->data.str);
         if (__builtin_expect(g_trace_enabled, 0)) {
-            Value *record = make_list(1);
-            list_append_owned(record, make_str(message));
-            trace_nondet_value("md5_file", record);
-            val_decref(record);
+            trace_nondet_error("md5_file", NULL, message);
         }
         rt_error(EK_IO, 0, "%s", message);
         /* The error is pending, so the caller discards this value. */

@@ -74,6 +74,15 @@ static inline EigsSlot slot_read_owned(EigsSlot s) { slot_incref(s); return s; }
 static inline EigsSlot list_slot(const Value *list, int i) {
     return list->data.list.items[i];
 }
+
+/* A synchronous reader can borrow a contiguous range without copying or
+ * retaining slots. Never mutate, retain or release the view. */
+static inline void list_slice_view(Value *view, const Value *list, int start, int count) {
+    view->type = VAL_LIST;
+    view->data.list.count = count;
+    view->data.list.items = count ? list->data.list.items + start : NULL;
+}
+
 static inline EigsSlot dict_value_slot(const Value *dict, int i) {
     return dict->data.dict.vals[i];
 }

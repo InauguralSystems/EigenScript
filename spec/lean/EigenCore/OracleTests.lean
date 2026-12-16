@@ -42,7 +42,7 @@ example : TapeKindValid replayOneTape ∧
 private def replayAcrossSession : RunResult := run 100 counterexample (.replayStrict
   ["B 0 1 1 0 root -", tapeHeader "0.0.0-model", "B 0 1 1 0 root -", "N 0 random_int=1"])
 
-example : replayAcrossSession.error == some (.runtime
+example : replayAcrossSession.error == some (.replay
     "random_int: replay stream 0 has no matching recorded N value") &&
     !replayAcrossSession.tape.any (·.startsWith "N ") := by native_decide
 

@@ -929,7 +929,7 @@ private def decodeSupplied (fn : String) (position : Nat) (supplied : TapedAnswe
   match supplied with
   | TapedAnswer.oracleExhausted _ => throw (.runtime s!"{fn}: oracle exhausted at value {position}")
   | .replayError _ error => throw error
-  | .replayExhausted _ => throw (.runtime s!"{fn}: replay stream 0 has no matching recorded N value")
+  | .replayExhausted _ => throw (.replay s!"{fn}: replay stream 0 has no matching recorded N value")
   | .value _ recordedName value =>
     if !recordedName.isEmpty && recordedName != fn then
       throw (.replay s!"replay name mismatch: tape has '{recordedName}', program called '{fn}'")
@@ -960,7 +960,7 @@ theorem decodeSupplied_replayError_run (fn : String) (position suppliedPosition 
 
 theorem decodeSupplied_replayExhausted_run (fn : String) (position suppliedPosition : Nat) (w : World) :
     ((decodeSupplied fn position (.replayExhausted suppliedPosition)).run).run w =
-      .done (.error (.runtime s!"{fn}: replay stream 0 has no matching recorded N value"), w) := by rfl
+      .done (.error (.replay s!"{fn}: replay stream 0 has no matching recorded N value"), w) := by rfl
 
 theorem decodeSupplied_value_run (fn recordedName : String) (position suppliedPosition : Nat)
     (value : OracleValue) (w : World) :
@@ -1013,7 +1013,7 @@ theorem consumeRest_replayError_run (fn : String) (w : World) (position : Nat) (
 /-- Replay-stream exhaustion is an error leaf and leaves the world unchanged. -/
 theorem consumeRest_replayExhausted_run (fn : String) (w : World) (position : Nat) :
     ((consumeRest fn w (.replayExhausted position)).run).run w =
-      .done (.error (.runtime s!"{fn}: replay stream 0 has no matching recorded N value"), w) := by rfl
+      .done (.error (.replay s!"{fn}: replay stream 0 has no matching recorded N value"), w) := by rfl
 
 /-- A nonempty recorded name different from the call is rejected. -/
 theorem consumeRest_nameMismatch_run (fn recordedName : String) (w : World)

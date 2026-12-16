@@ -3206,18 +3206,15 @@ Value* builtin_audio_sweep(Value *arg) {
  * AUDIO_NOISE_TAPE_CHUNK each. The first record shorter than a full chunk
  * ends the call -- an empty one when the count is a multiple of the chunk --
  * so replay reads the call's extent off the tape, not off the count, which
- * depends on the rate audio_open negotiated. The chunk copies are
- * tape-internal, so they are made uncharged (make_list_heap): recording must
- * not move a sandboxed program's budget. */
+ * depends on the rate audio_open negotiated. The synchronous writer borrows the
+ * sample slots so even a full chunk needs no temporary runtime list. */
 static void audio_noise_record(Value *samples) {
     int n = samples->data.list.count;
     for (int at = 0;; at += AUDIO_NOISE_TAPE_CHUNK) {
         int m = n - at < AUDIO_NOISE_TAPE_CHUNK ? n - at : AUDIO_NOISE_TAPE_CHUNK;
-        Value *chunk = make_list_heap(m);
-        for (int i = 0; i < m; i++)
-            list_append_slot(chunk, list_slot(samples, at + i));
-        trace_nondet_value("audio_noise", chunk);
-        val_decref(chunk);
+        Value chunk = {0};
+        list_slice_view(&chunk, samples, at, m);
+        trace_nondet_value("audio_noise", &chunk);
         if (m < AUDIO_NOISE_TAPE_CHUNK) return;
     }
 }

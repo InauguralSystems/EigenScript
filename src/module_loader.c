@@ -253,9 +253,7 @@ Value *eigs_import_module(const char *name, int current_line) {
         Value *provider_cached = NULL;
         if (eigs_module_cache_get(abs_path, &provider_cached)) {
             if (__builtin_expect(g_trace_enabled, 0)) {
-                Value *warning_record = make_str("");
-                trace_nondet_value("import_warning", warning_record);
-                val_decref(warning_record);
+                trace_nondet_string("import_warning", "");
                 trace_source_record("import_source", "", 0, abs_path, NULL);
             }
             return provider_cached;
@@ -272,9 +270,7 @@ Value *eigs_import_module(const char *name, int current_line) {
             "import: module '%s' not found — no filesystem in the "
             "freestanding profile (no source-provider entry)", name);
         if (__builtin_expect(g_trace_enabled, 0)) {
-            Value *warning_record = make_str("");
-            trace_nondet_value("import_warning", warning_record);
-            val_decref(warning_record);
+            trace_nondet_string("import_warning", "");
         }
         trace_source_record("import_source", NULL, 0, NULL, message);
         rt_error(EK_IO, current_line, "%s", message);
@@ -317,9 +313,7 @@ Value *eigs_import_module(const char *name, int current_line) {
         }
         if (resolution_error) {
             if (__builtin_expect(g_trace_enabled, 0)) {
-                Value *warning_record = make_str("");
-                trace_nondet_value("import_warning", warning_record);
-                val_decref(warning_record);
+                trace_nondet_string("import_warning", "");
             }
             trace_source_record("import_source", NULL, 0, NULL, resolution_error);
             rt_error(EK_IO, current_line, "%s", resolution_error);
@@ -347,9 +341,7 @@ Value *eigs_import_module(const char *name, int current_line) {
         Value *early_cached = NULL;
         if (eigs_module_cache_get(abs_path, &early_cached)) {
             if (__builtin_expect(g_trace_enabled, 0)) {
-                Value *warning_record = make_str(import_warning);
-                trace_nondet_value("import_warning", warning_record);
-                val_decref(warning_record);
+                trace_nondet_string("import_warning", import_warning);
                 trace_source_record("import_source", "", 0, abs_path, NULL);
             }
             return early_cached;
@@ -370,9 +362,7 @@ Value *eigs_import_module(const char *name, int current_line) {
             char message[1400];
             snprintf(message, sizeof message, "import: cannot read '%s'", name);
             if (__builtin_expect(g_trace_enabled, 0)) {
-                Value *warning_record = make_str(import_warning);
-                trace_nondet_value("import_warning", warning_record);
-                val_decref(warning_record);
+                trace_nondet_string("import_warning", import_warning);
             }
             trace_source_record("import_source", NULL, 0, NULL, message);
             rt_error(EK_IO, current_line, "%s", message);
@@ -383,9 +373,7 @@ Value *eigs_import_module(const char *name, int current_line) {
 
     if (!g_replay_enabled) {
         if (__builtin_expect(g_trace_enabled, 0)) {
-            Value *warning_record = make_str(import_warning);
-            trace_nondet_value("import_warning", warning_record);
-            val_decref(warning_record);
+            trace_nondet_string("import_warning", import_warning);
         }
         if (!trace_source_record("import_source", source,
                                  EIGS_NARROW(size_t, source_size), abs_path, NULL)) {

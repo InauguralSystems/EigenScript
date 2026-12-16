@@ -12,7 +12,7 @@ EigenScript can raise a catchable `limit` error for tracked heap growth.
 Set [`EIGS_MAX_HEAP`](../reference/SPEC.md#core-limits) in decimal bytes.
 The runtime collects cycles before it refuses, so lists and dicts a handler
 releases return their capacity, and the handler gets 64 KiB of room past
-the limit. Tape bookkeeping does not count toward the cap.
+the limit. Tape bookkeeping, including the buffer for large recorded values, does not count toward the cap.
 An actual allocator failure still terminates the process.
 
 Non-finite float text uses `inf`, `-inf`, and unsigned `nan` in `print`,
