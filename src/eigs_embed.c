@@ -141,6 +141,9 @@ void eigs_close(EigsState *st) {
     int last_state = eigs_process_state_release(st);
     if (eigs_current && eigs_current->state == st) {
         handle_table_drain(st);
+        /* A host may close immediately after a failed eval. Drop the
+         * owned payload before collection, just as the CLI does. */
+        eigs_clear_error_value();
         if (g_global_env) {
             Env *global = g_global_env;
             /* trace_shutdown includes this attachment's prev-table drain, but
@@ -192,7 +195,7 @@ static EigsValue *eval_source(const char *src, const char *file_dir,
     Env *global = g_global_env;
 
     g_parse_errors = 0;
-    g_has_error = 0;
+    eigs_clear_error();
     /* #739/#1149: a new eval owns a fresh stop scope. Existing workers keep
      * their inherited scope and its immutable exit code until they detach;
      * clearing a shared latch here could revive them or import their late
