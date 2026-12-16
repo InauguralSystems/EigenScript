@@ -895,7 +895,7 @@ static uint64_t g_trace_bytes;
 static int g_key_defer;
 static int g_key_patchable;
 static int g_key_deferred;      /* the header was written with the placeholder */
-static uint64_t g_key_offset;   /* byte offset of the 32 hex digits */
+static off_t g_key_offset;      /* byte offset of the 32 hex digits */
 static uint64_t g_key_value[2];
 #endif
 
@@ -1643,9 +1643,12 @@ static void emit_header(void) {
          * no other. */
         if (!g_key_deferred && g_trace_bytes == 0 && g_out_len == 0) {
             memcpy(g_key_value, key, sizeof g_key_value);
-            g_key_deferred = 1;
-            g_key_offset = (uint64_t)snprintf(NULL, 0, "V %d %s ", TRACE_FORMAT_VERSION,
-                                              EIGENSCRIPT_VERSION);
+            int key_at = snprintf(NULL, 0, "V %d %s ", TRACE_FORMAT_VERSION,
+                                  EIGENSCRIPT_VERSION);
+            if (key_at > 0) {
+                g_key_offset = key_at;
+                g_key_deferred = 1;
+            }
         }
         key[0] = key[1] = 0;
     }
@@ -3654,7 +3657,7 @@ void trace_shutdown(void) {
             char hex[33];
             snprintf(hex, sizeof hex, "%016llx%016llx",
                      (unsigned long long)g_key_value[0], (unsigned long long)g_key_value[1]);
-            if (pwrite(fileno(g_trace_fp), hex, 32, (off_t)g_key_offset) != 32)
+            if (pwrite(fileno(g_trace_fp), hex, 32, g_key_offset) != 32)
                 file_error_locked();
         }
         g_key_deferred = 0;
