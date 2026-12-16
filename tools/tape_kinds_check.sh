@@ -7,7 +7,9 @@
 # replay, on a user's tape. This gate fails first, at build review:
 #   taped    = every name src/*.c records or takes: TRACE_NONDET_TAKE/RET/
 #              RECORD("x"),
-#              trace_replay_take("x"), trace_nondet_value("x"),
+#              trace_replay_take("x"), trace_replay_list_chunk("x"),
+#              trace_nondet_value("x"), trace_outcome("x", ...),
+#              trace_samples_close(&samples, "x"),
 #              file_io_error("x", ...) (all filesystem errors are taped), and
 #              trace_source_record/replay("x") (which also emits `x_chunk`)
 #   declared = every {"x", ...} row of k_tape_kinds
@@ -80,7 +82,12 @@ for f in "$SRC_DIR"/*.c; do
     case "$(basename "$f")" in embed_*.c|jit_smoke.c) continue ;; esac
     awk '
     function emit(s,    m) {
-        while (match(s, /(TRACE_NONDET_(TAKE|RET|RECORD)|trace_replay_take|trace_nondet_value)[(]"[a-z_0-9]+"/)) {
+        while (match(s, /(TRACE_NONDET_(TAKE|RET|RECORD)|trace_replay_take|trace_replay_list_chunk|trace_nondet_value|trace_outcome)[(]"[a-z_0-9]+"/)) {
+            m = substr(s, RSTART, RLENGTH); sub(/^[^"]*"/, "", m); sub(/"$/, "", m)
+            print m
+            s = substr(s, RSTART + RLENGTH)
+        }
+        while (match(s, /trace_samples_close[(][^,]+,[[:space:]]*"[a-z_0-9]+"/)) {
             m = substr(s, RSTART, RLENGTH); sub(/^[^"]*"/, "", m); sub(/"$/, "", m)
             print m
             s = substr(s, RSTART + RLENGTH)
