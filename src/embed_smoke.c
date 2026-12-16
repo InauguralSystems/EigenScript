@@ -544,9 +544,11 @@ static void test_worker_exit_lifecycle(void) {
     }
 }
 
-/* Source provider for the M7.5 module seam: serves one module. */
+/* In-memory modules for host and worker binding tests. */
 static const char *smoke_provider(const char *name, void *ud) {
     (void)ud;
+    if (strcmp(name, "confmod") == 0)
+        return "answer is 42\ndefine target() as:\n    return conf_target\n";
     if (strcmp(name, "smokemod") == 0)
         return "answer is 42\ndefine twice(k) as:\n    return k * 2\n";
     /* #1388: module code calling a builtin, a registered function, a
@@ -742,8 +744,27 @@ static void *unattached_buffer_probe(void *arg) {
  * while the owner thread keeps full use of the same pointer. */
 static EigsValue *g_conf_held, *conf_dict, *conf_buffer;
 
-/* Each operation starts with a clear error channel. Even a sentinel that
- * is also a valid result must be accompanied by the precise owner error. */
+static EigsValue *conf_channel, *conf_module, *conf_bytes, *conf_builder;
+
+static EigsValue *conf_view(EigsValue *arg) {
+    EigsValue *v = eigs_value_as_bool(arg) ? conf_channel : conf_module;
+    eigs_value_retain(v);
+    return v;
+}
+
+static void *conf_attached(void *state) {
+    if (!eigs_thread_attach(state)) {
+        CHECK(0, "attach host reader");
+        return NULL;
+    }
+    CHECK(eigs_value_list_len(g_conf_held) == 1 && !eigs_has_error(),
+          "serialized host reader shares main's owner id");
+    eigs_thread_detach();
+    return NULL;
+}
+
+/* Check both the sentinel and the error. A sentinel alone can also be a
+ * successful result. Clear after each row so errors cannot mask a miss. */
 static EigsValue *conf_access(EigsValue *arg) {
     (void)arg;
     EigsValue *list = eigs_value_new_list(1);
@@ -761,6 +782,11 @@ static EigsValue *conf_access(EigsValue *arg) {
               #expr " owner error");                                       \
         eigs_clear_error();                                                \
     } while (0)
+    eigs_value_retain(g_conf_held);
+    eigs_value_release(g_conf_held);
+    CHECK(!eigs_has_error(), "foreign reference management is allowed");
+    OWNER_ROW("byte_buffer", eigs_value_type(conf_bytes) == EIGS_TYPE_NULL);
+    OWNER_ROW("text_builder", eigs_value_type(conf_builder) == EIGS_TYPE_NULL);
     OWNER_ROW("list", eigs_value_type(g_conf_held) == EIGS_TYPE_NULL);
     OWNER_ROW("list", !eigs_value_is_int(g_conf_held));
     OWNER_ROW("list", eigs_value_as_int(g_conf_held, &ok) == 0 && !ok);
@@ -784,7 +810,36 @@ static EigsValue *conf_access(EigsValue *arg) {
     OWNER_ROW("list", (item = eigs_get_global("conf_list")) == NULL);
     eigs_value_release(item);
     OWNER_ROW("list", (eigs_trace_record_nondet("probe_rec", g_conf_held), 1));
+    (void)eigs_value_as_bool(one);
+    CHECK(eigs_last_error_kind() && !strcmp(eigs_last_error_kind(), "type_mismatch"),
+          "type error pending before binding reads");
+    item = eigs_get_global("conf_null");
+    CHECK(item && eigs_value_type(item) == EIGS_TYPE_NULL &&
+          eigs_last_error_kind() && !strcmp(eigs_last_error_kind(), "type_mismatch"),
+          "script null stays boxed and preserves the pending error");
+    eigs_value_release(item);
+    OWNER_ROW("list", (item = eigs_get_global("conf_list")) == NULL);
+    eigs_value_release(item);
+
+    OWNER_ROW("dict", eigs_value_type(conf_channel) == EIGS_TYPE_NULL);
+    OWNER_ROW("dict", eigs_set_global("conf_target", conf_channel) == -1);
+    OWNER_ROW("dict", (eigs_trace_record_nondet("probe_rec", conf_channel), 1));
+    OWNER_ROW("dict", eigs_value_type(conf_module) == EIGS_TYPE_NULL);
+    OWNER_ROW("dict", eigs_set_global("conf_target", conf_module) == -1);
+    OWNER_ROW("dict", (eigs_trace_record_nondet("probe_rec", conf_module), 1));
 #undef OWNER_ROW
+    item = eigs_get_global("conf_channel");
+    CHECK(item && item != conf_channel && eigs_value_type(item) == EIGS_TYPE_DICT &&
+          !eigs_has_error(), "channel binding yields a local view");
+    eigs_value_release(item);
+    item = eigs_get_global("confmod");
+    CHECK(item && item != conf_module && eigs_value_type(item) == EIGS_TYPE_DICT &&
+          !eigs_has_error(), "namespace binding yields a local view");
+    eigs_value_release(item);
+    CHECK(!eigs_set_global("conf_published", list), "worker publishes its own list");
+    item = eigs_get_global("conf_published");
+    CHECK(item == list && !eigs_has_error(), "publisher reads the same list");
+    eigs_value_release(item);
     eigs_value_release(one);
     eigs_value_release(dict);
     eigs_value_release(list);
@@ -805,6 +860,14 @@ static EigsValue *conf_record(EigsValue *arg) {
 }
 
 static void conf_test_access(void) {
+    eigs_set_source_provider(smoke_provider, NULL);
+    eigs_value_release(eigs_eval_string("import confmod\nconf_channel is channel of 1\nconf_null is null"));
+    eigs_set_source_provider(NULL, NULL);
+    conf_channel = eigs_get_global("conf_channel");
+    conf_module = eigs_get_global("confmod");
+    CHECK(conf_channel && conf_module && !eigs_has_error(), "seed view bindings");
+    conf_bytes = make_bytes(0, NULL);
+    conf_builder = make_text_builder();
     conf_dict = eigs_value_new_dict(1);
     conf_buffer = eigs_value_new_buffer(1);
     EigsValue *seed = eigs_value_new_int(7);
@@ -816,8 +879,35 @@ static void conf_test_access(void) {
     eigs_register_function_live("conf_record", conf_record);
     eigs_value_release(eigs_eval_string("thread_join of (spawn of [conf_access, null])"));
     CHECK(!eigs_has_error(), "worker checked foreign handles");
-    EigsValue *v = eigs_get_global("conf_target");
+    EigsValue *v = eigs_get_global("conf_published");
+    CHECK(!v && eigs_last_error_message() &&
+          strstr(eigs_last_error_message(), "list belongs to owner thread") &&
+          strstr(eigs_last_error_message(), "accessed by thread 0"),
+          "join does not transfer the published list to main");
+    eigs_value_release(v);
+    eigs_clear_error();
+    CHECK(!eigs_set_global("conf_published", conf_channel), "main can replace the binding");
+    eigs_register_function_live("conf_view", conf_view);
+    v = eigs_eval_string(
+        "define conf_views(x) as:\n"
+        "    send of [conf_view of true, 17]\n"
+        "    return (conf_view of false).answer\n"
+        "thread_join of (spawn of [conf_views, null])\n");
+    CHECK(v && eigs_value_as_num(v) == 42 && !eigs_has_error(), "callback namespace view");
+    eigs_value_release(v);
+    v = eigs_eval_string("close_channel of conf_channel\n(recv of conf_channel)[1]");
+    CHECK(v && eigs_value_as_num(v) == 17 && !eigs_has_error(), "callback channel view");
+    eigs_value_release(v);
+    eigs_value_release(conf_channel);
+    eigs_value_release(conf_module);
+    eigs_value_release(conf_bytes);
+    eigs_value_release(conf_builder);
+    v = eigs_get_global("conf_target");
     CHECK(v && eigs_value_as_num(v) == 7.0, "worker left binding intact");
+    eigs_value_release(v);
+    v = eigs_eval_string("confmod.target of null");
+    CHECK(v && eigs_value_as_num(v) == 7.0 && !eigs_has_error(),
+          "worker left module-visible binding intact");
     eigs_value_release(v);
     v = eigs_value_dict_get(conf_dict, "k");
     CHECK(v && eigs_value_as_num(v) == 7.0 &&
@@ -852,6 +942,23 @@ static void conf_test_access(void) {
     }
     CHECK(eigs_set_replay_tape(NULL, 0, 0), "clear owner tape");
     g_tape_len = 0;
+    conf_replaying = 0;
+    eigs_register_function("conf_outer", conf_record);
+    eigs_set_trace_sink(tape_sink, NULL);
+    v = eigs_eval_string(
+        "define conf_nested(x) as:\n"
+        "    try:\n"
+        "        conf_outer of x\n"
+        "    catch e:\n"
+        "        return e.kind\n"
+        "thread_join of (spawn of [conf_nested, null])\n");
+    eigs_set_trace_sink(NULL, NULL);
+    g_tape[g_tape_len < sizeof g_tape ? g_tape_len : sizeof g_tape - 1] = 0;
+    CHECK(v && eigs_value_as_string(v) && !strcmp(eigs_value_as_string(v), "value") &&
+          strstr(g_tape, "conf_outer=") && !strstr(g_tape, "probe_rec="),
+          "only the outer callback records the owner raise");
+    eigs_value_release(v);
+    g_tape_len = 0;
 }
 
 static EigsValue *conf_get(EigsValue *arg) {
@@ -871,10 +978,13 @@ static EigsValue *conf_global(EigsValue *arg) {
     EigsValue *v = eigs_get_global("conf_list");
     return v ? v : eigs_value_new_null();
 }
-static void test_host_confinement(void) {
+static void test_host_confinement(EigsState *state) {
     eigs_value_release(eigs_eval_string("conf_list is [0]\n"));
     g_conf_held = eigs_get_global("conf_list");
     CHECK(g_conf_held != NULL, "#3109 owner reads its global");
+    pthread_t reader;
+    CHECK(!pthread_create(&reader, NULL, conf_attached, state) &&
+          !pthread_join(reader, NULL), "serialized host read");
     conf_test_access();
     eigs_register_function_live("conf_get", conf_get);
     eigs_register_function("conf_get_rec", conf_get);
@@ -967,7 +1077,7 @@ int main(void) {
      * all host controls and sticky flags, including on errors/re-entry. */
     test_fenv_boundary();
     test_embed_int();
-    test_host_confinement();
+    test_host_confinement(st);
 
     /* #1394: strictness is state-local embedder configuration. Reuse the
      * one-shot state already keeping the process alive, then create a staged

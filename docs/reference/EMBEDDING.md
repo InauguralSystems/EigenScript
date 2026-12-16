@@ -390,7 +390,7 @@ eigs_value_release(forty);          /* drop caller's ref; the global keeps its o
 ```
 
 `eigs_get_global` returns a counted ref the caller must release; `NULL`
-if the name isn't bound.
+if the name is unbound or the read is refused. A refusal sets an error.
 
 **Globals and imported modules (#1388, #2180).** Values injected by the host
 with `eigs_set_global` and the host-registration
@@ -783,8 +783,11 @@ keeps does not change that. If a script calls a host function from a
   thread's container with the same error and their failure sentinel. So do
   `eigs_value_list_append` and `eigs_value_dict_set` for an item or value that is another
   thread's container.
-- `eigs_set_global` returns `-1` with the owner error before changing
-  either the global or module-visible binding.
+- `eigs_set_global` refuses another thread's container with `-1` and the
+  owner error before changing either the global or module-visible binding.
+  A worker may publish its **own** list by reference. It can read the same
+  list back, but main's read raises the owner error even after join.
+  Publication and join both preserve ownership. Main can replace the binding.
 - `eigs_trace_record_nondet` raises the owner error even with the sink
   off. While recording, the tape holds the raise in place of the value.
   Declare the name's return kind as usual. `eigs_replay_take` serves the
@@ -796,7 +799,17 @@ keeps does not change that. If a script calls a host function from a
   Output lengths and success flags are zero. `eigs_value_retain` and
   `eigs_value_release` manage references without granting access.
 - `eigs_get_global` reads a binding like a script does, so a worker gets
-  `NULL` and the owner error for another thread's container.
+  `NULL` and the owner error for another thread's ordinary container,
+  even with an error already pending. A successful read of script `null`
+  returns a counted value and preserves the pending error.
+
+For a channel handle or module namespace, a binding read or callback
+return builds the worker's own view. Passing the original host pointer
+directly to `eigs_value_type`, `eigs_set_global` or
+`eigs_trace_record_nondet` still raises the dict owner error. These calls
+operate on the supplied dictionary, whose fields belong to its creator.
+Even the type query follows this rule so classifying a pointer never
+implies that its contents are available to the worker.
 
 The check compares the container's owner with the calling thread's worker
 id. Only `spawn` gives a thread its own id. Every thread attached with

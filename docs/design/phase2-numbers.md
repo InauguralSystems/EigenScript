@@ -724,6 +724,7 @@ result).**
 | `eigenscript.c:binding_for_reader` | guarded | immediates pass through unchanged. Only pointer slots can reference a container (D2) |
 | `eigenscript.c:eigs_module_cache_get` | guarded | only a pointer slot can carry a namespace view (D2) |
 | `eigenscript.c:ent_child_slot` | smi-arm | an int's entropy is its double's: the numeric channel until round 3 (design 7) (D1) |
+| `eigenscript.c:env_get_for_host` | guarded | only heap pointers pass to `value_for_reader`. Immediate slots, including integers and script null, go through `slot_to_value` (D2) |
 | `eigenscript.c:env_get_hashed` | guarded | a non-pointer slot goes through `slot_to_value` (compile-forced) and comes back boxed: the lift boxes on purpose (§2.1) (D2) |
 | `eigenscript.c:env_get_local_hashed` | guarded | as `env_get_hashed` (D2) |
 | `eigenscript.c:gc_collect_at_exit` | guarded | skips every non-pointer slot (D2) |

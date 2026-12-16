@@ -72,6 +72,13 @@ Binding a module namespace and listing its names work even when an export
 belongs to another thread. Observer snapshots represent foreign containers
 as null. Reading the export itself still checks ownership.
 
+The embedding API builds these local views on binding reads and host
+callback returns. A raw pointer to another thread's channel or namespace
+dictionary still refers to that thread's fields. Direct type queries,
+recording and global publication therefore refuse it with the dict owner
+error. Publishing a worker's own list keeps its owner, so main cannot
+read that list even after joining the worker.
+
 Within a runtime, `store_get`, `store_put` and
 `store_close` run one operation at a time. A read followed by a write
 is still two operations. Use a single worker to serialize a whole update.
