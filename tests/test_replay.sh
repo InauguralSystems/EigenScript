@@ -812,6 +812,88 @@ else
     fail "tensor verdict replay contract" "null='$TENSOR_NULL' cap='$TENSOR_CAP'"
 fi
 
+# ---- #3112: the tape is private, and the recorded program cannot read the
+# live dictionary key from it ----
+file_mode() {  # octal permission bits, GNU or BSD stat
+    stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null
+}
+cat > "$TMPDIR/p_mode.eigs" <<'EOF'
+print of "ok"
+EOF
+for mask in 022 000; do
+    rm -f "$TMPDIR/mode.tape"
+    MODE_OUT=$(umask "$mask"; EIGS_TRACE="$TMPDIR/mode.tape" "$EIGS" "$TMPDIR/p_mode.eigs" 2>&1); MODE_RC=$?
+    MODE=$(file_mode "$TMPDIR/mode.tape")
+    if [ "$MODE_RC" = 0 ] && [ "$MODE_OUT" = ok ] && [ "$MODE" = 600 ]; then
+        ok "tape created mode 0600 under umask $mask"
+    else
+        fail "tape mode under umask $mask" "rc=$MODE_RC mode=$MODE out=$MODE_OUT"
+    fi
+done
+: > "$TMPDIR/mode.tape"; chmod 644 "$TMPDIR/mode.tape"
+MODE_OUT=$(EIGS_TRACE="$TMPDIR/mode.tape" "$EIGS" "$TMPDIR/p_mode.eigs" 2>&1); MODE_RC=$?
+MODE=$(file_mode "$TMPDIR/mode.tape")
+if [ "$MODE_RC" = 0 ] && [ "$MODE" = 600 ] && head -1 "$TMPDIR/mode.tape" | grep -q '^V '; then
+    ok "an existing 0644 tape file is narrowed to 0600 before recording"
+else
+    fail "existing tape file mode" "rc=$MODE_RC mode=$MODE"
+fi
+
+# The program fills the tape past its first flush, then reads the tape file
+# through a file builtin and through a subprocess. Both must see the all-zero
+# placeholder; the key reaches the file only at shutdown, and the finished
+# tape still replays strictly.
+ZERO_KEY=00000000000000000000000000000000
+cat > "$TMPDIR/p_selfread.eigs" <<'EOF'
+d is {}
+i is 0
+loop while i < 30000:
+    d["k" + (str of i)] is i
+    i is i + 1
+tape is env_get of "EIGS_TRACE"
+first is (split of [read_text of tape, "\n"])[0]
+print of f"read_text {first}"
+seen is exec_capture of ["head", "-n", "1", tape]
+print of f"subprocess {trim of seen[1]}"
+print of (len of (keys of d))
+EOF
+SELF_OUT=$(EIGS_TRACE="$TMPDIR/self.tape" "$EIGS" "$TMPDIR/p_selfread.eigs" 2>&1); SELF_RC=$?
+SELF_HDR=$(head -1 "$TMPDIR/self.tape")
+SELF_KEY=${SELF_HDR##* }
+if [ "$SELF_RC" = 0 ] \
+   && grep -qx "read_text V [0-9]* [^ ]* $ZERO_KEY" <<< "$SELF_OUT" \
+   && grep -qx "subprocess V [0-9]* [^ ]* $ZERO_KEY" <<< "$SELF_OUT" \
+   && grep -qx 30000 <<< "$SELF_OUT"; then
+    ok "a recording program reads only the zero placeholder from its own tape"
+else
+    fail "recording program reads its own key" "rc=$SELF_RC out=$SELF_OUT"
+fi
+if grep -Eq '^[0-9a-f]{32}$' <<< "$SELF_KEY" && [ "$SELF_KEY" != "$ZERO_KEY" ]; then
+    ok "the closed tape carries the live key in its V header"
+else
+    fail "closed tape key" "header=$SELF_HDR"
+fi
+# exec_capture is a replay boundary, so the replay row records the same
+# program without the subprocess read.
+grep -v -e '^seen is' -e '^print of f"subprocess' "$TMPDIR/p_selfread.eigs" > "$TMPDIR/p_selfread2.eigs"
+SELF2_OUT=$(EIGS_TRACE="$TMPDIR/self2.tape" "$EIGS" "$TMPDIR/p_selfread2.eigs" 2>&1); SELF2_RC=$?
+SELF_REP=$(EIGS_REPLAY_STRICT=1 EIGS_REPLAY="$TMPDIR/self2.tape" "$EIGS" "$TMPDIR/p_selfread2.eigs" 2>&1); SELF_REP_RC=$?
+if [ "$SELF2_RC" = 0 ] && [ "$SELF_REP_RC" = 0 ] && [ "$SELF_REP" = "$SELF2_OUT" ] \
+   && grep -qx "read_text V [0-9]* [^ ]* $ZERO_KEY" <<< "$SELF_REP" \
+   && [ "$(head -1 "$TMPDIR/self2.tape" | sed 's/.* //')" != "$ZERO_KEY" ]; then
+    ok "the patched tape replays strictly"
+else
+    fail "patched tape replay" "rc=$SELF_REP_RC out=$SELF_REP"
+fi
+# A tape written to a pipe cannot be patched, so it never carries the key.
+PIPE_OUT=$(EIGS_TRACE=/dev/stdout "$EIGS" "$TMPDIR/p_mode.eigs" 2>&1); PIPE_RC=$?
+PIPE_HDR=$(grep '^V ' <<< "$PIPE_OUT")
+if [ "$PIPE_RC" = 0 ] && [ "${PIPE_HDR##* }" = "$ZERO_KEY" ]; then
+    ok "a tape on a pipe keeps the zero placeholder"
+else
+    fail "pipe tape key" "rc=$PIPE_RC header=$PIPE_HDR"
+fi
+
 echo
 echo "REPLAY: $PASS passed, $FAIL failed"
 [ "$FAIL" = "0" ] && exit 0 || exit 1

@@ -854,6 +854,9 @@ embed-smoke: amalgamation
 		-lm -lpthread
 	/tmp/embed_smoke
 	EIGS_STRICT=0 /tmp/embed_smoke
+	$(CC) $(CFLAGS) -DEIGS_TEST_HOOKS -Ibuild -o /tmp/hash_key_embed tests/hash_key_embed.c \
+		build/eigenscript_all.c tests/fsync_test_hook.c -lm -lpthread
+	/tmp/hash_key_embed
 
 # The amalgamation smoke above is a release control, not a leak check.  Link
 # the same owning host against the real sanitizer objects so state teardown is

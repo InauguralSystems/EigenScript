@@ -1,0 +1,201 @@
+#!/bin/bash
+# #3112: keys chosen to collide under the old unseeded FNV-1a must not slow a
+# table down. tests/fnv_collide.c builds 20,000 distinct keys with one 32-bit
+# FNV-1a hash, and 20,000 random keys of the same shape. Each table that a
+# runtime string can reach is filled with both sets; the colliding set must
+# take under 3x the random set (best of three runs each, interleaved).
+#
+#   dict    d[k] is v                     (dict_probe_hash)
+#   json    json_decode of an object      (dict_probe_hash, decoder path)
+#   module  mod[k] is v on a namespace    (env_hash_name, module env table)
+#   http    http_fetch response headers   (ext_http header grouping), only in
+#           an HTTP build. The 64 KiB header cap allows about 3,900 names, so
+#           this row uses 3,900 keys rather than 20,000.
+#
+# Restoring the unseeded hash on any of these paths makes its row take
+# hundreds of times longer (quadratic insertion), far past 3x.
+set -u
+TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
+SRC_DIR="$(cd "$TESTS_DIR/.." && pwd)/src"
+EIGS="${EIGS:-$SRC_DIR/eigenscript}"
+CC="${CC:-cc}"
+PASS=0
+FAIL=0
+ok()   { echo "  PASS: $1"; PASS=$((PASS + 1)); }
+fail() { echo "  FAIL: $1${2:+ ($2)}"; FAIL=$((FAIL + 1)); }
+finish() { echo "HASH_FLOOD: $PASS passed, $FAIL failed"; [ "$FAIL" = 0 ]; exit $?; }
+
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/eigs_hash_flood.XXXXXX")
+SERVER_PID=
+cleanup() {
+    if [ -n "$SERVER_PID" ]; then kill "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null; fi
+    rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+# shellcheck disable=SC2086  # WERROR_FLAGS is a flag list
+if ! "$CC" ${WERROR_FLAGS:-} -O2 -o "$WORK/fnv_collide" "$TESTS_DIR/fnv_collide.c" 2> "$WORK/cc.err"; then
+    fail "build fnv_collide" "$(cat "$WORK/cc.err")"
+    finish
+fi
+if ! "$WORK/fnv_collide" 20000 > "$WORK/collide.txt" || ! "$WORK/fnv_collide" 20000 random > "$WORK/random.txt"; then
+    fail "generate keys"
+    finish
+fi
+# The generator checks each key's FNV-1a itself; also check that the sets are
+# what the rows assume: 20,000 distinct keys each.
+for set in collide random; do
+    n=$(sort -u "$WORK/$set.txt" | wc -l | tr -d ' ')
+    if [ "$n" = 20000 ]; then ok "20000 distinct $set keys"; else fail "$set key count" "$n"; fi
+done
+
+printf 'x is 1\n' > "$WORK/flood_mod.eigs"
+cat > "$WORK/flood.eigs" <<'EOF'
+import flood_mod
+text is read_text of [env_get of "FLOOD_KEYS", 100000000]
+ks is split of [text, "\n"]
+n is (len of ks) - 1
+mode is env_get of "FLOOD_MODE"
+if mode == "json":
+    parts is []
+    i is 0
+    loop while i < n:
+        append of [parts, "\"" + ks[i] + "\":" + (str of i)]
+        i is i + 1
+    doc is "{" + (join of [parts, ","]) + "}"
+    t0 is monotonic_ms of null
+    table is json_decode of doc
+    t1 is monotonic_ms of null
+if mode == "dict":
+    table is {}
+    t0 is monotonic_ms of null
+    i is 0
+    loop while i < n:
+        table[ks[i]] is i
+        i is i + 1
+    t1 is monotonic_ms of null
+if mode == "module":
+    t0 is monotonic_ms of null
+    i is 0
+    loop while i < n:
+        flood_mod[ks[i]] is i
+        i is i + 1
+    t1 is monotonic_ms of null
+    table is flood_mod
+if mode == "http":
+    t0 is monotonic_ms of null
+    answer is http_fetch of {"url": env_get of "FLOOD_URL"}
+    t1 is monotonic_ms of null
+    table is answer["headers"]
+print of f"{len of (keys of table)} {t1 - t0}"
+EOF
+
+# run_mode MODE KEYS [URL] -> "count ms" from one run; status nonzero on error.
+run_mode() {
+    FLOOD_MODE=$1 FLOOD_KEYS=$2 FLOOD_URL=${3:-} "$EIGS" "$WORK/flood.eigs" 2>&1
+}
+
+# check_row LABEL MODE WANT_COUNT RANDOM_KEYS COLLIDE_KEYS [URL]
+check_row() {
+    local label=$1 mode=$2 want=$3 rkeys=$4 ckeys=$5 url=${6:-}
+    local best_r= best_c= out rc count ms trial which keys
+    for trial in 1 2 3; do
+        for which in r c; do
+            if [ "$which" = r ]; then keys=$rkeys; else keys=$ckeys; fi
+            out=$(run_mode "$mode" "$keys" "$url"); rc=$?
+            count=${out%% *}; ms=${out#* }
+            if [ "$rc" != 0 ] || [ "$count" != "$want" ]; then
+                fail "$label run" "rc=$rc want $want keys, got: $out"
+                return
+            fi
+            if [ "$which" = r ]; then
+                best_r=$(awk -v a="${best_r:-$ms}" -v b="$ms" 'BEGIN { print (b < a ? b : a) }')
+            else
+                best_c=$(awk -v a="${best_c:-$ms}" -v b="$ms" 'BEGIN { print (b < a ? b : a) }')
+            fi
+        done
+    done
+    if awk -v r="$best_r" -v c="$best_c" 'BEGIN { exit !(c < 3 * r) }'; then
+        ok "$label: colliding keys ${best_c} ms vs random ${best_r} ms (under 3x)"
+    else
+        fail "$label: colliding keys ${best_c} ms vs random ${best_r} ms (3x or more)"
+    fi
+}
+
+check_row "dict 20000 keys" dict 20000 "$WORK/random.txt" "$WORK/collide.txt"
+check_row "json object 20000 keys" json 20000 "$WORK/random.txt" "$WORK/collide.txt"
+# The module namespace also holds its own binding x.
+check_row "module namespace 20000 keys" module 20001 "$WORK/random.txt" "$WORK/collide.txt"
+
+# HTTP rows run only where http_fetch exists and a local peer can start.
+printf 'try:\n    http_fetch of null\ncatch problem:\n    print of problem.message\n' > "$WORK/probe.eigs"
+PROBE=$("$EIGS" "$WORK/probe.eigs" 2>&1); PROBE_RC=$?
+if [ "$PROBE_RC" != 0 ] || grep -Eq 'undefined variable|capability unavailable' <<< "$PROBE"; then
+    echo "  SKIP: http header grouping (binary built without HTTP)"
+elif ! command -v python3 > /dev/null 2>&1; then
+    echo "  SKIP: http header grouping (no python3 for the local peer)"
+else
+    head -3900 "$WORK/random.txt" > "$WORK/hr.txt"
+    head -3900 "$WORK/collide.txt" > "$WORK/hc.txt"
+    # Serve each key file's names as response header names, one connection
+    # at a time, on an ephemeral port printed first.
+    cat > "$WORK/peer.py" <<'EOF'
+import socket, sys
+names = {p: open(p, 'rb').read().split() for p in sys.argv[1:]}
+srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+srv.bind(('127.0.0.1', 0)); srv.listen(8)
+print(srv.getsockname()[1], flush=True)
+while True:
+    conn, _ = srv.accept()
+    req = b''
+    while b'\r\n\r\n' not in req:
+        chunk = conn.recv(65536)
+        if not chunk: break
+        req += chunk
+    path = req.split(b' ', 2)[1].decode() if req.count(b' ') >= 2 else '/'
+    keys = names.get(path, [])
+    head = b'HTTP/1.1 200 OK\r\n' + b''.join(k + b': 1\r\n' for k in keys)
+    conn.sendall(head + b'Content-Length: 0\r\nConnection: close\r\n\r\n')
+    conn.close()
+EOF
+    python3 "$WORK/peer.py" "$WORK/hr.txt" "$WORK/hc.txt" > "$WORK/port" 2> "$WORK/peer.err" &
+    SERVER_PID=$!
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+        [ -s "$WORK/port" ] && break
+        sleep 0.25
+    done
+    PORT=$(head -1 "$WORK/port")
+    if [ -z "$PORT" ]; then
+        fail "http peer start" "$(cat "$WORK/peer.err")"
+    else
+        # The URL path selects the key file; the keys file argument only
+        # labels the run, so pass the URL per set through check_row's KEYS.
+        http_row() {
+            local best_r= best_c= out rc count ms trial which
+            for trial in 1 2 3; do
+                for which in hr hc; do
+                    out=$(FLOOD_MODE=http FLOOD_KEYS="$WORK/$which.txt" \
+                          FLOOD_URL="http://127.0.0.1:$PORT$WORK/$which.txt" "$EIGS" "$WORK/flood.eigs" 2>&1); rc=$?
+                    count=${out%% *}; ms=${out#* }
+                    # Content-Length and Connection join the 3,900 names.
+                    if [ "$rc" != 0 ] || [ "$count" != 3902 ]; then
+                        fail "http header grouping run" "rc=$rc want 3902 headers, got: $out"
+                        return
+                    fi
+                    if [ "$which" = hr ]; then
+                        best_r=$(awk -v a="${best_r:-$ms}" -v b="$ms" 'BEGIN { print (b < a ? b : a) }')
+                    else
+                        best_c=$(awk -v a="${best_c:-$ms}" -v b="$ms" 'BEGIN { print (b < a ? b : a) }')
+                    fi
+                done
+            done
+            if awk -v r="$best_r" -v c="$best_c" 'BEGIN { exit !(c < 3 * r) }'; then
+                ok "http header grouping 3900 names: colliding ${best_c} ms vs random ${best_r} ms (under 3x)"
+            else
+                fail "http header grouping 3900 names: colliding ${best_c} ms vs random ${best_r} ms (3x or more)"
+            fi
+        }
+        http_row
+    fi
+fi
+finish

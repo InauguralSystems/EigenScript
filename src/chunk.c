@@ -216,12 +216,9 @@ static uint32_t const_hash_value(const Value *v) {
         bits ^= bits >> 33;
         return EIGS_NARROW(uint32_t, bits & UINT32_MAX) ^ 0x9e3779b9u;   /* kind is part of a constant's key */
     }
-    uint32_t h = 2166136261u;    /* FNV-1a */
-    for (const char *p = v->data.str, *end = p + val_str_len(v); p < end; p++) {
-        h ^= eigs_char_byte(*p);
-        h *= 16777619u;
-    }
-    return h;
+    /* Keyed (#3112): `eval`, `sandbox_run` and `vm_run_bytecode` descriptors
+     * fill a constant pool from runtime text. */
+    return eigs_hash_bytes(v->data.str, val_str_len(v));
 }
 
 static int const_equal(const Value *a, const Value *b) {

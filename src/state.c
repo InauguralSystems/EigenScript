@@ -35,6 +35,9 @@ static EigsState *g_state_registry = NULL;
 #define g_attached_threads_add(d) __atomic_fetch_add(&g_attached_threads_storage, (d), __ATOMIC_RELEASE)
 
 EigsState *eigs_state_new(void) {
+    /* #3112: fix the process hash key here, where a failure can still be
+     * reported to the host, never inside a hash that has no error channel. */
+    if (eigs_hash_key_ensure() != 0) return NULL;
     EigsState *st = xcalloc(1, sizeof(*st));
     trace_state_init(st);
     pthread_mutex_init(&st->threads_lock, NULL);

@@ -2006,6 +2006,10 @@ void chunk_incref(struct EigsChunk *chunk);
 void chunk_decref(struct EigsChunk *chunk);
 Value* call_eigs_fn(Value *fn, Value *arg);
 uint32_t env_hash_name(const char *name);
+uint32_t eigs_hash_bytes(const char *p, size_t n);
+/* 0 once the process hash key is fixed; -1 when entropy is unavailable (or,
+ * freestanding, the host supplied none). Never aborts (#3112). */
+int      eigs_hash_key_ensure(void);
 char    *env_intern_name(const char *name);
 /* Sandbox intern ownership: begin a nested run scope, promote any returned
  * dictionary key that points at a scoped entry, then release unescaped names.

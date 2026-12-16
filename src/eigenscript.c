@@ -3415,28 +3415,81 @@ Value* make_native_fn(BuiltinFn fn, const char *name) {
 /* A host may replace a memory tape while older dictionaries are still
  * reachable. Snapshot the key when the index is allocated so their buckets never
  * change underneath them. Intern tables span sessions and always use the
- * process key, even when a tape supplies the key for new dictionaries. */
+ * process key, even when a tape supplies the key for new dictionaries.
+ *
+ * #3112: the same process key also seeds env_hash_name, so every table a
+ * runtime string can reach (dicts, module namespaces, environments, the
+ * constant pool, HTTP header grouping) is keyed. The key is fixed before the
+ * first hash: eigs_hash_key_ensure runs at every fallible boundary (the CLI's
+ * main, eigs_state_new) and reports an entropy failure instead of aborting.
+ * A host may supply the key first through eigs_set_hash_key; the
+ * freestanding profile has no OS entropy and requires that. */
 static uint64_t process_key[2];
 static uint64_t replay_key[2];
 static pthread_mutex_t key_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int has_replay_key;
+static int key_ready;   /* written once under key_mutex, read with acquire */
 
 #if !EIGENSCRIPT_FREESTANDING
-static pthread_once_t key_once = PTHREAD_ONCE_INIT;
-static void init_process_key(void) {
+#ifdef EIGS_TEST_HOOKS
+/* Supplied only by the dedicated test-hook binary (tests/fsync_test_hook.c). */
+extern int eigs_test_entropy_hook(unsigned char out[16]);
+#endif
+static int read_os_entropy(unsigned char out[16]) {
+#ifdef EIGS_TEST_HOOKS
+    int hooked = eigs_test_entropy_hook(out);
+    if (hooked >= 0) return hooked;
+#endif
     FILE *source = fopen("/dev/urandom", "rb");
-    if (!source || fread(process_key, sizeof process_key, 1, source) != 1) {
-        fprintf(stderr, "eigenscript: cannot initialize dictionary hashing\n");
-        abort();
-    }
+    if (!source) return 0;
+    int ok = fread(out, 16, 1, source) == 1;
     fclose(source);
+    return ok;
 }
 #endif
 
-static const uint64_t *live_key(void) {
-#if !EIGENSCRIPT_FREESTANDING
-    pthread_once(&key_once, init_process_key);
+int eigs_hash_key_ensure(void) {
+    if (__atomic_load_n(&key_ready, __ATOMIC_ACQUIRE)) return 0;
+    pthread_mutex_lock(&key_mutex);
+    int rc = 0;
+    if (!key_ready) {
+#if EIGENSCRIPT_FREESTANDING
+        rc = -1;   /* no OS entropy: the host must call eigs_set_hash_key */
+#else
+        unsigned char bytes[16];
+        if (read_os_entropy(bytes)) {
+            memcpy(process_key, bytes, sizeof process_key);
+            __atomic_store_n(&key_ready, 1, __ATOMIC_RELEASE);
+        } else {
+            rc = -1;
+        }
 #endif
+    }
+    pthread_mutex_unlock(&key_mutex);
+    return rc;
+}
+
+int eigs_set_hash_key(const unsigned char key[16]) {
+    if (!key) return -1;
+    pthread_mutex_lock(&key_mutex);
+    int rc = -1;
+    if (!key_ready) {   /* a key already in use can never change */
+        memcpy(process_key, key, sizeof process_key);
+        __atomic_store_n(&key_ready, 1, __ATOMIC_RELEASE);
+        rc = 0;
+    }
+    pthread_mutex_unlock(&key_mutex);
+    return rc;
+}
+
+static const uint64_t *live_key(void) {
+    if (__builtin_expect(!__atomic_load_n(&key_ready, __ATOMIC_ACQUIRE), 0) &&
+        eigs_hash_key_ensure() != 0) {
+        /* Only a caller that hashes before any fallible boundary gets here:
+         * every supported entry point has already reported the failure. */
+        fprintf(stderr, "eigenscript: no hash key (entropy unavailable and none supplied by the host)\n");
+        abort();
+    }
     return process_key;
 }
 
@@ -4974,13 +5027,40 @@ char* value_to_string(Value *v) {
  * ENVIRONMENT
  * ================================================================ */
 
-/* FNV-1a hash — fast, good distribution for short identifier strings.
- * Returns non-zero (zero is reserved as "empty slot" sentinel). */
+/* Keyed with the process key (#3112): a module namespace write, a
+ * name compiled by `eval` and every other runtime string that becomes an
+ * environment name lands here, so an unseeded hash let colliding keys turn
+ * each insert into a linear probe. Precomputed hashes (constant pool,
+ * AST, parameters, AOT inline caches) live only inside this process, and the
+ * key is fixed before the first one is taken. Never zero (the empty-slot
+ * sentinel and "not computed" marker). */
 uint32_t env_hash_name(const char *name) {
-    uint32_t h = 2166136261u;
-    for (const char *p = name; *p; p++)
-        h = (h ^ eigs_char_byte(*p)) * 16777619u;
-    return h | 1;  /* ensure non-zero */
+    return bucket_hash(name, live_key());
+}
+
+/* The same keyed hash over an explicit length, for byte strings that may hold
+ * NUL (constant-pool strings). */
+uint32_t eigs_hash_bytes(const char *p, size_t n) {
+    const uint64_t *key = live_key();
+    uint64_t a = key[0] ^ UINT64_C(0x736f6d6570736575);
+    uint64_t b = key[1] ^ UINT64_C(0x646f72616e646f6d);
+    uint64_t c = key[0] ^ UINT64_C(0x6c7967656e657261);
+    uint64_t d = key[1] ^ UINT64_C(0x7465646279746573);
+    uint64_t word = 0;
+    size_t i = 0;
+    for (; i < n; i++) {
+        word |= (uint64_t)eigs_char_byte(p[i]) << (8 * (i & 7));
+        if ((i & 7) == 7) {
+            d ^= word; sip_round(&a, &b, &c, &d); a ^= word;
+            word = 0;
+        }
+    }
+    word |= (uint64_t)n << 56;
+    d ^= word; sip_round(&a, &b, &c, &d); a ^= word;
+    c ^= 0xff;
+    for (int r = 0; r < 3; r++) sip_round(&a, &b, &c, &d);
+    uint32_t h = EIGS_NARROW(uint32_t, (a ^ b ^ c ^ d) & UINT32_MAX);
+    return h ? h : 1;
 }
 
 uint32_t env_name_hash(const char *name) {
