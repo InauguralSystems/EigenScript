@@ -21,9 +21,10 @@ define both() as:
         return [k, ck_mod.data]
     catch e:
         return e.message
-define one_view() as:
+define one_view_of(m) as:
     # One namespace object: keys first, then every value read on THAT object.
-    m is ck_mod
+    # (A parameter, not `m is ck_mod`: with the observer gate forced open the
+    # assignment's snapshot reads the values and raises first, #3123.)
     out is [keys of m]
     try:
         append of [out, m.data]
@@ -42,6 +43,8 @@ define one_view() as:
         append of [ks, k]
     append of [out, ks]
     return out
+define one_view() as:
+    return one_view_of of ck_mod
 define set_data() as:
     ck_mod.data is [9, 9]
     return 0
