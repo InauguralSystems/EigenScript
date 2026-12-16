@@ -3,7 +3,9 @@
 # table down. tests/fnv_collide.c builds 20,000 distinct keys with one 32-bit
 # FNV-1a hash, and 20,000 random keys of the same shape. Each table that a
 # runtime string can reach is filled with both sets; the colliding set must
-# take under 3x the random set (best of three runs each, interleaved).
+# take under 3x the random set (best of five runs each, interleaved; a
+# loaded box shows a bimodal 35 or 70 ms for the same run, which a best of
+# three could still pair badly).
 #
 #   dict    d[k] is v                     (dict_probe_hash)
 #   json    json_decode of an object      (dict_probe_hash, decoder path)
@@ -102,7 +104,7 @@ run_mode() {
 check_row() {
     local label=$1 mode=$2 want=$3 rkeys=$4 ckeys=$5 url=${6:-}
     local best_r= best_c= out rc count ms trial which keys
-    for trial in 1 2 3; do
+    for trial in 1 2 3 4 5; do
         for which in r c; do
             if [ "$which" = r ]; then keys=$rkeys; else keys=$ckeys; fi
             out=$(run_mode "$mode" "$keys" "$url"); rc=$?
@@ -197,7 +199,7 @@ EOF
         # labels the run, so pass the URL per set through check_row's KEYS.
         http_row() {
             local best_r= best_c= out rc count ms trial which
-            for trial in 1 2 3; do
+            for trial in 1 2 3 4 5; do
                 for which in hr hc; do
                     out=$(FLOOD_MODE=http FLOOD_KEYS="$WORK/$which.txt" \
                           FLOOD_URL="http://127.0.0.1:$PORT$WORK/$which.txt" "$EIGS" "$WORK/flood.eigs" 2>&1); rc=$?
