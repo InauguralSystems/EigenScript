@@ -408,15 +408,7 @@ int eigs_set_global(const char *name, EigsValue *val) {
 EigsValue *eigs_get_global(const char *name) {
     if (!name || !eigs_current || !g_global_env) return NULL;
     if (embed_refuse_reserved("eigs_get_global", name)) return NULL;
-    /* A refused binding read boxes the VM null sentinel. The host API
-     * promises C NULL on failure, distinct from a successful script null. */
-    int pending = g_has_error;
-    Value *v = env_get_counted(g_global_env, name);
-    if (!pending && g_has_error) {
-        val_decref(v);
-        return NULL;
-    }
-    return v;
+    return env_get_for_host(g_global_env, name);
 }
 
 /* ---- Values ------------------------------------------------------- */

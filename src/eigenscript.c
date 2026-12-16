@@ -7462,6 +7462,16 @@ Value* env_get(Env *env, const char *name) {
     return env_get_hashed(env, name, env_hash_name(name));
 }
 
+/* Keep the counted load under the binding hold. The slot reader maps
+ * refusal to script null, but a host must distinguish those outcomes
+ * independently of any error already pending on this thread. */
+Value *env_get_for_host(Env *env, const char *name) {
+    EigsSlot held;
+    if (!env_resolve_walk(env, name, 0, NULL, NULL, &held)) return NULL;
+    /* value_for_reader consumes the held reference. */
+    return slot_is_ptr(held) ? value_for_reader(slot_as_ptr(held)) : slot_to_value(held);
+}
+
 Value* env_get_counted(Env *env, const char *name) {
     EigsSlot held;
     if (!env_resolve_chain_ref(env, name, 0, NULL, NULL, &held)) return NULL;
