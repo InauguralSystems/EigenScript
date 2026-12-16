@@ -288,10 +288,19 @@ private def serializeRecord (record : String) : List String :=
 
 -- The model's admitted values remain a subset of the runtime's values, but
 -- its tapes use the current physical format and the same version refusal.
-def tapeFormat : String := "15"
+def tapeFormat : String := "16"
 
 def tapeHeader (runtimeVersion : String) : String :=
-  "V " ++ tapeFormat ++ " " ++ runtimeVersion
+  -- The model has no bucket placement. Emit a canonical key and accept
+  -- any well-formed runtime key without making it a semantic value.
+  "V " ++ tapeFormat ++ " " ++ runtimeVersion ++ " 00000000000000000000000000000000"
+
+private def validHeader (version header : String) : Bool :=
+  if header == tapeHeader version then true else
+    let prefixText := "V " ++ tapeFormat ++ " " ++ version ++ " "
+    let digits := header.toList.drop prefixText.length
+    header.startsWith prefixText && digits.length == 32 &&
+      digits.all (fun c => c.isDigit || "abcdef".toList.contains c)
 
 def tapeSerialize (runtimeVersion : String) (records : List String) : String :=
   let physical := records.flatMap serializeRecord
@@ -810,13 +819,13 @@ theorem splitLines_intercalate_newline (lines : List String)
 
 /-- After removing the outer header and end, every interior session boundary
 must be an E immediately followed by a matching V. -/
-private def validBoundaries (header : String) : Bool → List String → Bool
+private def validBoundaries (version : String) : Bool → List String → Bool
   | ended, [] => !ended
-  | true, line :: rest => line == header && validBoundaries header false rest
-  | false, line :: rest => !line.startsWith "V " && validBoundaries header (line == "E") rest
+  | true, line :: rest => validHeader version line && validBoundaries version false rest
+  | false, line :: rest => !line.startsWith "V " && validBoundaries version (line == "E") rest
 
-theorem writerBoundaries (header : String) (records : List String)
-    (valid : WriterRecords records) : validBoundaries header false records = true := by
+theorem writerBoundaries (version : String) (records : List String)
+    (valid : WriterRecords records) : validBoundaries version false records = true := by
   induction records with
   | nil => rfl
   | cons record records ih =>
@@ -826,11 +835,11 @@ theorem writerBoundaries (header : String) (records : List String)
 
 def tapeParse (runtimeVersion : String) (text : String) : Except String (List String) :=
   match splitLines text.toList with
-  | header::rest => if header == tapeHeader runtimeVersion then
+  | header::rest => if validHeader runtimeVersion header then
       match rest.reverse with
       | "" :: "E" :: rows => do
         let records ← assembleRecords rows.reverse
-        if validBoundaries header false records then pure records else throw "invalid tape session boundary"
+        if validBoundaries runtimeVersion false records then pure records else throw "invalid tape session boundary"
       | _ => throw "missing tape session end"
     else throw "invalid tape header"
   | _ => throw "empty tape"
@@ -863,7 +872,7 @@ theorem tape_roundtrip (runtimeVersion : String) (records : List String)
   rw [splitLines_prefix (tapeHeader runtimeVersion).toList
     (String.intercalate "\n" restLines ++ "\n").toList (by
       simp [tapeHeader, tapeFormat, versionClean])]
-  simp only [String.ofList_toList, beq_self_eq_true, ite_true]
+  simp only [String.ofList_toList, validHeader, beq_self_eq_true, ite_true]
   rw [splitBack]
   simp [restLines]
   unfold assembleRecords
@@ -876,7 +885,7 @@ theorem tape_roundtrip (runtimeVersion : String) (records : List String)
     simpa using rootNotN]
   simp only [if_true]
   rw [assembleRecords_serializeRecords records valid]
-  change (if validBoundaries (tapeHeader runtimeVersion) false ("B 0 1 1 0 root -" :: records)
+  change (if validBoundaries runtimeVersion false ("B 0 1 1 0 root -" :: records)
     then Except.ok ("B 0 1 1 0 root -" :: records)
     else Except.error "invalid tape session boundary") = _
   simp [validBoundaries, writerBoundaries _ records valid]
