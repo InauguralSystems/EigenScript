@@ -1444,6 +1444,10 @@ struct EigsThread {
     /* Set when a front end stopped at the heap cap (eigs_heap_compile_stop).
      * Callers that raise clear it before tokenizing and read it after. */
     int                  compile_heap_stop;
+    /* Kept by the allocator under a heap cap: this thread's last tracked
+     * allocation or free left live bytes past the front-end stop level.
+     * Lets the parser poll on every token without taking the lock. */
+    int                  heap_over_stop;
     size_t               sandbox_byte_max;   /* 0 = no budget */
     /* #965 (fix5): sticky run-level sandbox POLICY refusal, distinct from the
      * catch-clearable g_has_error flag and from sandbox_error_latched (which
@@ -1491,16 +1495,14 @@ Value *value_reader_view(Value *v);
 int value_require_owner(const Value *v);
 void value_adopt_copy(Value *v);
 Value *value_copy_for_thread(Value *v);
-extern int eigs_alloc_stats_enabled __attribute__((weak));
 int eigs_heap_compile_stop(size_t growth);
 /* Polled between tokens and statements. Under EIGS_MAX_HEAP it also stops a
  * front end whose live bytes approach the hard bound (SPEC "Heap budget"). */
 static inline int eigs_compile_exhausted(void) {
-    if (!eigs_current) return 0;
-    if (eigs_current->compile_exhausted) return 1;
-    return __builtin_expect(&eigs_alloc_stats_enabled &&
-                            __atomic_load_n(&eigs_alloc_stats_enabled, __ATOMIC_RELAXED) > 0, 0)
-        && eigs_heap_compile_stop(0);
+    EigsThread *t = eigs_current;
+    if (!t) return 0;
+    if (t->compile_exhausted || t->compile_heap_stop) return 1;
+    return __builtin_expect(t->heap_over_stop, 0) && eigs_heap_compile_stop(0);
 }
 
 #define g_return_val        (eigs_current->return_val)

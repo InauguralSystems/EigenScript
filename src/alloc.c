@@ -194,15 +194,20 @@ static void alloc_stats_grow(void) {
  * hard room: the other half covers one statement or token step. The stop
  * counts as a front-end error, so every caller rejects the partial unit,
  * and the callers that can raise report a heap cap error. */
+static inline uint64_t heap_compile_stop_level(void) {
+    return heap_limit > UINT64_MAX - HEAP_HARD_ROOM / 2
+        ? UINT64_MAX : heap_limit + HEAP_HARD_ROOM / 2;
+}
+
 int eigs_heap_compile_stop(size_t growth) {
     pthread_once(&g_alloc_stats_once, alloc_stats_init);
     if (!heap_limit || !eigs_current) return 0;
-    uint64_t stop = heap_limit > UINT64_MAX - HEAP_HARD_ROOM / 2
-        ? UINT64_MAX : heap_limit + HEAP_HARD_ROOM / 2;
+    uint64_t stop = heap_compile_stop_level();
     pthread_mutex_lock(&g_alloc_stats_lock);
     int over = growth > stop || g_alloc_stats_live > stop - growth;
     pthread_mutex_unlock(&g_alloc_stats_lock);
-    if (over) {
+    /* Latch once per unit: the parser polls on every token. */
+    if (over && !eigs_current->compile_heap_stop) {
         eigs_current->compile_heap_stop = 1;
         eigs_current->parse_errors++;
     }
@@ -276,6 +281,7 @@ static void alloc_stats_add_enabled(void *ptr, size_t size, size_t cumulative,
      * Between try entries, withdraw the room only a whole slice below
      * the limit so releasing a temporary leaves space for cleanup. */
     if (heap_limit && eigs_current) {
+        eigs_current->heap_over_stop = g_alloc_stats_live > heap_compile_stop_level();
         if (g_alloc_stats_live <= heap_limit) {
             if (heap_limit - g_alloc_stats_live >= EIGS_HEAP_RECOVERY_ROOM)
                 eigs_current->heap_recovery = 0;
@@ -313,6 +319,8 @@ static size_t alloc_stats_remove_enabled(void *ptr, int resizing) {
         g_alloc_stats_tab[pos].ptr = ALLOC_STATS_TOMB;
         g_alloc_stats_tab[pos].size = 0;
     }
+    if (heap_limit && eigs_current && !resizing)
+        eigs_current->heap_over_stop = g_alloc_stats_live > heap_compile_stop_level();
     pthread_mutex_unlock(&g_alloc_stats_lock);
     return old_size;
 }

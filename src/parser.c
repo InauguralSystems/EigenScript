@@ -16,14 +16,19 @@ typedef struct {
     int pos;
 } Parser;
 
+/* A front end stopped at the heap cap (eigs_compile_exhausted) reads EOF
+ * from here on, so a statement of any size unwinds through the ordinary
+ * end-of-input paths before its next allocation. */
 static Token* p_cur(Parser *p) {
-    if (p->pos >= p->tl->count) return &p->tl->tokens[p->tl->count - 1];
+    if (p->pos >= p->tl->count || eigs_compile_exhausted())
+        return &p->tl->tokens[p->tl->count - 1];
     return &p->tl->tokens[p->pos];
 }
 
 static Token* p_peek(Parser *p, int offset) {
     int idx = p->pos + offset;
-    if (idx >= p->tl->count) return &p->tl->tokens[p->tl->count - 1];
+    if (idx >= p->tl->count || eigs_compile_exhausted())
+        return &p->tl->tokens[p->tl->count - 1];
     return &p->tl->tokens[idx];
 }
 

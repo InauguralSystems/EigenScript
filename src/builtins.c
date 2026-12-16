@@ -4138,7 +4138,9 @@ Value* builtin_sandbox_run(Value *arg) {
             ASTNode *ast = eigs_compile_exhausted() ? NULL : parse(&tl);
             if (!eigs_compile_exhausted() && g_parse_errors == 0 && ast)
                 chunk = compile_ast(ast, sbox, source ? source : "", "<sandbox>");
-            int exhausted = eigs_compile_exhausted();
+            int heap_stop = eigs_current->compile_heap_stop;
+            int exhausted = !heap_stop && eigs_compile_exhausted();
+            eigs_current->compile_heap_stop = 0;
             eigs_current->compile_remaining = 0;
             eigs_current->compile_exhausted = 0;
             trace_arm_suppress_end();
@@ -4147,11 +4149,15 @@ Value* builtin_sandbox_run(Value *arg) {
             free_tokenlist(&tl);
             free_ast(ast);
             g_parse_errors = saved_errors;
-            if (exhausted || front_errors || !chunk) {
+            if (heap_stop || exhausted || front_errors || !chunk) {
                 if (chunk) chunk_free(chunk);
                 chunk = NULL;
             }
-            if (exhausted) {
+            if (heap_stop) {
+                eigs_current->heap_pending = 0;
+                eigs_heap_arm_recovery();
+                rt_error(EK_LIMIT, 0, "heap cap exceeded");
+            } else if (exhausted) {
                 rt_error(EK_SANDBOX, 0, "source compile budget exceeded (max_bytes=%zu)", max_bytes);
             } else if (!chunk) {
                 int line = g_first_error_line > 0 ? g_first_error_line : 1;

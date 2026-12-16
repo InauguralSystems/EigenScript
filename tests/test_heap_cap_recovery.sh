@@ -4,6 +4,7 @@
 set -u
 cd "$(dirname "$0")/.."
 bin=${1:-src/eigenscript}
+case $bin in /*) ;; *) bin=$PWD/$bin ;; esac   # the import row runs from $d
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 fail=0
@@ -244,9 +245,16 @@ fi
 # with status 1, never the out-of-memory exit (71).
 awk 'BEGIN{for(j=0;j<12000;j++) printf "define big_%d(a) as:\n    return a + %d\n", j, j}' > "$d/big.eigs"
 printf 'define small(a) as:\n    return a + 1\n' > "$d/small.eigs"
-for how in load_file eval; do
-    if [ "$how" = load_file ]; then call="load_file of \"$d/big.eigs\""
-    else call="eval of (read_text of \"$d/big.eigs\")"; fi
+# One statement: a 60,000-element list literal grows the parse tree
+# without crossing a statement boundary.
+awk 'BEGIN{printf "x is ["; for(j=0;j<60000;j++) printf "%d, ", j; print "0]"}' > "$d/one.eigs"
+for how in load_file eval import statement; do
+    case $how in
+        load_file) call="load_file of \"$d/big.eigs\"" ;;
+        eval) call="eval of (read_text of \"$d/big.eigs\")" ;;
+        import) call="import big" ;;
+        statement) call="load_file of \"$d/one.eigs\"" ;;
+    esac
     cat > "$d/front.eigs" <<EIGS
 try:
     $call
@@ -256,7 +264,7 @@ catch e:
 load_file of "$d/small.eigs"
 print of (small of 41)
 EIGS
-    out=$(EIGS_MAX_HEAP=4194304 EIGS_ALLOC_STATS=1 "$bin" "$d/front.eigs" 2>&1)
+    out=$(cd "$d" && EIGS_MAX_HEAP=4194304 EIGS_ALLOC_STATS=1 "$bin" "$d/front.eigs" 2>&1)
     rc=$?
     sanitizer_check "$out" "$how refusal"
     peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
@@ -277,8 +285,24 @@ fi
 out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/big.eigs" 2>&1)
 rc=$?
 sanitizer_check "$out" "main script refusal"
-if [ "$rc" -ne 1 ] || ! grep -q 'heap cap exceeded' <<< "$out"; then
+if [ "$rc" -ne 1 ] || ! grep -q 'heap cap exceeded' <<< "$out" || grep -q 'Parse error' <<< "$out"; then
     printf 'FAIL: main script compile at the cap (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+out=$(EIGS_MAX_HEAP=4194304 "$bin" --json "$d/big.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "main script JSON refusal"
+if [ "$rc" -ne 1 ] || ! grep -q '"code":"limit","kind":"runtime","message":"heap cap exceeded"' <<< "$out"; then
+    printf 'FAIL: main script JSON refusal (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+# sandbox_run source: the cap, not the sandbox's compile allowance.
+printf 'r is sandbox_run of [read_text of "%s/big.eigs", 1000, 1073741824, 10000000]\nprint of r.error.kind\n' "$d" > "$d/front.eigs"
+out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/front.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "sandbox source refusal"
+if [ "$rc" -ne 0 ] || [ "$out" != limit ]; then
+    printf 'FAIL: sandbox source refusal (rc=%d)\n%s\n' "$rc" "$out"
     fail=1
 fi
 

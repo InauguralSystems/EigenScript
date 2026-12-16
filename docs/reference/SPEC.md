@@ -177,9 +177,9 @@ still running
   in allocation order. A handler has no private reservation and can itself
   raise if other workers have used the room.
   Native work, compilation and collection can overshoot before dispatch.
-  Compiling a script, `load_file`, `import` or `eval` source stops once
-  live bytes would pass the limit by 4 MiB and raises `limit` instead
-  (uncaught, the script exits 1).
+  Compiling a script or `load_file`, `import`, `eval` or `sandbox_run`
+  source stops once live bytes would pass the limit by 4 MiB and raises
+  `limit` instead (uncaught, the script exits 1).
   The hard bound on live requested bytes is **limit + 8 MiB**, including
   all recovery space and in-flight growth. A checked allocation that
   cannot fit even there follows the out-of-memory path (status 71),

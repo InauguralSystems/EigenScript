@@ -1072,5 +1072,7 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
 }
 
 TokenList tokenize(const char *source) {
+    /* Each unit starts without an earlier unit's heap-cap stop. */
+    if (eigs_current) eigs_current->compile_heap_stop = 0;
     return tokenize_at_line(source, 1, 0, 1, source);
 }
