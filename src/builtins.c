@@ -5335,6 +5335,16 @@ static void tsan_close_await_receivers(Channel *ch) {
 }
 #endif
 
+/* Hold ch->mutex after publishing close or exit. A rendezvous sender
+ * waits on completed once it has published its ticket, even with no
+ * receiver left to take it. Wake it along with readers and writers
+ * waiting for buffer space so teardown can join every worker. */
+static void channel_wake_all_locked(Channel *ch) {
+    pthread_cond_broadcast(&ch->not_empty);
+    pthread_cond_broadcast(&ch->not_full);
+    pthread_cond_broadcast(&ch->completed);
+}
+
 /* Wake channel waiters after publishing a state-wide exit request. Channel
  * slots remain alive until the exit drain, so holding handle_mutex makes this
  * scan stable while a concurrent spawn/channel registration is in flight. */
@@ -5346,9 +5356,7 @@ static void wake_channels_for_exit(EigsState *st) {
         Channel *ch = (Channel *)st->handle_table[i].ptr;
         if (!ch) continue;
         pthread_mutex_lock(&ch->mutex);
-        pthread_cond_broadcast(&ch->not_empty);
-        pthread_cond_broadcast(&ch->not_full);
-        pthread_cond_broadcast(&ch->completed);
+        channel_wake_all_locked(ch);
         pthread_mutex_unlock(&ch->mutex);
     }
     pthread_mutex_unlock(&st->handle_mutex);
@@ -5645,9 +5653,7 @@ Value* builtin_close_channel(Value *arg) {
     tsan_close_await_receivers(ch);
 #endif
     ch->closed = 1;
-    pthread_cond_broadcast(&ch->not_empty);
-    pthread_cond_broadcast(&ch->not_full);
-    pthread_cond_broadcast(&ch->completed);
+    channel_wake_all_locked(ch);
     pthread_mutex_unlock(&ch->mutex);
     return make_null();
 }
@@ -6115,12 +6121,9 @@ Value* builtin_task_sched_seed(Value *arg) {
  * so a later eigs_state_destroy sees an empty table. */
 void handle_table_drain(EigsState *st) {
     if (!st) return;
-    /* #303: close + wake every channel BEFORE joining workers. A worker blocked
-     * in recv (empty buffer) or send (full buffer) on a channel that was never
-     * explicitly closed only wakes on a close broadcast — so without this pass
-     * the pthread_join below would hang forever at exit. recv returns null on a
-     * closed-empty channel and send skips the enqueue when closed, so a woken
-     * worker runs to completion and becomes joinable. */
+    /* A worker can be waiting for a peer that has already unwound.
+     * Close and wake channels while waiting for worker completion, before
+     * joining. Keep buffered values alive until all workers have stopped. */
     while (__atomic_load_n(&st->live_workers, __ATOMIC_ACQUIRE) != 0) {
         ThreadHandle *h = NULL;
         pthread_mutex_lock(&st->handle_mutex);
@@ -6156,8 +6159,7 @@ void handle_table_drain(EigsState *st) {
                 Channel *ch = (Channel *)st->handle_table[i].ptr;
                 pthread_mutex_lock(&ch->mutex);
                 ch->closed = 1;
-                pthread_cond_broadcast(&ch->not_empty);
-                pthread_cond_broadcast(&ch->not_full);
+                channel_wake_all_locked(ch);
                 pthread_mutex_unlock(&ch->mutex);
             }
             pthread_mutex_unlock(&st->handle_mutex);
