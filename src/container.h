@@ -291,12 +291,25 @@ static inline Value *dict_get_view(Value *dict, const char *key, EigsView *view)
     return found ? slot_view(s, view) : NULL;
 }
 
+/* Removing edges can only shrink a container's forward graph. Adding
+ * one anywhere can connect a whole subgraph back to a checked root.
+ * Invalidate before publication, even when the slot adopts an existing
+ * reference and the target's count does not change. Numeric writers,
+ * permutations and removals cannot introduce a new node edge. */
+static inline void gc_weak_edge_inserted(void) {
+    if (eigs_current && eigs_current->state && !g_vm_multithreaded &&
+        eigs_current->state->weak_checked_slot)
+        eigs_current->state->weak_checked_slot = 0;
+}
+
 /* Raw element stores: the caller has already released (or moved) the slot's
  * previous occupant.  The Value* form consumes the caller's reference. */
 static inline void list_set_owned(Value *list, int i, Value *v) {
+    gc_weak_edge_inserted();
     list->data.list.items[i] = eigs_slot_adopt(v);
 }
 static inline void dict_value_set_owned(Value *dict, int i, Value *v) {
+    gc_weak_edge_inserted();
     dict->data.dict.vals[i] = eigs_slot_adopt(v);
 }
 
@@ -311,11 +324,13 @@ static inline Value *eigs_slot_box(EigsSlot s) {
 static inline __attribute__((always_inline)) void
 list_set_slot_owned(Value *list, int i, EigsSlot s) {
     EigsSlot old = list->data.list.items[i];
+    gc_weak_edge_inserted();
     list->data.list.items[i] = eigs_slot_store_owned(s);
     slot_decref(old);
 }
 static inline void dict_value_set_slot_owned(Value *dict, int i, EigsSlot s) {
     EigsSlot old = dict->data.dict.vals[i];
+    gc_weak_edge_inserted();
     dict->data.dict.vals[i] = eigs_slot_store_owned(s);
     slot_decref(old);
 }
@@ -323,6 +338,7 @@ static inline void dict_value_set_slot_owned(Value *dict, int i, EigsSlot s) {
  * The caller proves count < capacity. Return the canonical stored slot. */
 static inline EigsSlot list_append_reserved_owned(Value *list, EigsSlot s) {
     EigsSlot stored = eigs_slot_store_owned(s);
+    gc_weak_edge_inserted();
     list->data.list.items[list->data.list.count++] = stored;
     return stored;
 }
@@ -331,6 +347,7 @@ static inline EigsSlot list_append_reserved_owned(Value *list, EigsSlot s) {
 int list_reserve_one(Value *list);
 static inline int list_append_slot(Value *list, EigsSlot s) {
     if (!list_reserve_one(list)) return 0;
+    gc_weak_edge_inserted();
     list->data.list.items[list->data.list.count++] = eigs_slot_store_borrow(s);
     return 1;
 }

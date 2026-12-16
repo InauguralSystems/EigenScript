@@ -1104,12 +1104,14 @@ struct EigsState {
     ObjectIdentity *identities;
     uint32_t identity_capacity, first_free_identity;
     int64_t last_identity_key;
-    /* A full drain leaves no buffered values. Until a node loses a
-     * reference or a new capture enters the registry, another pass
-     * cannot expose more garbage. Only used in single-threaded mode. */
+    /* A completed drain is the baseline for local reachability checks.
+     * Only single-threaded drops can extend that proof. */
     int weak_gc_clean;
-    /* Identity of a nonescaping promotion awaiting its matching drop. */
-    uint32_t weak_temp_slot;
+    struct GcUniverse *weak_pending;
+    /* Upper bound on references to one identity from its own forward
+     * graph. A container edge insertion expires the bound. */
+    uint32_t weak_checked_slot;
+    int weak_internal;
     /* #307, #1862: private candidate buffers are folded into this one
      * under gc_lock. Only the single-threaded collector drains it. */
     GcValueRoots    gc_roots;
@@ -2074,11 +2076,15 @@ int buffer_index_at(const Value *buffer, int64_t index, int64_t *out, const char
 
 /* #307: Bacon-Rajan possible-root hook. A LIST/DICT that lost a ref but stayed
  * alive may now be the root of a garbage value cycle; buffer it for the next
- * cycle collection. Functions invalidate the weak-read shortcut too,
- * but their captured environments already seed the collector.
+ * cycle collection. Function drops also enter weak-read validation.
+ * Their captured environments already seed the full collector.
  * Out-of-line (keeps val_decref/slot_decref lean) and gated
  * inside on GC-enabled / not-collecting / single-threaded. */
 void gc_note_possible_root(Value *v);
+void gc_weak_chunk_drop(struct EigsChunk *chunk);
+void gc_weak_forget(void *node);
+void gc_weak_dispose(EigsState *st);
+int gc_weak_live_baseline(void);
 /* #1862: release a LIST/DICT in MT, transferring a candidate before any decrement. */
 void gc_decref_mt(Value *v);
 void gc_flush_thread_roots(void);

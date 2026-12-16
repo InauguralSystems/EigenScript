@@ -1,4 +1,4 @@
-# The witness search must miss. Keep a captured environment alive so
+# Keep a captured environment alive so
 # even a collection without value candidates is visible in GC debug.
 define hold_deep(a) as:
     return () => a

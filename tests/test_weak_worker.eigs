@@ -1,4 +1,4 @@
-# Hide the buffer beyond the bounded search. The first read drains the
+# The buffer is held indirectly. The first read drains the
 # heap. Only the worker removes the last external owner of the cycle.
 define make_cycle() as:
     local b is buffer of 1
