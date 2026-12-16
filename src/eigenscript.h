@@ -1441,6 +1441,9 @@ struct EigsThread {
      * exhaustion and the front end unwinds at ownership boundaries. */
     size_t               compile_remaining;
     int                  compile_exhausted;
+    /* Set when a front end stopped at the heap cap (eigs_heap_compile_stop).
+     * Callers that raise clear it before tokenizing and read it after. */
+    int                  compile_heap_stop;
     size_t               sandbox_byte_max;   /* 0 = no budget */
     /* #965 (fix5): sticky run-level sandbox POLICY refusal, distinct from the
      * catch-clearable g_has_error flag and from sandbox_error_latched (which
@@ -1488,8 +1491,16 @@ Value *value_reader_view(Value *v);
 int value_require_owner(const Value *v);
 void value_adopt_copy(Value *v);
 Value *value_copy_for_thread(Value *v);
+extern int eigs_alloc_stats_enabled __attribute__((weak));
+int eigs_heap_compile_stop(size_t growth);
+/* Polled between tokens and statements. Under EIGS_MAX_HEAP it also stops a
+ * front end whose live bytes approach the hard bound (SPEC "Heap budget"). */
 static inline int eigs_compile_exhausted(void) {
-    return eigs_current && eigs_current->compile_exhausted;
+    if (!eigs_current) return 0;
+    if (eigs_current->compile_exhausted) return 1;
+    return __builtin_expect(&eigs_alloc_stats_enabled &&
+                            __atomic_load_n(&eigs_alloc_stats_enabled, __ATOMIC_RELAXED) > 0, 0)
+        && eigs_heap_compile_stop(0);
 }
 
 #define g_return_val        (eigs_current->return_val)
@@ -1885,6 +1896,7 @@ void gc_retire_sole_pins(void);
 int eigs_heap_capped(void);
 int vm_heap_exceeds_after_collect(size_t bytes, int use_room);
 int vm_heap_pending_raises(void);
+void vm_heap_compile_refused(void);
 /* Optional live-byte accounting for diagnostics and the process budget.  Defining free this way
  * lets the candidate checked-allocation chokepoint observe matching releases;
  * untracked pointers are passed through unchanged.  Keep the overwhelmingly

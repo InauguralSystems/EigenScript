@@ -3096,6 +3096,7 @@ Value* builtin_eval(Value *arg) {
 
     EigsStderrSilence parse_guard;
     eigs_json_parse_silence_begin(&parse_guard);
+    eigs_current->compile_heap_stop = 0;
     TokenList tl = tokenize(src);
     ASTNode *ast = parse(&tl);
     eigs_json_parse_silence_end(&parse_guard);
@@ -3107,7 +3108,8 @@ Value* builtin_eval(Value *arg) {
          * free it here so error paths don't leak (free_ast walks NULL
          * children safely — see parse_check for the same pattern). */
         free_ast(ast);
-        rt_error(EK_PARSE, 0, "eval: parse error in code string");
+        if (eigs_current->compile_heap_stop) vm_heap_compile_refused();
+        else rt_error(EK_PARSE, 0, "eval: parse error in code string");
         return make_null();
     }
     /* Keep the zeroed counter through COMPILE too — compile-stage
@@ -3120,7 +3122,8 @@ Value* builtin_eval(Value *arg) {
         chunk_free(ev_chunk);
         free_tokenlist(&tl);
         free_ast(ast);
-        rt_error(EK_PARSE, 0, "eval: compile error in code string");
+        if (eigs_current->compile_heap_stop) vm_heap_compile_refused();
+        else rt_error(EK_PARSE, 0, "eval: compile error in code string");
         return make_null();
     }
     g_parse_errors = saved_errors;

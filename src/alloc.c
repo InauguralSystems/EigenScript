@@ -188,6 +188,27 @@ static void alloc_stats_grow(void) {
     (free)(old);
 }
 
+/* A front end allocates without dispatch and cannot unwind from the
+ * allocator, so it polls between tokens and statements instead. Stop
+ * once live bytes plus the next growth would pass the limit by half the
+ * hard room: the other half covers one statement or token step. The stop
+ * counts as a front-end error, so every caller rejects the partial unit,
+ * and the callers that can raise report a heap cap error. */
+int eigs_heap_compile_stop(size_t growth) {
+    pthread_once(&g_alloc_stats_once, alloc_stats_init);
+    if (!heap_limit || !eigs_current) return 0;
+    uint64_t stop = heap_limit > UINT64_MAX - HEAP_HARD_ROOM / 2
+        ? UINT64_MAX : heap_limit + HEAP_HARD_ROOM / 2;
+    pthread_mutex_lock(&g_alloc_stats_lock);
+    int over = growth > stop || g_alloc_stats_live > stop - growth;
+    pthread_mutex_unlock(&g_alloc_stats_lock);
+    if (over) {
+        eigs_current->compile_heap_stop = 1;
+        eigs_current->parse_errors++;
+    }
+    return over;
+}
+
 /* Full scans cost a walk of the retained graph. Charge the interval
  * to new program allocation, never to the collector's scratch tables. */
 int eigs_heap_collection_due(void) {

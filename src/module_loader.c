@@ -59,6 +59,7 @@ static Value *execute_import(const char *name, int current_line,
     g_parse_errors = 0;
     EigsStderrSilence parse_guard;
     eigs_json_parse_silence_begin(&parse_guard);
+    eigs_current->compile_heap_stop = 0;
     TokenList tl = tokenize(source);
     ASTNode *ast = parse(&tl);
     eigs_json_parse_silence_end(&parse_guard);
@@ -68,7 +69,8 @@ static Value *execute_import(const char *name, int current_line,
         free_tokenlist(&tl);
         free(source);
         env_decref(mod_env);
-        rt_error(EK_PARSE, current_line, "import: parse errors in '%s'", name);
+        if (eigs_current->compile_heap_stop) vm_heap_compile_refused();
+        else rt_error(EK_PARSE, current_line, "import: parse errors in '%s'", name);
         return make_null();
     }
     /* Compile-stage diagnostics gate below (#337) — the counter stays
@@ -122,6 +124,16 @@ static Value *execute_import(const char *name, int current_line,
      * eval must inherit its executing function's retained source directory,
      * even when that function is called by this imported module. */
     memcpy(g_import_resolve_dir, saved_resolve_dir, sizeof(saved_resolve_dir));
+    if (eigs_current->compile_heap_stop) {
+        g_parse_errors = saved_errors;
+        chunk_free(mod_chunk);
+        free_ast(ast);
+        free_tokenlist(&tl);
+        free(source);
+        env_decref(mod_env);
+        vm_heap_compile_refused();
+        return make_null();
+    }
     if (mod_chunk && chunk_reads_observer(mod_chunk) &&
         (!obs_before_module || g_obs_history_gap)) {
         obs_flag_store(obs_history_gap, 1);

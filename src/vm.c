@@ -1231,6 +1231,16 @@ int vm_heap_exceeds_after_collect(size_t bytes, int use_room) {
     return eigs_heap_exceeds_ex(bytes, use_room);
 }
 
+/* A front end stopped at the heap cap (eigs_heap_compile_stop). The
+ * caller has freed the partial unit; raise the catchable cap error with
+ * the recovery room of any other raise. */
+void vm_heap_compile_refused(void) {
+    eigs_current->compile_heap_stop = 0;
+    eigs_current->heap_pending = 0;
+    eigs_heap_arm_recovery();
+    if (!g_has_error) rt_error(EK_LIMIT, 0, "heap cap exceeded");
+}
+
 /* A crossing is delivered at the next dispatch. Raise only if live is
  * still past the limit, or past the room of an earlier error, after a
  * reclamation pass. A temporary freed since the crossing is harmless. */

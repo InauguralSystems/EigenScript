@@ -547,6 +547,7 @@ Value* builtin_load_file(Value *arg) {
 
     EigsStderrSilence parse_guard;
     eigs_json_parse_silence_begin(&parse_guard);
+    eigs_current->compile_heap_stop = 0;
     TokenList tl = tokenize(source);
     ASTNode *ast = parse(&tl);
     eigs_json_parse_silence_end(&parse_guard);
@@ -556,7 +557,8 @@ Value* builtin_load_file(Value *arg) {
         free_ast(ast);
         free_tokenlist(&tl);
         free(source);
-        rt_error(EK_PARSE, 0, "load_file: parse error in '%s'", arg->data.str);
+        if (eigs_current->compile_heap_stop) vm_heap_compile_refused();
+        else rt_error(EK_PARSE, 0, "load_file: parse error in '%s'", arg->data.str);
         return make_null();
     }
     /* Compile-stage diagnostics must fail the load too (#337) — same
@@ -610,6 +612,15 @@ Value* builtin_load_file(Value *arg) {
     snprintf(g_import_resolve_dir, sizeof(g_import_resolve_dir), "%s", saved_resolve_dir);
     free(saved_resolve_dir);
     g_compile_module_boundary = saved_boundary;
+    if (eigs_current->compile_heap_stop) {
+        g_parse_errors = saved_errors;
+        chunk_free(lf_chunk);
+        free_ast(ast);
+        free_tokenlist(&tl);
+        free(source);
+        vm_heap_compile_refused();
+        return make_null();
+    }
     if (lf_chunk && chunk_reads_observer(lf_chunk) &&
         (!obs_before_module || g_obs_history_gap)) {
         obs_flag_store(obs_history_gap, 1);

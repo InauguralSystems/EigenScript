@@ -7,6 +7,16 @@ bin=${1:-src/eigenscript}
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 fail=0
+# Every capture below merges stderr. A hard sanitizer report fails the
+# row at any exit code, even when the expected markers are also present.
+. "$(dirname "$0")/lsan_classify.sh"
+sanitizer_check() {   # sanitizer_check OUTPUT LABEL
+    lsan_classify "$1"
+    if [ $? -eq 1 ]; then
+        printf 'FAIL: sanitizer diagnostic in %s\n%s\n' "$2" "$1"
+        fail=1
+    fi
+}
 
 # #3070: a handler releases a retained value and then grows. Dropping
 # under the limit must not withdraw the recovery room, or the handler's
@@ -44,6 +54,7 @@ catch e:
 EIGS
         out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/pad.eigs" 2>&1)
         rc=$?
+        sanitizer_check "$out" "pad sweep"
         if [ "$rc" -ne 0 ] || [ "$out" != limit ]; then
             escapes=$((escapes + 1))
             [ "$escapes" -le 3 ] && printf 'pad %d: rc=%d\n%s\n' "$pad" "$rc" "$out"
@@ -86,6 +97,7 @@ print of f"reallocated {n}"
 EIGS
 out=$(EIGS_MAX_HEAP=16777216 "$bin" "$d/regrow.eigs" 2>&1)
 rc=$?
+sanitizer_check "$out" "released list"
 if [ "$rc" -ne 0 ] || [ "$out" != $'limit\nreallocated 30000' ]; then
     printf 'FAIL: released list was not returned (rc=%d)\n%s\n' "$rc" "$out"
     fail=1
@@ -109,6 +121,7 @@ print of f"worker {r}"
 EIGS
 out=$(EIGS_MAX_HEAP=16777216 "$bin" "$d/spawn.eigs" 2>&1)
 rc=$?
+sanitizer_check "$out" "spawn after cap"
 if [ "$rc" -ne 0 ] || [ "$out" != $'limit\nworker 1000' ]; then
     printf 'FAIL: worker spawned after a caught cap error (rc=%d)\n%s\n' "$rc" "$out"
     fail=1
@@ -176,6 +189,7 @@ EIGS
     } > "$d/retry.eigs"
     out=$(EIGS_MAX_HEAP=4194304 EIGS_ALLOC_STATS=1 "$bin" "$d/retry.eigs" 2>&1)
     rc=$?
+    sanitizer_check "$out" "catch loop"
     peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
     # Tighter than the hard stop: this graph needs under 1.5 MiB
     # for recovery and collector workspace together.
@@ -218,8 +232,53 @@ print of f"{small} {large}"
 EIGS
 out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/share.eigs" 2>&1)
 rc=$?
+sanitizer_check "$out" "shared worker cap"
 if [ "$rc" -ne 0 ] || ! grep -Exq '5 3|6 2|7 1' <<< "$out"; then
     printf 'FAIL: shared worker cap (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+
+# A front end allocates without dispatch. Under the cap it stops before
+# the out-of-memory bound and the loader raises a catchable cap error;
+# the handler can then load a small module. Uncaught, it is a diagnostic
+# with status 1, never the out-of-memory exit (71).
+awk 'BEGIN{for(j=0;j<12000;j++) printf "define big_%d(a) as:\n    return a + %d\n", j, j}' > "$d/big.eigs"
+printf 'define small(a) as:\n    return a + 1\n' > "$d/small.eigs"
+for how in load_file eval; do
+    if [ "$how" = load_file ]; then call="load_file of \"$d/big.eigs\""
+    else call="eval of (read_text of \"$d/big.eigs\")"; fi
+    cat > "$d/front.eigs" <<EIGS
+try:
+    $call
+    print of "loaded"
+catch e:
+    print of e.kind
+load_file of "$d/small.eigs"
+print of (small of 41)
+EIGS
+    out=$(EIGS_MAX_HEAP=4194304 EIGS_ALLOC_STATS=1 "$bin" "$d/front.eigs" 2>&1)
+    rc=$?
+    sanitizer_check "$out" "$how refusal"
+    peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
+    if [ "$rc" -ne 0 ] || ! grep -Fxq limit <<< "$out" || ! grep -Fxq 42 <<< "$out" ||
+       [ -z "$peak" ] || [ "$peak" -gt $((4194304 + 8388608)) ]; then
+        printf 'FAIL: %s refusal at the cap (rc=%d)\n%s\n' "$how" "$rc" "$out"
+        fail=1
+    fi
+done
+printf 'load_file of "%s/big.eigs"\n' "$d" > "$d/front.eigs"
+out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/front.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "uncaught load refusal"
+if [ "$rc" -ne 1 ] || ! grep -q 'heap cap exceeded' <<< "$out"; then
+    printf 'FAIL: uncaught load refusal (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/big.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "main script refusal"
+if [ "$rc" -ne 1 ] || ! grep -q 'heap cap exceeded' <<< "$out"; then
+    printf 'FAIL: main script compile at the cap (rc=%d)\n%s\n' "$rc" "$out"
     fail=1
 fi
 

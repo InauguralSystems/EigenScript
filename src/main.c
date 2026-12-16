@@ -646,6 +646,7 @@ int main(int argc, char **argv) {
     g_parse_errors = 0;
     EigsStderrSilence parse_guard;
     eigs_json_parse_silence_begin(&parse_guard);
+    eigs_current->compile_heap_stop = 0;
     TokenList tl = tokenize(source);
     parser_set_caret_source(source);   /* #407: excerpt+caret on col errors */
     ASTNode *ast = parse(&tl);
@@ -660,7 +661,12 @@ int main(int argc, char **argv) {
     }
     if (g_parse_errors > 0) {
         const char *phase = parse_failed ? "parse" : "compile";
-        if (g_json_diagnostics) {
+        if (eigs_current->compile_heap_stop) {
+            /* The front end stopped at EIGS_MAX_HEAP: report the cap, not
+             * the partial unit's syntax. */
+            fprintf(stderr, "Error: heap cap exceeded while compiling %s\n",
+                    source_string ? "<eval>" : argv[1]);
+        } else if (g_json_diagnostics) {
             strbuf js;
             strbuf_init(&js);
             strbuf_append(&js, "{\"version\":1,\"code\":\"");

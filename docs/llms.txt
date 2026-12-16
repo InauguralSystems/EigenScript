@@ -792,8 +792,11 @@ parentheses nest up to 200 deep. Flat conditional chains can contain
 
 Set `EIGS_MAX_HEAP=67108864` before startup for a process-wide 64 MiB
 soft limit on tracked live requests. Zero or unset disables it. Catch
-`limit` and release retained values; the runtime collects before it
-refuses, so released lists and dicts return their capacity. This excludes
+`limit` and release retained values. A refusal releases values the
+program no longer holds; cycle scans run on the first refusal and then at
+most once per 4 MiB of allocation. A handler gets 128 KiB of room, up to
+512 KiB across nested raises, and live requests stay under the limit plus
+8 MiB. Oversized script or module source raises `limit` while compiling. This excludes
 stacks, tape bookkeeping (including N-record encoding) and other untracked allocations. The separate `sandbox_run` byte allowance counts cumulative
 growth and reports `sandbox` on exhaustion.
 
