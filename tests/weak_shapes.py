@@ -29,6 +29,8 @@ OWNERS = ("name", "global", "list", "dict", "closure", "caller", "module", "task
 USES = ("truth", "field", "index", "store", "call", "ncall", "holder", "compare")
 # "withfn" targets carry a function that closes over the scope that made them.
 TARGETS = ("plain", "withfn", "self")
+# Weak targets with no GC edges of their own: a chain must end on them.
+LEAVES = {"textbuilder": "text_builder_new of null", "buffer": "buffer of 8"}
 SIBLING_SIZES = (0, 1, 10, 1000, 10000, 100000)
 PRELUDE = """import weakfixture
 define hold(x) as:
@@ -61,6 +63,15 @@ def shapes():
                                siblings=rng.choice(SIBLING_SIZES),
                                nested=rng.random() < 0.25,
                                target=rng.choice(TARGETS))
+    # Leaf targets (no owned edges of their own) under every owner that
+    # wraps a fresh target, read with the largest sibling scope.
+    for leaf in LEAVES:
+        for owner in ("name", "global", "list", "dict", "closure", "caller"):
+            depth = rng.randint(1, 6) if owner in ("list", "dict") else 0
+            yield dict(large=False, owner=owner, use="truth",
+                       index=rng.randint(0, 50) if depth else 0, depth=depth,
+                       before=noise(), after=noise(), siblings=100000,
+                       nested=True, target=leaf)
 
 
 def loop(use, value, n, i):
@@ -135,7 +146,10 @@ shared{i} is null
         if owner != "module":
             # The target is built first, so a cycle or a function field works
             # for every owner, then wrapped and its temporary name dropped.
-            setup += 'local tg is {"k": 1}\n'
+            setup += f"local tg is {LEAVES.get(target_kind, '{\"k\": 1}')}\n"
+            if target_kind == "textbuilder":
+                # An empty builder reads false; the truth loop counts hits.
+                setup += 'text_builder_append of [tg, "x"]\n'
             if target_kind == "withfn":
                 setup += "tg.f is () => (len of sib)\n"
             elif target_kind == "self":

@@ -60,4 +60,5 @@ for name, (init, mut) in SHAPES.items():
             body = body.replace("local holder is", "holder is")
             body = "holder is null\ndefine go() as:\n" + "".join("    " + x + "\n" for x in body.splitlines()) + "go of null\n"
             body = body.replace("    kk is", "    local kk is").replace("    cc is r.c", "    local cc is r.c")
-        open(os.path.join(out, tag + ".eigs"), "w").write(HEAD.format(name=name) + body)
+        with open(os.path.join(out, tag + ".eigs"), "w") as f:
+            f.write(HEAD.format(name=name) + body)

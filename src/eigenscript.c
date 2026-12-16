@@ -6789,15 +6789,24 @@ void gc_weak_witness_free(ObjectIdentity *id) {
     }                                                                         \
     _row++;
 
+/* A weak target may be a leaf (buffer, bytes, text builder): no rows of
+ * its own, so the table's IS_NODE refuses it as a child. WEAK_LEAF_NODE
+ * widens the value-slot predicate to also accept the one target being
+ * read. Every row still checks slot_is_ptr first, and a leaf reached as
+ * an intermediate step has no rows, so gc_edge_at refuses to go further. */
+#define WEAK_LEAF_NODE(v) (gc_value_is_node(v) || (Value *)(v) == weak_leaf)
+
 static int gc_edge_at(void *obj, int kind, int want_row, int idx,
-                      void **out, int *out_kind) {
+                      void **out, int *out_kind, const Value *weak_leaf) {
     int _k = kind;
     Env *_e = (Env *)obj;
     EigsChunk *_c = (EigsChunk *)obj;
     Value *_v = (Value *)obj;
     int _row = 0;
     (void)_c;
+#define gc_value_is_node(v) WEAK_LEAF_NODE(v)
     GC_EDGE_TABLE(GC_EDGE_AT, 0, 0, 0)
+#undef gc_value_is_node
     return 0;
 }
 
@@ -6856,7 +6865,7 @@ static int weak_witness_follow(const WeakWitness *w, Value *target) {
     if (!weak_root_get(w->root_kind, w->root_a, w->root_b, w->root_gen, &n, &k))
         return 0;
     for (int s = 0; s < w->len; s++)
-        if (!gc_edge_at(n, k, w->steps[s].row, w->steps[s].idx, &n, &k))
+        if (!gc_edge_at(n, k, w->steps[s].row, w->steps[s].idx, &n, &k, target))
             return 0;
     return k == GC_KIND_VAL && n == (void *)target;
 }
@@ -6919,6 +6928,8 @@ static int weak_witness_search(WeakWitness *w, Value *target) {
         Value *_v = (Value *)u.objs[n];
         (void)_c;
         if (_k == GC_KIND_CHUNK) continue;
+        const Value *weak_leaf = target;
+#define gc_value_is_node(v) WEAK_LEAF_NODE(v)
         GC_EDGE_TABLE(GC_EDGE_WALK_ROW, child, child_kind, {
             if (found < 0 && child_kind != GC_KIND_CHUNK) {
                 if (child == (void *)target) {
@@ -6933,6 +6944,7 @@ static int weak_witness_search(WeakWitness *w, Value *target) {
                 }
             }
         })
+#undef gc_value_is_node
     }
     int ok = found >= 0;
     if (ok) {

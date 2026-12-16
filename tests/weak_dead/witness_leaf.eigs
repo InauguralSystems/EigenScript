@@ -1,0 +1,23 @@
+# A text builder has no edges of its own, so a chain must end on it.
+# Remember a chain through holder, then move the builder into a garbage
+# cycle: the read must not follow the old chain to a live answer.
+tb is text_builder_new of null
+text_builder_append of [tb, "x"]
+holder is [tb]
+h is weak_ref of tb
+tb is null
+i is 0
+loop while i < 20:
+    if weak_get of h:
+        i is i + 1
+c is {"leaf": holder[0]}
+c.self is c
+holder[0] is 0
+c is null
+live is [buffer of 8]
+hl is weak_ref of live[0]
+j is 0
+loop while j < 20:
+    if weak_get of hl:
+        j is j + 1
+print of ["witness_leaf", (weak_get of h) == null, i, (weak_get of hl) == null, j]
