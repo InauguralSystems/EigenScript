@@ -13,5 +13,5 @@ case "$(suite_binary_variant)" in
             echo "  FAIL: generated heap replay"
         fi
         ;;
-    *) echo "  SKIP: generated heap replay runs on release" ;;
+    *) section_skip "[0f9e] generated heap replay runs on release" ;;
 esac
