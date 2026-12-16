@@ -2876,7 +2876,8 @@ static Value *parse_value_p(const char **p, int raised, TapeBuild build, Value *
         const char *q = *p + 1;
         /* A listing can contain thousands of short names. Avoid scanning
          * and allocating the remaining tape for every unescaped string. */
-        size_t plain = strcspn(q, "\\\"");
+        size_t plain = 0;
+        while (q[plain] && q[plain] != '"' && q[plain] != '\\') plain++;
         if (q[plain] == '"') {
             *p = q + plain + 1;
             return make_str_len(q, plain);
