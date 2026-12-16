@@ -314,7 +314,7 @@ D1 container.h:list_get_return                smi-arm          eigs_slot_ref=1 s
 D1 container.h:slot_type                      smi-arm          slot_as_ptr=1 slot_is_bool=1 slot_is_f64=1 slot_is_heap=1 slot_is_null=1 slot_is_smi=1 slot_type=1
 D1 container.h:slot_view                      smi-arm          eigs_slot_ref=1 slot_f64_value=1 slot_is_f64=1 slot_is_smi=1 slot_smi_val=1 slot_type=1
 D1 eigenscript.c:ent_child_slot               smi-arm          eigs_slot_ref=1 slot_is_f64=1 slot_is_smi=1 slot_smi_val=1
-D1 eigenscript.c:module_ns_project            guarded          slot_is_f64=2
+D1 eigenscript.c:module_ns_project            guarded          slot_as_ptr=1 slot_is_f64=2 slot_is_ptr=1
 D1 eigenscript.c:observer_number              smi-arm          slot_as_ptr=1 slot_is_f64=1 slot_is_smi=1 slot_smi_val=1
 D1 eigenscript.c:slot_to_value                smi-arm          slot_as_ptr=1 slot_is_bool=1 slot_is_f64=1 slot_is_heap=1 slot_is_null=1 slot_is_smi=1 slot_smi_val=1
 D1 embed_smoke.c:main                         guarded          slot_is_bool=1 slot_is_smi=1 slot_smi_val=1

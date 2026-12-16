@@ -37,7 +37,7 @@ with its check:
 | spawn arguments, channel messages, `thread_join` results, re-raised errors | deep copy |
 | a constant pushed by `OP_CONST` (a `vm_run_bytecode` function) | the push, in both tiers |
 | a host function's result (`eigs_register_function*`) | the return |
-| the `eigs_value_*` container accessors | the call |
+| the container accessors (`eigs_value_list_get`, `eigs_value_dict_set` and the rest) | the call |
 
 The compiler's own literal pages are constants too. Any thread may read
 one, because only the indexing code emitted after it reads it and nothing

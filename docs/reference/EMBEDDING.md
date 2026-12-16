@@ -750,10 +750,11 @@ keeps does not change that. If a script calls a host function from a
   checks before the result reaches the tape, so the tape never holds the
   other thread's container. A resource handle or module namespace
   returns as the worker's own view, as a binding read gives.
-- `eigs_value_list_len`, `_list_get`, `_list_append`, `_dict_get`,
-  `_dict_set`, `_buffer_len`, `_buffer_get` and `_buffer_set` refuse another
+- `eigs_value_list_len`, `eigs_value_list_get`, `eigs_value_list_append`,
+  `eigs_value_dict_get`, `eigs_value_dict_set`, `eigs_value_buffer_len`,
+  `eigs_value_buffer_get` and `eigs_value_buffer_set` refuse another
   thread's container with the same error and their failure sentinel. So do
-  `_list_append` and `_dict_set` for an item or value that is another
+  `eigs_value_list_append` and `eigs_value_dict_set` for an item or value that is another
   thread's container.
 - `eigs_get_global` reads a binding like a script does, so a worker gets
   `NULL` and the owner error for another thread's container.
