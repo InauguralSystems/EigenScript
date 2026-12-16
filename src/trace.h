@@ -329,6 +329,15 @@ extern __thread unsigned trace_host_depth;
 int trace_replay_host(const char *fn, struct Value **out);
 void trace_host_raise(const char *fn);
 void trace_nondet_value(const char *fn, struct Value *v);
+/* Encode generated samples as they are drawn, before a refused append
+ * can discard them. A NULL name closes a nested row. */
+typedef struct {
+    char *data;
+    size_t len, cap;
+} TraceSamples;
+void trace_samples_open(TraceSamples *buf);
+void trace_samples_add(TraceSamples *buf, double sample);
+void trace_samples_close(TraceSamples *buf, const char *name);
 void trace_nondet_byte_list(const unsigned char *bytes, size_t len);
 /* Borrowed for the synchronous write. Recorder metadata never needs a
  * runtime list, string or boxed integer. */
@@ -450,7 +459,7 @@ extern int g_replay_enabled_storage;
 int trace_replay_take(const char *fn, struct Value **out);
 /* Append one recorded list to a borrowed prefix. The caller owns *out
  * even when it aliases prefix. A short chunk terminates the logical list. */
-int trace_replay_list_chunk(const char *fn, struct Value **out, int chunk, struct Value *prefix);
+int trace_replay_list_chunk(const char *fn, struct Value **out, int chunk, struct Value *prefix, int *taken);
 /* Legacy diagnostic query: whether the caller has the replay opener's exact
  * attachment lifetime. Other callers may take using host/causal bindings. */
 int trace_replay_off_owner_thread(void);

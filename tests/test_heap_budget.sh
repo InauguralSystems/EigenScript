@@ -182,7 +182,26 @@ EIGS
         EIGS_TRACE="$d/stream.tape" "$bin" "$d/stream.eigs" > "$d/record"
     grep -Eq '^(1048576|limit)$' "$d/record"
     grep -q "^N 0 $reader=@" "$d/stream.tape"
-    EIGS_REPLAY_STRICT=1 EIGS_REPLAY="$d/stream.tape" "$bin" "$d/stream.eigs" > "$d/replay"
+    EIGS_REPLAY_STRICT=1 EIGS_REPLAY="$d/stream.tape" EIGS_TRACE="$d/stream.copy" "$bin" "$d/stream.eigs" > "$d/replay"
+    diff -u "$d/record" "$d/replay"
+    EIGS_REPLAY_STRICT=1 EIGS_REPLAY="$d/stream.copy" "$bin" "$d/stream.eigs" > "$d/replay"
+    diff -u "$d/record" "$d/replay"
+done
+# A refused generator can retain only a prefix. Replay needs the full
+# sample count to trigger the same refusal, including across audio chunks.
+export EIGS_MAX_HEAP=2097152
+for expr in 'random_normal of [270000, 1]' 'audio_noise of [6.2, 0.3]'; do
+    cat > "$d/sample.eigs" <<EIGS
+try:
+    x is $expr
+    print of (len of x)
+catch e:
+    print of e.kind
+EIGS
+    EIGS_TRACE="$d/sample.tape" "$bin" "$d/sample.eigs" > "$d/record"
+    grep -Fxq limit "$d/record"
+    grep -q "^N 0 ${expr%% *}=" "$d/sample.tape"
+    EIGS_REPLAY_STRICT=1 EIGS_REPLAY="$d/sample.tape" "$bin" "$d/sample.eigs" > "$d/replay"
     diff -u "$d/record" "$d/replay"
 done
 echo "PASS: heap budget"

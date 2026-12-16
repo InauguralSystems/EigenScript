@@ -939,6 +939,7 @@ static TapeField tape_integer(int64_t n) {
     return (TapeField){TF_INT, {.number = n}, 0};
 }
 
+static void trace_encoded_locked(const char *fn, const char *data, size_t len);
 static int trace_fields_locked(const char *fn, const TapeField *fields,
                                int count, int list, int raised);
 static void trace_outcome(const char *fn, const TapeField *fields,
@@ -3252,21 +3253,22 @@ static int replay_list_width_locked(ReplayContext *ctx, ReplayPending *hit, int 
     return total;
 }
 
-static int replay_take(const char *fn, Value **out, int host, int chunk, Value *prefix);
+static int replay_take(const char *fn, Value **out, int host, int chunk, Value *prefix, int *taken);
 
 int trace_replay_take(const char *fn, Value **out) {
-    return replay_take(fn, out, 0, 0, NULL);
+    return replay_take(fn, out, 0, 0, NULL, NULL);
 }
 
-int trace_replay_list_chunk(const char *fn, Value **out, int chunk, Value *prefix) {
-    return replay_take(fn, out, 0, chunk, prefix);
+int trace_replay_list_chunk(const char *fn, Value **out, int chunk, Value *prefix, int *taken) {
+    return replay_take(fn, out, 0, chunk, prefix, taken);
 }
 
 int trace_replay_host(const char *fn, Value **out) {
-    return replay_take(fn, out, 1, 0, NULL);
+    return replay_take(fn, out, 1, 0, NULL, NULL);
 }
 
-static int replay_take(const char *fn, Value **out, int host, int chunk, Value *prefix) {
+static int replay_take(const char *fn, Value **out, int host, int chunk, Value *prefix, int *taken) {
+    if (taken) *taken = 0;
     if (trace_host_depth || !out) return 0;
     replay_take_lock();
     ReplayContext *ctx = g_replay_active;
@@ -3329,6 +3331,9 @@ static int replay_take(const char *fn, Value **out, int host, int chunk, Value *
     int raised = hit->value[0] == '!';
     ErrKind kind = EK_INTERNAL;
     int64_t origin = 0;
+    /* The retained count can be smaller after a heap refusal. The tape
+     * width still determines whether another chunk follows. */
+    if (taken) *taken = hit->value[0] == '[' ? tape_list_width(hit->value + 1) : 0;
     int start = prefix ? prefix->data.list.count : 0;
     Value *into = prefix;
     if (chunk && !prefix && hit->value[0] == '[') {
@@ -3394,8 +3399,9 @@ static int replay_take(const char *fn, Value **out, int host, int chunk, Value *
      * lock still orders the take.  The recorded name, rather than a leniently
      * mismatched caller name, preserves the input stream exactly. */
     if (v && g_trace_enabled && tape_emit_begin_locked()) {
-        TapeField field = {.type = TF_VALUE, .value = served};
-        trace_fields_locked(hit->name, &field, 1, 0, raised);
+        /* Reframe the validated input itself. A heap refusal can leave a
+         * partial list, which would shrink the next replay's request. */
+        trace_encoded_locked(hit->name, hit->value, strlen(hit->value));
         tape_emit_end();
     } else {
         replay_take_unlock();
@@ -3811,10 +3817,7 @@ typedef struct WfAncestor {
 
 /* Length-delimited scratch, never a program string. Growth under the tape
  * lock must neither raise a heap limit nor run the collector. */
-typedef struct {
-    char *data;
-    size_t len, cap;
-} TapeBuffer;
+typedef TraceSamples TapeBuffer;
 
 static void wf_putc(TapeBuffer *buf, int c) {
     if (buf->len == buf->cap) {
@@ -3827,6 +3830,33 @@ static void wf_putc(TapeBuffer *buf, int c) {
 
 static void wf_puts(TapeBuffer *buf, const char *s) {
     while (*s) wf_putc(buf, eigs_char_byte(*s++));
+}
+
+static void sample_separator(TraceSamples *buf) {
+    if (buf->len && buf->data[buf->len - 1] != '[') wf_puts(buf, ", ");
+}
+
+void trace_samples_open(TraceSamples *buf) {
+    sample_separator(buf);
+    wf_putc(buf, '[');
+}
+
+void trace_samples_add(TraceSamples *buf, double sample) {
+    char digits[32];
+    sample_separator(buf);
+    tape_float_text(digits, sizeof digits, sample);
+    wf_puts(buf, digits);
+}
+
+void trace_samples_close(TraceSamples *buf, const char *name) {
+    wf_putc(buf, ']');
+    if (!name) return;
+    if (!trace_host_depth && tape_emit_begin()) {
+        trace_encoded_locked(name, buf->data, buf->len);
+        tape_emit_end();
+    }
+    free(buf->data);
+    *buf = (TraceSamples){0};
 }
 
 static void write_string_full_len(TapeBuffer *buf, const char *s, size_t len) {
@@ -4037,6 +4067,22 @@ void trace_host_raise(const char *fn) {
     trace_outcome(fn, fields, 5, 1, 1);
 }
 
+static void trace_encoded_locked(const char *fn, const char *data, size_t len) {
+    emit_scope_transition();
+    size_t off = 0;
+    emit_tag("N");
+    tp_puts(fn); tp_putc('=');
+    size_t n = trace_chunk_size(data, len);
+    if (len > TRACE_NONDET_MAX) tp_printf("@%zu:", len);
+    tp_write(data, n); off = n; tp_putc('\n');
+    while (off < len) {
+        emit_tag("C");
+        n = trace_chunk_size(data + off, len - off);
+        tp_write(data + off, n); off += n; tp_putc('\n');
+    }
+    g_emit_stream->line_dirty = 1;
+}
+
 /* Returns 1 when emitted, -1 for a cycle, -2 for an opaque value.
  * Release the tape lock before raising either error. */
 static int trace_fields_locked(const char *fn, const TapeField *fields,
@@ -4082,19 +4128,7 @@ static int trace_fields_locked(const char *fn, const TapeField *fields,
         }
     }
     if (list) wf_putc(&buf, ']');
-    emit_scope_transition();
-    size_t off = 0;
-    emit_tag("N");
-    tp_puts(fn); tp_putc('=');
-    size_t n = trace_chunk_size(buf.data, buf.len);
-    if (buf.len > TRACE_NONDET_MAX) tp_printf("@%zu:", buf.len);
-    tp_write(buf.data, n); off = n; tp_putc('\n');
-    while (off < buf.len) {
-        emit_tag("C");
-        n = trace_chunk_size(buf.data + off, buf.len - off);
-        tp_write(buf.data + off, n); off += n; tp_putc('\n');
-    }
+    trace_encoded_locked(fn, buf.data, buf.len);
     free(buf.data);
-    g_emit_stream->line_dirty = 1;
     return 1;
 }
