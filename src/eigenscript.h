@@ -1921,7 +1921,10 @@ int eigs_heap_exceeds(size_t growth);
 int eigs_heap_exceeds_ex(size_t growth, int use_room);
 /* Slice of the shared recovery allowance (SPEC "Heap budget"). */
 #define EIGS_HEAP_RECOVERY_ROOM 65536u
+#define EIGS_HEAP_MAX_RECOVERY (8u * EIGS_HEAP_RECOVERY_ROOM)
 void eigs_heap_arm_recovery(void);
+int64_t eigs_heap_recovery_bytes(void);
+void eigs_heap_restore_recovery(uint64_t room);
 int eigs_heap_collection_due(void);
 void gc_retire_sole_pins(void);
 int eigs_heap_capped(void);
