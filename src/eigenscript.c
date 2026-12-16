@@ -133,6 +133,9 @@ void eigs_diag_suppress_end(void) {
 }
 
 FILE *eigs_diag_stream(void) {
+    /* After a heap-cap stop (which printed its own line) the partial
+     * unit's syntax errors are noise. */
+    if (eigs_current && eigs_current->compile_heap_stop) return NULL;
     return g_diag_suppress_depth ? NULL : stderr;
 }
 
@@ -7018,17 +7021,32 @@ void gc_collect_cycles(void) {
     gc_drain_value_candidates(1);
 }
 
+/* Scan backwards because retirement swaps in the tail and a destructor
+ * may append new candidates. Only the owning thread can scan its pins.
+ * Retiring a parent can leave an already visited child as a sole pin, so
+ * rescan while a pass retires something. Each further pass peels one
+ * level of such a chain; the amortized full scan covers deeper ones. */
+void gc_retire_sole_pins(void) {
+    int mt = g_vm_multithreaded;
+    GcValueRoots *roots = mt ? &eigs_current->mt_roots : &eigs_current->state->gc_roots;
+    if (roots->culling) return;
+    for (int pass = 0, retired = 1; retired && pass < 8; pass++) {
+        retired = 0;
+        for (int i = roots->count - 1; i >= 0; i--) {
+            if (i >= roots->count) continue;
+            Value *v = roots->items[i];
+            gc_cull_root(roots, i, mt);
+            if (i >= roots->count || roots->items[i] != v) retired = 1;
+        }
+    }
+}
+
 void gc_collect_value_candidates(void) {
     /* #964, #1862: during MT the cycle collector cannot walk shared graphs.
      * Still retire this thread's sole pins at the sandbox boundary so that
-     * already released results don't keep private dictionary keys alive.
-     * Walk backwards: a removal swaps in the tail and destruction can append
-     * new roots. Neither operation disturbs the unvisited prefix. */
+     * already released results don't keep private dictionary keys alive. */
     if (g_vm_multithreaded) {
-        GcValueRoots *roots = &eigs_current->mt_roots;
-        if (!roots->culling)
-            for (int i = roots->count - 1; i >= 0; i--)
-                gc_cull_root(roots, i, 1);
+        gc_retire_sole_pins();
         return;
     }
     /* Sandbox budgets end at each invocation, so their state-wide candidate

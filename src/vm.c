@@ -1218,24 +1218,32 @@ int sandbox_charge(size_t bytes) {
     return 1;
 }
 
-/* #3071: a list or dict that lost a reference stays pinned in the
- * possible-root buffer until a collection, so values a handler released
- * still count against the heap cap. Collect before refusing, then re-check.
- * Once workers run, only this thread's sole pins can be retired here. */
+/* Release sole buffer pins on each refusal. A full graph walk also
+ * recovers cycles, but a catch loop can repeatedly present the same
+ * retained graph. Always scan before the first spawn (the last chance
+ * before MT), otherwise amortize those walks over allocation traffic. */
 int vm_heap_exceeds_after_collect(size_t bytes, int use_room) {
-    /* The collector's own tables are tracked allocations and can cross on
-     * their own. They are freed before it returns, so a crossing they set is
-     * declined at the next dispatch, which re-checks live. */
     if (g_gc_enabled && !g_in_gc) {
         if (g_vm_multithreaded) gc_collect_value_candidates();
-        else gc_collect_cycles();
+        else if (eigs_heap_collection_due()) gc_collect_cycles();
+        else gc_retire_sole_pins();
     }
     return eigs_heap_exceeds_ex(bytes, use_room);
 }
 
+/* A front end stopped at the heap cap (eigs_heap_compile_stop). The
+ * caller has freed the partial unit; raise the catchable cap error with
+ * the recovery room of any other raise. */
+void vm_heap_compile_refused(void) {
+    eigs_current->compile_heap_stop = 0;
+    eigs_current->heap_pending = 0;
+    eigs_heap_arm_recovery();
+    if (!g_has_error) rt_error(EK_LIMIT, 0, "heap cap exceeded");
+}
+
 /* A crossing is delivered at the next dispatch. Raise only if live is
  * still past the limit, or past the room of an earlier error, after a
- * collection; a temporary freed since the crossing is not an overrun. */
+ * reclamation pass. A temporary freed since the crossing is harmless. */
 int vm_heap_pending_raises(void) {
     if (!eigs_heap_exceeds_ex(0, 1) || !vm_heap_exceeds_after_collect(0, 1))
         return 0;
@@ -4066,6 +4074,9 @@ vm_budget_dispatch:
         frame->try_handlers[frame->try_count].env = frame->env;
         frame->try_count++;
         frame->is_try = 1;
+        /* Retry under the normal cap, with a handler installed before
+         * the first allocation can deliver another crossing. */
+        eigs_current->heap_recovery = 0;
         DISPATCH();
     }
 

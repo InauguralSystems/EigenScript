@@ -306,8 +306,9 @@ eigenscript --version
 
 Set `EIGS_MAX_HEAP=67108864` for a 64 MiB soft limit on tracked live
 allocations, excluding tape bookkeeping such as N-record encoding. See [Core limits](docs/reference/SPEC.md#core-limits) for
-coverage, how to catch a `limit` error, and the 64 KiB recovery room a
-handler gets to release values (they are collected before the next refusal).
+coverage and how to catch a `limit` error. A handler gets 128 KiB of
+recovery room, up to 512 KiB across nested raises, and live requests never
+pass the limit by more than 8 MiB outside compilation.
 
 With `EIGS_REPLAY_STRICT=1`, file replay exits 3 and identifies the first
 unread stream declaration (`B`), result (`N`) or continuation (`C`) when

@@ -16,14 +16,19 @@ typedef struct {
     int pos;
 } Parser;
 
+/* A front end stopped at the heap cap (eigs_compile_exhausted) reads EOF
+ * from here on, so a statement of any size unwinds through the ordinary
+ * end-of-input paths before its next allocation. */
 static Token* p_cur(Parser *p) {
-    if (p->pos >= p->tl->count) return &p->tl->tokens[p->tl->count - 1];
+    if (p->pos >= p->tl->count || eigs_compile_exhausted())
+        return &p->tl->tokens[p->tl->count - 1];
     return &p->tl->tokens[p->pos];
 }
 
 static Token* p_peek(Parser *p, int offset) {
     int idx = p->pos + offset;
-    if (idx >= p->tl->count) return &p->tl->tokens[p->tl->count - 1];
+    if (idx >= p->tl->count || eigs_compile_exhausted())
+        return &p->tl->tokens[p->tl->count - 1];
     return &p->tl->tokens[idx];
 }
 
@@ -750,6 +755,10 @@ static ASTNode *parse_group(Parser *p) {
         }
     }
     if (peak < 8 || depth) return parse_expression(p);
+    /* One table for the whole span: check it against the heap cap first,
+     * like the lexer's token array. A stop makes the cursor read EOF. */
+    if (eigs_heap_compile_stop(EIGS_NARROW(size_t, end - start + 1) * sizeof(Group)))
+        return parse_expression(p);
     p->base = start;
     p->group_end = end;
     p->groups = xcalloc(EIGS_NARROW(size_t, end - start + 1), sizeof(Group));
@@ -2098,7 +2107,16 @@ static ASTNode* parse_statement_inner(Parser *p) {
     return target;
 }
 
+static ASTNode *parse_unit(TokenList *tl);
+
 ASTNode* parse(TokenList *tl) {
+    if (eigs_current) eigs_current->front_end_depth++;
+    ASTNode *ast = parse_unit(tl);
+    if (eigs_current) eigs_current->front_end_depth--;
+    return ast;
+}
+
+static ASTNode *parse_unit(TokenList *tl) {
     Parser p = {0};
     p.tl = tl;
     p.pos = 0;

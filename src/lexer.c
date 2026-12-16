@@ -659,6 +659,11 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
             eigs_current->compile_exhausted = 1;
             break;
         }
+        /* Under a heap cap, check the next doubling of the token array
+         * before it happens: one resize can be larger than the room. */
+        if (tl.capacity - tl.count <= MAX_INDENT + 2 && eigs_current &&
+            eigs_heap_compile_stop(EIGS_NARROW(size_t, tl.capacity) * sizeof(Token)))
+            break;
         if (at_line_start && bracket_depth == 0 && layout) {
             int indent_bytes = 0;
             int spaces = eigs_measure_indent(p, &indent_bytes);
@@ -1067,5 +1072,11 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
 }
 
 TokenList tokenize(const char *source) {
-    return tokenize_at_line(source, 1, 0, 1, source);
+    /* Each unit starts without an earlier unit's heap-cap stop. */
+    if (!eigs_current) return tokenize_at_line(source, 1, 0, 1, source);
+    eigs_current->compile_heap_stop = 0;
+    eigs_current->front_end_depth++;
+    TokenList tl = tokenize_at_line(source, 1, 0, 1, source);
+    eigs_current->front_end_depth--;
+    return tl;
 }

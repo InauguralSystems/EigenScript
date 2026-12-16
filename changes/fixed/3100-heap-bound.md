@@ -1,0 +1,1 @@
+- Catching repeated heap limit errors no longer grows the process heap allowance without bound. Workers share the recovery space, repeated refusals release unused values without scanning the whole graph each time, and a module or `eval` source too large for the cap raises a catchable heap cap error.

@@ -4,9 +4,23 @@
 set -u
 cd "$(dirname "$0")/.."
 bin=${1:-src/eigenscript}
+case $bin in /*) ;; *) bin=$PWD/$bin ;; esac   # the import row runs from $d
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 fail=0
+# Every capture below merges stderr. A hard sanitizer report fails the
+# row at any exit code, even when the expected markers are also present.
+# The script has changed to the repository root above, whatever its
+# own path was. A missing classifier must not read as "no report".
+. tests/lsan_classify.sh || { echo "FAIL: cannot load tests/lsan_classify.sh"; exit 1; }
+declare -F lsan_classify >/dev/null || { echo "FAIL: lsan_classify undefined"; exit 1; }
+sanitizer_check() {   # sanitizer_check OUTPUT LABEL
+    lsan_classify "$1"
+    if [ $? -eq 1 ]; then
+        printf 'FAIL: sanitizer diagnostic in %s\n%s\n' "$2" "$1"
+        fail=1
+    fi
+}
 
 # #3070: a handler releases a retained value and then grows. Dropping
 # under the limit must not withdraw the recovery room, or the handler's
@@ -44,6 +58,7 @@ catch e:
 EIGS
         out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/pad.eigs" 2>&1)
         rc=$?
+        sanitizer_check "$out" "pad sweep"
         if [ "$rc" -ne 0 ] || [ "$out" != limit ]; then
             escapes=$((escapes + 1))
             [ "$escapes" -le 3 ] && printf 'pad %d: rc=%d\n%s\n' "$pad" "$rc" "$out"
@@ -86,6 +101,7 @@ print of f"reallocated {n}"
 EIGS
 out=$(EIGS_MAX_HEAP=16777216 "$bin" "$d/regrow.eigs" 2>&1)
 rc=$?
+sanitizer_check "$out" "released list"
 if [ "$rc" -ne 0 ] || [ "$out" != $'limit\nreallocated 30000' ]; then
     printf 'FAIL: released list was not returned (rc=%d)\n%s\n' "$rc" "$out"
     fail=1
@@ -109,8 +125,311 @@ print of f"worker {r}"
 EIGS
 out=$(EIGS_MAX_HEAP=16777216 "$bin" "$d/spawn.eigs" 2>&1)
 rc=$?
+sanitizer_check "$out" "spawn after cap"
 if [ "$rc" -ne 0 ] || [ "$out" != $'limit\nworker 1000' ]; then
     printf 'FAIL: worker spawned after a caught cap error (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+
+# A retained chain keeps the live graph close to the limit. Check the
+# actual high-water mark, including collector tables, and require every
+# round to finish. Leave space for the larger source in the variants.
+rounds=${HEAP_ROUNDS:-200}
+block=$(printf '%*s' 8192 '' | tr ' ' k)
+# The chains are sized for the default build, whose empty program peaks
+# at 165,240 tracked bytes. Builds with more startup state (the server
+# extensions add about 34 KB) shorten them by that much, at about 150
+# bytes a node, so the setup outside the try still fits under the cap.
+echo 'x is 1' > "$d/empty.eigs"
+out=$(EIGS_ALLOC_STATS=1 "$bin" "$d/empty.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "startup footprint probe"
+base0=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
+if [ "$rc" -ne 0 ] || [ -z "$base0" ]; then
+    printf 'FAIL: startup footprint probe (rc=%d)\n%s\n' "$rc" "$out"
+    exit 1
+fi
+startup=0
+[ "$base0" -gt 165240 ] && startup=$(( (base0 - 165240 + 149) / 150 ))
+for shape in retry keep nested handler; do
+    nodes=25000
+    [ "$shape" = retry ] && nodes=25542
+    [ "$shape" = keep ] && nodes=24000
+    nodes=$((nodes - startup))
+    {
+        cat <<EIGS
+base is []
+i is 0
+loop while i < $nodes:
+    base is [base, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
+    i is i + 1
+EIGS
+        [ "$shape" = keep ] && echo 'keep is []'
+        cat <<EIGS
+r is 0
+loop while r < $rounds:
+    try:
+EIGS
+        indent=''
+        case "$shape" in
+            keep|nested|handler) echo '        try:'; indent='    ' ;;
+        esac
+        cat <<EIGS
+${indent}        tmp is []
+${indent}        loop while 1 < 2:
+${indent}            tmp is [tmp, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" + (str of r)]
+EIGS
+        if [ -n "$indent" ]; then
+            echo '        catch inner:'
+            echo '            tmp is null'
+            if [ "$shape" = keep ]; then
+                # Retain across catches until the enclosing try has to
+                # reclaim the chain. Rebasing on live lets it grow forever.
+                echo "            keep is [keep, \"$block\" + (str of r)]"
+            elif [ "$shape" = handler ]; then
+                echo '            loop while 1 < 2:'
+                echo '                tmp is [tmp, "again" + (str of r)]'
+            else
+                echo '            r is r + 1'
+            fi
+        fi
+        if [ "$shape" = keep ]; then
+            echo '    catch e:'
+            echo '        keep is []'
+            echo '    r is r + 1'
+            echo 'print of r'
+        else
+            cat <<'EIGS'
+    catch e:
+        tmp is null
+        r is r + 1
+print of r
+EIGS
+        fi
+    } > "$d/retry.eigs"
+    out=$(EIGS_MAX_HEAP=4194304 EIGS_ALLOC_STATS=1 "$bin" "$d/retry.eigs" 2>&1)
+    rc=$?
+    sanitizer_check "$out" "catch loop"
+    peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
+    # Tighter than the hard stop: this graph needs under 1.5 MiB
+    # for recovery and collector workspace together.
+    if [ "$rc" -ne 0 ] || ! grep -Fxq "$rounds" <<< "$out" ||
+       [ -z "$peak" ] || [ "$peak" -gt $((4194304 + 1572864)) ]; then
+        printf 'FAIL: %s catch loop (rc=%d)\n%s\n' "$shape" "$rc" "$out"
+        fail=1
+    fi
+done
+
+# Serialize claims, keeping all eight workers alive until the last
+# claim. They cannot each take a MiB from the same four MiB budget.
+cat > "$d/share.eigs" <<'EIGS'
+ready is channel of 8
+go is channel of 8
+define share(n) as:
+    held is null
+    try:
+        held is buffer of 131072
+    catch err:
+        held is buffer of 1024
+    send of [ready, len of held]
+    recv of go
+    return len of held
+handles is []
+loop while (len of handles) < 8:
+    append of [handles, spawn of [share, 0]]
+    recv of ready
+small is 0
+large is 0
+for handle in handles:
+    send of [go, 1]
+for handle in handles:
+    size is thread_join of handle
+    if size == 1024:
+        small is small + 1
+    if size == 131072:
+        large is large + 1
+print of f"{small} {large}"
+EIGS
+out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/share.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "shared worker cap"
+if [ "$rc" -ne 0 ] || ! grep -Exq '5 3|6 2|7 1' <<< "$out"; then
+    printf 'FAIL: shared worker cap (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+
+# A front end allocates without dispatch. Under the cap it stops before
+# the out-of-memory bound and the loader raises a catchable cap error;
+# the handler can then load a small module. Uncaught, it is a diagnostic
+# with status 1, never the out-of-memory exit (71).
+awk 'BEGIN{for(j=0;j<12000;j++) printf "define big_%d(a) as:\n    return a + %d\n", j, j}' > "$d/big.eigs"
+printf 'define small(a) as:\n    return a + 1\n' > "$d/small.eigs"
+# Nested statements: the same definitions inside one block.
+awk 'BEGIN{print "if true:"; for(j=0;j<2000;j++) printf "    define blk_%d(a) as:\n        return a + %d\n", j, j}' > "$d/block.eigs"
+# One statement: a 60,000-element list literal grows the parse tree
+# without crossing a statement boundary.
+awk 'BEGIN{printf "x is ["; for(j=0;j<60000;j++) printf "%d, ", j; print "0]"}' > "$d/one.eigs"
+for how in load_file eval import statement block; do
+    case $how in
+        load_file) call="load_file of \"$d/big.eigs\"" ;;
+        eval) call="eval of (read_text of \"$d/big.eigs\")" ;;
+        import) call="import big" ;;
+        statement) call="load_file of \"$d/one.eigs\"" ;;
+        block) call="load_file of \"$d/block.eigs\"" ;;
+    esac
+    cat > "$d/front.eigs" <<EIGS
+try:
+    $call
+    print of "loaded"
+catch e:
+    print of e.kind
+load_file of "$d/small.eigs"
+print of (small of 41)
+EIGS
+    out=$(cd "$d" && EIGS_MAX_HEAP=4194304 EIGS_ALLOC_STATS=1 "$bin" "$d/front.eigs" 2>&1)
+    rc=$?
+    sanitizer_check "$out" "$how refusal"
+    peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
+    if [ "$rc" -ne 0 ] || ! grep -Fxq limit <<< "$out" || ! grep -Fxq 42 <<< "$out" ||
+       [ -z "$peak" ] || [ "$peak" -gt $((4194304 + 8388608)) ]; then
+        printf 'FAIL: %s refusal at the cap (rc=%d)\n%s\n' "$how" "$rc" "$out"
+        fail=1
+    fi
+done
+printf 'load_file of "%s/big.eigs"\n' "$d" > "$d/front.eigs"
+out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/front.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "uncaught load refusal"
+if [ "$rc" -ne 1 ] || ! grep -q 'heap cap exceeded' <<< "$out"; then
+    printf 'FAIL: uncaught load refusal (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/big.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "main script refusal"
+if [ "$rc" -ne 1 ] || ! grep -q 'heap cap exceeded' <<< "$out" || grep -q 'Parse error' <<< "$out"; then
+    printf 'FAIL: main script compile at the cap (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+out=$(EIGS_MAX_HEAP=4194304 "$bin" --json "$d/big.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "main script JSON refusal"
+if [ "$rc" -ne 1 ] || [ "$(grep -c . <<< "$out")" -ne 1 ] ||
+   ! grep -q '^{"version":1,"code":"limit","kind":"runtime","message":"heap cap exceeded"' <<< "$out"; then
+    printf 'FAIL: main script JSON refusal (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+awk 'BEGIN{for(j=0;j<2000;j++) printf "define cmp_%d(a) as:\n    return a + %d\n", j, j}' > "$d/compile.eigs"
+out=$(EIGS_MAX_HEAP=4194304 "$bin" --json "$d/compile.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "compile-stage JSON refusal"
+if [ "$rc" -ne 1 ] || [ "$(grep -c . <<< "$out")" -ne 1 ] ||
+   ! grep -q '^{"version":1,"code":"limit"' <<< "$out"; then
+    printf 'FAIL: compile-stage JSON refusal is not one object (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+# sandbox_run source: the cap, not the sandbox's compile allowance.
+printf 'r is sandbox_run of [read_text of "%s/big.eigs", 1000, 1073741824, 10000000]\nprint of r.error.kind\n' "$d" > "$d/front.eigs"
+out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/front.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "sandbox source refusal"
+if [ "$rc" -ne 0 ] || [ "$out" != limit ]; then
+    printf 'FAIL: sandbox source refusal (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+
+# try_parse cannot call a stopped parse invalid syntax: it raises.
+printf 'try:\n    print of (try_parse of (read_text of "%s/big.eigs"))\ncatch e:\n    print of e.kind\n' "$d" > "$d/front.eigs"
+out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/front.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "try_parse refusal"
+if [ "$rc" -ne 0 ] || [ "$out" != limit ]; then
+    printf 'FAIL: try_parse refusal (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+# The REPL only sees a front-end error: the stop says why on stderr,
+# and the next input still runs.
+awk 'BEGIN{print "if true:"; for(j=0;j<100;j++){printf "    a%d is [", j; for(k=0;k<500;k++) printf "0, "; print "0]"} print ""; print "print of \"after\""}' > "$d/repl.txt"
+out=$(EIGS_MAX_HEAP=4194304 "$bin" < "$d/repl.txt" 2>&1)
+rc=$?
+sanitizer_check "$out" "REPL refusal"
+if [ "$rc" -ne 0 ] || ! grep -q 'heap cap exceeded while compiling' <<< "$out" || ! grep -q after <<< "$out"; then
+    printf 'FAIL: REPL refusal (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+# The parser's group table covers a whole parenthesized span in one
+# request; it is checked before it is made (here 12.8 MB at a 56 MiB cap).
+python3 -c "
+inner = ', '.join('[' + ', '.join(['0'] * 80000) + ']' for _ in range(5))
+print('x is ' + '(' * 9 + '[' + inner + ']' + ')' * 9)" > "$d/group.eigs"
+printf 'try:\n    load_file of "%s/group.eigs"\n    print of "loaded"\ncatch e:\n    print of e.kind\n' "$d" > "$d/front.eigs"
+out=$(EIGS_MAX_HEAP=58720256 "$bin" "$d/front.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "group table refusal"
+if [ "$rc" -ne 0 ] || [ "$(tail -n 1 <<< "$out")" != limit ]; then
+    printf 'FAIL: group table refusal (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+
+# One expression whose bytecode outgrows the hard bound by itself (a
+# 4 MiB code-array resize at a 32 MiB cap): compilation finishes the
+# statement past the bound, then stops and raises instead of exiting.
+awk 'BEGIN{printf "define f() as:\n    return {"; for(j=0;j<60000;j++) printf "\"k%d\": %d, ", j, j; print "\"end\": 0}"}' > "$d/dictf.eigs"
+printf 'try:\n    load_file of "%s/dictf.eigs"\n    print of "loaded"\ncatch e:\n    print of e.kind\n' "$d" > "$d/front.eigs"
+out=$(EIGS_MAX_HEAP=33554432 "$bin" "$d/front.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "bytecode growth refusal"
+if [ "$rc" -ne 0 ] || [ "$(tail -n 1 <<< "$out")" != limit ]; then
+    printf 'FAIL: bytecode growth refusal (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+
+# Fail closed: a unit the stop cut short never runs, not even the
+# statements compiled before the cap. The first and last statements
+# have visible effects; neither may appear, at the CLI or via import.
+{
+    echo 'print of "PREFIX-RAN"'
+    awk 'BEGIN{for(j=0;j<2000;j++) printf "define cut_%d(a) as:\n    return a + %d\n", j, j}'
+    echo 'print of "TAIL-RAN"'
+} > "$d/cut.eigs"
+out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/cut.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "cut unit at the CLI"
+if [ "$rc" -ne 1 ] || grep -q 'RAN' <<< "$out" || ! grep -q 'heap cap exceeded' <<< "$out"; then
+    printf 'FAIL: a cut unit ran at the CLI (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+printf 'try:\n    import cut\ncatch e:\n    print of e.kind\n' > "$d/front.eigs"
+out=$(cd "$d" && EIGS_MAX_HEAP=4194304 "$bin" "$d/front.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "cut unit through import"
+if [ "$rc" -ne 0 ] || grep -q 'RAN' <<< "$out" || [ "$(tail -n 1 <<< "$out")" != limit ]; then
+    printf 'FAIL: a cut unit ran through import (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+
+# A refusal between full scans retires sole pins. A parent buffered
+# before its child exposes the child only after the parent goes, so the
+# retirement repeats until a pass frees nothing.
+cat > "$d/pins.eigs" <<'EIGS'
+try:
+    big is buffer of 900000
+catch e:
+    print of e.kind
+c is [buffer of 200000]
+p is [c]
+q is p
+q is null
+c is null
+p is null
+b is buffer of 400000
+print of (len of b)
+EIGS
+out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/pins.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "exposed child pin"
+if [ "$rc" -ne 0 ] || [ "$out" != $'limit\n400000' ]; then
+    printf 'FAIL: exposed child pin (rc=%d)\n%s\n' "$rc" "$out"
     fail=1
 fi
 

@@ -1401,6 +1401,8 @@ struct EigsThread {
      * Lives here rather than inside TaskScheduler so the CASE(CALL) poll stays
      * one load off the already-hot eigs_current, with no NULL check. */
     int                  task_suspend_request;
+    /* Absolute process ceiling this thread may use until its next try. */
+    uint64_t             heap_recovery;
     /* #739: sandbox_run's caps and budget. Per-OS-thread: the save/restore in
      * builtin_sandbox_run is correct for one thread's nesting, but the
      * premise it documented — "sandbox_run is synchronous / single-threaded" —
@@ -1408,7 +1410,6 @@ struct EigsThread {
      * which ext_http does per connection. As process globals, one worker
      * entering a sandbox capped every other worker's loops and charged their
      * allocations against its budget. */
-    uint64_t             heap_recovery;
     /* Armed by sandbox_run and the fuzz harness. 0 = unarmed (no budget); when armed
      * with no explicit max_iterations the default is 1,000,000 back edges
      * for the WHOLE run (builtins.c). The comment here said "default 100M"
@@ -1442,6 +1443,16 @@ struct EigsThread {
      * exhaustion and the front end unwinds at ownership boundaries. */
     size_t               compile_remaining;
     int                  compile_exhausted;
+    /* Set when a front end stopped at the heap cap (eigs_heap_compile_stop).
+     * Callers that raise clear it before tokenizing and read it after. */
+    int                  compile_heap_stop;
+    /* Kept by the allocator under a heap cap: this thread's last tracked
+     * allocation or free left live bytes past the front-end stop level.
+     * Lets the parser poll on every token without taking the lock. */
+    int                  heap_over_stop;
+    /* Nonzero inside tokenize/parse/compile_ast. There a request past the
+     * hard heap bound stops the front end instead of exiting (alloc.c). */
+    int                  front_end_depth;
     size_t               sandbox_byte_max;   /* 0 = no budget */
     /* #965 (fix5): sticky run-level sandbox POLICY refusal, distinct from the
      * catch-clearable g_has_error flag and from sandbox_error_latched (which
@@ -1502,8 +1513,14 @@ Value *value_reader_view(Value *v);
 int value_require_owner(const Value *v);
 void value_adopt_copy(Value *v);
 Value *value_copy_for_thread(Value *v);
+int eigs_heap_compile_stop(size_t growth);
+/* Polled between tokens and statements. Under EIGS_MAX_HEAP it also stops a
+ * front end whose live bytes approach the hard bound (SPEC "Heap budget"). */
 static inline int eigs_compile_exhausted(void) {
-    return eigs_current && eigs_current->compile_exhausted;
+    EigsThread *t = eigs_current;
+    if (!t) return 0;
+    if (t->compile_exhausted || t->compile_heap_stop) return 1;
+    return __builtin_expect(t->heap_over_stop, 0) && eigs_heap_compile_stop(0);
 }
 
 #define g_return_val        (eigs_current->return_val)
@@ -1891,13 +1908,15 @@ void *eigs_tape_resize(void *p, size_t size);
 void *eigs_try_resize(void *p, size_t size);
 int eigs_heap_exceeds(size_t growth);
 int eigs_heap_exceeds_ex(size_t growth, int use_room);
-/* Growth a thread may make past the heap cap after it has raised, so its
- * catch handler can run and release values (SPEC "Heap budget"). */
+/* Slice of the shared recovery allowance (SPEC "Heap budget"). */
 #define EIGS_HEAP_RECOVERY_ROOM 65536u
 void eigs_heap_arm_recovery(void);
+int eigs_heap_collection_due(void);
+void gc_retire_sole_pins(void);
 int eigs_heap_capped(void);
 int vm_heap_exceeds_after_collect(size_t bytes, int use_room);
 int vm_heap_pending_raises(void);
+void vm_heap_compile_refused(void);
 /* Optional live-byte accounting for diagnostics and the process budget.  Defining free this way
  * lets the candidate checked-allocation chokepoint observe matching releases;
  * untracked pointers are passed through unchanged.  Keep the overwhelmingly

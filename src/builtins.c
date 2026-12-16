@@ -3073,6 +3073,14 @@ Value* builtin_try_parse(Value *arg) {
 
     eigs_diag_suppress_end();
 
+    /* A stop at the heap cap says nothing about the syntax: raise. */
+    if (eigs_current->compile_heap_stop) {
+        free_tokenlist(&tl);
+        free_ast(ast);
+        vm_heap_compile_refused();
+        return make_null();
+    }
+
     /* Valid only if: non-null AST, at least one statement, AND no parse errors */
     int valid = (ast != NULL && ast->type == AST_PROGRAM
                  && ast->data.program.count > 0 && errors == 0) ? 1 : 0;
@@ -3096,6 +3104,7 @@ Value* builtin_eval(Value *arg) {
 
     EigsStderrSilence parse_guard;
     eigs_json_parse_silence_begin(&parse_guard);
+    eigs_current->compile_heap_stop = 0;
     TokenList tl = tokenize(src);
     ASTNode *ast = parse(&tl);
     eigs_json_parse_silence_end(&parse_guard);
@@ -3107,7 +3116,8 @@ Value* builtin_eval(Value *arg) {
          * free it here so error paths don't leak (free_ast walks NULL
          * children safely — see parse_check for the same pattern). */
         free_ast(ast);
-        rt_error(EK_PARSE, 0, "eval: parse error in code string");
+        if (eigs_current->compile_heap_stop) vm_heap_compile_refused();
+        else rt_error(EK_PARSE, 0, "eval: parse error in code string");
         return make_null();
     }
     /* Keep the zeroed counter through COMPILE too — compile-stage
@@ -3120,7 +3130,8 @@ Value* builtin_eval(Value *arg) {
         chunk_free(ev_chunk);
         free_tokenlist(&tl);
         free_ast(ast);
-        rt_error(EK_PARSE, 0, "eval: compile error in code string");
+        if (eigs_current->compile_heap_stop) vm_heap_compile_refused();
+        else rt_error(EK_PARSE, 0, "eval: compile error in code string");
         return make_null();
     }
     g_parse_errors = saved_errors;
@@ -4135,7 +4146,9 @@ Value* builtin_sandbox_run(Value *arg) {
             ASTNode *ast = eigs_compile_exhausted() ? NULL : parse(&tl);
             if (!eigs_compile_exhausted() && g_parse_errors == 0 && ast)
                 chunk = compile_ast(ast, sbox, source ? source : "", "<sandbox>");
-            int exhausted = eigs_compile_exhausted();
+            int heap_stop = eigs_current->compile_heap_stop;
+            int exhausted = !heap_stop && eigs_compile_exhausted();
+            eigs_current->compile_heap_stop = 0;
             eigs_current->compile_remaining = 0;
             eigs_current->compile_exhausted = 0;
             trace_arm_suppress_end();
@@ -4144,11 +4157,15 @@ Value* builtin_sandbox_run(Value *arg) {
             free_tokenlist(&tl);
             free_ast(ast);
             g_parse_errors = saved_errors;
-            if (exhausted || front_errors || !chunk) {
+            if (heap_stop || exhausted || front_errors || !chunk) {
                 if (chunk) chunk_free(chunk);
                 chunk = NULL;
             }
-            if (exhausted) {
+            if (heap_stop) {
+                eigs_current->heap_pending = 0;
+                eigs_heap_arm_recovery();
+                rt_error(EK_LIMIT, 0, "heap cap exceeded");
+            } else if (exhausted) {
                 rt_error(EK_SANDBOX, 0, "source compile budget exceeded (max_bytes=%zu)", max_bytes);
             } else if (!chunk) {
                 int line = g_first_error_line > 0 ? g_first_error_line : 1;
@@ -5136,7 +5153,7 @@ Value* builtin_spawn(Value *arg) {
         /* #3071: once workers run, the collector cannot return what this
          * thread released after a heap cap error. Return it now, while
          * single-threaded, or the new worker starts over the cap. */
-        if (eigs_heap_capped()) (void)vm_heap_exceeds_after_collect(0, 1);
+        if (eigs_heap_capped() && g_gc_enabled && !g_in_gc) gc_collect_cycles();
         env_mark_captured_shared(eigs_current->state);
         /* Workers can release roots while single-threaded hooks are off. */
         eigs_current->state->weak_gc_clean = 0;
