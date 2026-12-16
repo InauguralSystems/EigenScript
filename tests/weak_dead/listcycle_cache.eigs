@@ -1,0 +1,9 @@
+r is {"k": 1, "c": [0]}
+h is weak_ref of r
+i is 0
+loop while i < 30:
+    if weak_get of h:
+        i is i + 1
+r.c[0] is r
+r is null
+print of ["listcycle_cache", weak_get of h]

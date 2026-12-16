@@ -1,0 +1,13 @@
+b is [0]
+b[0] is b
+a is [1]
+ha is weak_ref of a
+i is 0
+loop while i < 30:
+    if weak_get of ha:
+        i is i + 1
+a is null
+ha is null
+hb is weak_ref of b
+b is null
+print of ["slotreuse", weak_get of hb]

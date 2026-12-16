@@ -1,0 +1,12 @@
+define go(n) as:
+    r is [0, 1]
+    h is weak_ref of r
+    i is 0
+    loop while i < 50:
+        if weak_get of h:
+            i is i + 1
+    kk is 0
+    r[kk] is r
+    r is null
+    print of ["listvidx", weak_get of h]
+go of 0

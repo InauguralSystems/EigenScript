@@ -1,0 +1,14 @@
+define go(n) as:
+    r is {"k": 1}
+    h is weak_ref of r
+    i is 0
+    loop while i < 50:
+        if weak_get of h:
+            i is i + 1
+    r.self is r
+    r is null
+    print of ["dictnew", weak_get of h]
+q is 0
+loop while q < 30:
+    go of q
+    q is q + 1

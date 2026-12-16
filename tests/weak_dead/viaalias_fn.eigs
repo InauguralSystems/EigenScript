@@ -1,0 +1,13 @@
+define go(n) as:
+    r is {"k": 1, "c": [0]}
+    h is weak_ref of r
+    i is 0
+    loop while i < 50:
+        if weak_get of h:
+            i is i + 1
+    cc is r.c
+    cc[0] is r
+    cc is null
+    r is null
+    print of ["viaalias", weak_get of h]
+go of 0

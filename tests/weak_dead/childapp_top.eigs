@@ -1,0 +1,9 @@
+r is {"k": 1, "c": []}
+h is weak_ref of r
+i is 0
+loop while i < 50:
+    if weak_get of h:
+        i is i + 1
+append of [r.c, r]
+r is null
+print of ["childapp", weak_get of h]

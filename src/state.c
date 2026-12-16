@@ -120,6 +120,9 @@ static void state_destroy_body(EigsState *st, int already_released) {
     eigs_exit_scope_release(st->exit_scope);
     pthread_cond_destroy(&st->exit_cond);
     pthread_mutex_destroy(&st->exit_mutex);
+    if (st->identities)
+        for (uint32_t i = 1; i < st->identity_capacity; i++)
+            gc_weak_witness_free(&st->identities[i]);
     free(st->identities);
     pthread_mutex_destroy(&st->identity_lock);
     pthread_mutex_destroy(&st->gc_lock);

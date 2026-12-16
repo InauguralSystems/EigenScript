@@ -1,0 +1,13 @@
+define inner(x) as:
+    return x
+define mk() as:
+    local t is {"k": 1}
+    local f is () => t
+    local q is inner of t
+    return weak_ref of t
+h is null
+i is 0
+loop while i < 30:
+    h is mk of null
+    i is i + 1
+print of ["parked", weak_get of h]

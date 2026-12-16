@@ -1,0 +1,9 @@
+import weakmod
+h is weak_ref of weakmod.t
+i is 0
+loop while i < 20:
+    if weak_get of h:
+        i is i + 1
+weakmod.t.self is weakmod
+weakmod is null
+print of ["modcycle", weak_get of h]

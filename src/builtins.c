@@ -1032,7 +1032,7 @@ static ObjectIdentity *identity_record(Value *v) {
         st->identities = xrealloc_array(st->identities, cap, sizeof(ObjectIdentity));
         st->identity_capacity = cap;
         for (uint32_t i = old ? old : 1; i < cap; ++i) {
-            st->identities[i].next_free = st->first_free_identity;
+            st->identities[i] = (ObjectIdentity){ .next_free = st->first_free_identity };
             st->first_free_identity = i;
         }
     }
@@ -1087,7 +1087,10 @@ static Value *builtin_weak_get(Value *arg) {
     if (!identity_begin("weak_get")) return make_null();
     ObjectIdentity *id = &eigs_current->state->identities[arg->identity_slot];
     Value *target = id->target;
-    if (target && !gc_weak_live_baseline()) {
+    /* #3116: a chain of counted edges from a root proves the target live
+     * at O(chain) cost; otherwise check the drops since the last drain,
+     * and only then collect. */
+    if (target && !gc_weak_witness(id, target) && !gc_weak_live_baseline()) {
         /* A candidate pin on an indirect owner can keep the target alive.
          * The argument owns the identity entry through collection, but its
          * borrowed target may clear. Read it again before promotion. */

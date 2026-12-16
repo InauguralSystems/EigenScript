@@ -524,12 +524,16 @@ struct Env {
 };
 
 /* One owner for the target and one per weak handle. The back pointer is
- * borrowed, so this record never adds a cycle-collector edge. */
+ * borrowed, so this record never adds a cycle-collector edge. `witness`
+ * (#3116) is the chain of edges the last weak read followed to prove the
+ * target live; it owns no reference and is freed with the slot. */
+struct WeakWitness;
 typedef struct {
     Value *target;
     int64_t key;
     uint32_t owners;
     uint32_t next_free;
+    struct WeakWitness *witness;
 } ObjectIdentity;
 
 struct Value {
@@ -2137,6 +2141,10 @@ void gc_weak_chunk_drop(struct EigsChunk *chunk);
 void gc_weak_forget(void *node);
 void gc_weak_dispose(EigsState *st);
 int gc_weak_live_baseline(void);
+/* #3116: 1 when a chain of counted edges from a runtime root reaches the
+ * target at this read (see the rule above gc_weak_witness). */
+int gc_weak_witness(ObjectIdentity *id, Value *target);
+void gc_weak_witness_free(ObjectIdentity *id);
 /* #1862: release a LIST/DICT in MT, transferring a candidate before any decrement. */
 void gc_decref_mt(Value *v);
 void gc_flush_thread_roots(void);

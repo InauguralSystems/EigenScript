@@ -1165,7 +1165,15 @@ do not retain objects. Scalar arguments to `identity_key` raise a type error.
 A weak handle has type `weak`. Only the same handle compares equal.
 The last strong drop clears an acyclic target unless a collector pin
 delays reclamation. Unreachable cycles and objects held only through
-such pins clear at collection. After a full collection the runtime tracks reference
+such pins clear at collection. A read first looks for a chain of owning
+references to its target from an active frame, the global scope, a loaded
+module or a suspended task. Each of those holds its references outside the
+heap, so a collection would keep the target. The read keeps the chain it found
+and follows it again next time, at a cost set by the chain's length. It searches
+again only when the chain no longer ends at the target. After a search finds
+nothing, the read skips further searches for a doubling number of reads.
+Without a chain, the read uses the checks below.
+After a full collection the runtime tracks reference
 drops. Before promotion it checks whether the objects affected by those
 drops are still reachable from outside their graph, excluding collector
 pins. For a single affected container, an earlier internal reference
