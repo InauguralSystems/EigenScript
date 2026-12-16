@@ -133,8 +133,8 @@ void eigs_diag_suppress_end(void) {
 }
 
 FILE *eigs_diag_stream(void) {
-    /* After a heap-cap stop the partial unit's syntax errors are noise:
-     * the caller reports the cap instead. */
+    /* After a heap-cap stop (which printed its own line) the partial
+     * unit's syntax errors are noise. */
     if (eigs_current && eigs_current->compile_heap_stop) return NULL;
     return g_diag_suppress_depth ? NULL : stderr;
 }

@@ -206,8 +206,13 @@ int eigs_heap_compile_stop(size_t growth) {
     pthread_mutex_lock(&g_alloc_stats_lock);
     int over = growth > stop || g_alloc_stats_live > stop - growth;
     pthread_mutex_unlock(&g_alloc_stats_lock);
-    /* Latch once per unit: the parser polls on every token. */
+    /* Latch once per unit: the parser polls on every token. Say why once,
+     * for callers that only see a front-end error (REPL, embedding); the
+     * partial unit's own syntax errors are muted from here on. */
     if (over && !eigs_current->compile_heap_stop) {
+        FILE *diag = eigs_diag_stream();
+        if (diag) fprintf(diag, "heap cap exceeded while compiling (EIGS_MAX_HEAP=%" PRIu64 ")\n",
+                          heap_limit);
         eigs_current->compile_heap_stop = 1;
         eigs_current->parse_errors++;
     }

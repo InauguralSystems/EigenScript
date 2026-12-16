@@ -10,7 +10,10 @@ trap 'rm -rf "$d"' EXIT
 fail=0
 # Every capture below merges stderr. A hard sanitizer report fails the
 # row at any exit code, even when the expected markers are also present.
-. "$(dirname "$0")/lsan_classify.sh"
+# The script has changed to the repository root above, whatever its
+# own path was. A missing classifier must not read as "no report".
+. tests/lsan_classify.sh || { echo "FAIL: cannot load tests/lsan_classify.sh"; exit 1; }
+declare -F lsan_classify >/dev/null || { echo "FAIL: lsan_classify undefined"; exit 1; }
 sanitizer_check() {   # sanitizer_check OUTPUT LABEL
     lsan_classify "$1"
     if [ $? -eq 1 ]; then
@@ -315,6 +318,16 @@ if [ "$rc" -ne 0 ] || [ "$out" != limit ]; then
     printf 'FAIL: try_parse refusal (rc=%d)\n%s\n' "$rc" "$out"
     fail=1
 fi
+# The REPL only sees a front-end error: the stop says why on stderr,
+# and the next input still runs.
+awk 'BEGIN{print "if true:"; for(j=0;j<100;j++){printf "    a%d is [", j; for(k=0;k<500;k++) printf "0, "; print "0]"} print ""; print "print of \"after\""}' > "$d/repl.txt"
+out=$(EIGS_MAX_HEAP=4194304 "$bin" < "$d/repl.txt" 2>&1)
+rc=$?
+sanitizer_check "$out" "REPL refusal"
+if [ "$rc" -ne 0 ] || ! grep -q 'heap cap exceeded while compiling' <<< "$out" || ! grep -q after <<< "$out"; then
+    printf 'FAIL: REPL refusal (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
 # The parser's group table covers a whole parenthesized span in one
 # request; it is checked before it is made (here 12.8 MB at a 56 MiB cap).
 python3 -c "
@@ -324,7 +337,7 @@ printf 'try:\n    load_file of "%s/group.eigs"\n    print of "loaded"\ncatch e:\
 out=$(EIGS_MAX_HEAP=58720256 "$bin" "$d/front.eigs" 2>&1)
 rc=$?
 sanitizer_check "$out" "group table refusal"
-if [ "$rc" -ne 0 ] || [ "$out" != limit ]; then
+if [ "$rc" -ne 0 ] || [ "$(tail -n 1 <<< "$out")" != limit ]; then
     printf 'FAIL: group table refusal (rc=%d)\n%s\n' "$rc" "$out"
     fail=1
 fi
