@@ -4016,6 +4016,24 @@ static const char *shared_intern_key(const char *name) {
     return it->name;
 }
 
+/* Growth leaves order slots unchanged, so redistribute stored hashes.
+ * Compaction changes slot numbers and must rebuild from the dense keys. */
+static void dict_index_grow(EnvHash *ht) {
+    EnvHash old = *ht;
+    uint64_t key[2];
+    memcpy(key, bucket_key(&old), sizeof key);
+    env_hash_init(ht, (old.mask + 1) * 2, key);
+    for (int i = 0; i <= old.mask; i++) {
+        if (old.generations[i] == old.generation)
+            env_hash_insert(ht, old.hashes[i], old.indices[i]);
+    }
+    free(old.hashes);
+    free(old.indices);
+    free(old.generations);
+}
+
+static char *env_intern_name_hashed(const char *name, uint32_t h);
+
 int dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
     if (!dict || dict->type != VAL_DICT) return 0;
     if (dict->data.dict.capacity == 0) {
@@ -4083,7 +4101,11 @@ int dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
     } else if (__builtin_expect(g_vm_multithreaded, 0)) {
         interned = (char *)shared_intern_key(key);
     } else {
-        interned = env_intern_name(key);
+        /* Index initialization publishes the immutable process key before
+         * any insertion. A replay may have selected a different index key. */
+        uint32_t ih = memcmp(bucket_key(&dict->data.dict.hash), process_key, sizeof process_key)
+                      ? bucket_hash(key, process_key) : h;
+        interned = env_intern_name_hashed(key, ih);
         intern_ref_add(&dict->data.dict.intern_refs, eigs_current->intern_tbl);
     }
     int insert_at = dict->data.dict.used++;
@@ -4092,9 +4114,8 @@ int dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
     dict_value_set_owned(dict, insert_at, val);
     dict->data.dict.count++;
     if (dict->data.dict.count * 10 > (dict->data.dict.hash.mask + 1) * 7)
-        env_hash_rebuild(&dict->data.dict.hash, dict->data.dict.keys, dict->data.dict.used, 1);
-    else
-        env_hash_insert(&dict->data.dict.hash, h, insert_at);
+        dict_index_grow(&dict->data.dict.hash);
+    env_hash_insert(&dict->data.dict.hash, h, insert_at);
     return 1;
 }
 
@@ -4948,13 +4969,8 @@ void env_hash_insert(EnvHash *ht, uint32_t h, int idx) {
 }
 
 static void env_hash_rebuild(EnvHash *ht, char **names, int count, int is_dict) {
-    /* Size from the live entry count, never by blindly doubling the old
-     * capacity. Every grow-path caller rebuilds at >70% load, so 2x-count
-     * lands on the same doubling as before — but dict_remove rebuilds to
-     * RE-INDEX after a removal, and blind doubling there inflated a
-     * shrinking dict's table by 2^N over N removes: ~25 removes of a single
-     * key OOMed the process (surfaced by liferaft's per-message registry
-     * churn during the #523 task-layer migration). */
+    /* Environment growth and dictionary compaction both need room for
+     * the live entries. A compaction may shrink the index substantially. */
     int new_cap = ENV_HASH_INIT_CAP;
     while (new_cap < count * 2) new_cap *= 2;
     uint64_t key[2];
@@ -5415,7 +5431,10 @@ void env_intern_release_all_values(EigsState *st) {
 }
 
 char *env_intern_name(const char *name) {
-    uint32_t h = bucket_hash(name, live_key());
+    return env_intern_name_hashed(name, bucket_hash(name, live_key()));
+}
+
+static char *env_intern_name_hashed(const char *name, uint32_t h) {
     int bucket = h & (ENV_NAME_INTERN_BUCKETS - 1);
     for (EnvNameIntern *it = g_env_name_interns[bucket]; it; it = it->next) {
         /* A nested sandbox must not borrow an outer run's temporary node:

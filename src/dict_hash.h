@@ -1,6 +1,7 @@
 /* Private runtime and tape plumbing. Never expose the key as a Value. */
 #ifndef EIGS_DICT_HASH_H
 #define EIGS_DICT_HASH_H
+#include "int_narrow.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -14,8 +15,8 @@ static inline int dict_hash_parse(const char *s, uint64_t key[2]) {
         uint64_t word = 0;
         for (int j = 0; j < 16; j++) {
             char c = *s++;
-            if (c >= '0' && c <= '9') word = word * 16 + (unsigned)(c - '0');
-            else if (c >= 'a' && c <= 'f') word = word * 16 + (unsigned)(c - 'a' + 10);
+            if (c >= '0' && c <= '9') word = word * 16 + EIGS_NARROW(uint64_t, c - '0');
+            else if (c >= 'a' && c <= 'f') word = word * 16 + EIGS_NARROW(uint64_t, c - 'a' + 10);
             else return 0;
         }
         key[i] = word;
