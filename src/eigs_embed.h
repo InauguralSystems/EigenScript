@@ -159,6 +159,7 @@ int         eigs_last_error_line(void);
  * reference; the caller's ref on `val` is left untouched (release it if
  * the value was freshly constructed).
  * set_global refuses a foreign container before updating either binding.
+ * Publishing the caller's own container preserves its owner, even after join.
  * Both set_global and register_function return 0 on success or -1 on
  * failure. A NULL argument leaves a type_mismatch error naming the
  * function and argument. Valid arguments before runtime initialization
@@ -169,7 +170,7 @@ int         eigs_last_error_line(void);
  * error is left pending (eigs_has_error / eigs_last_error_message). */
 int         eigs_set_global(const char *name, EigsValue *val);
 /* Look up `name` in the global env. Returns a counted ref (caller releases)
- * or NULL if not bound. */
+ * or NULL if unbound or refused, even with an error already pending. */
 EigsValue  *eigs_get_global(const char *name);
 
 /* ---- Values ------------------------------------------------------- */

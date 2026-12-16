@@ -2300,6 +2300,8 @@ Value* env_get(Env *env, const char *name);
  * the held slot's reference is handed over: the caller owns exactly one
  * reference and must val_decref it. NULL when the name is unbound. */
 Value* env_get_counted(Env *env, const char *name);
+/* Counted as above, but return C NULL on refusal as well as absence. */
+Value *env_get_for_host(Env *env, const char *name);
 void env_set_local(Env *env, const char *name, Value *val);
 uint32_t env_name_hash(const char *name);
 void env_set_hashed(Env *env, const char *name, uint32_t h, Value *val);
