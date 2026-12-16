@@ -1,1 +1,1 @@
-tools/int_narrowing_check.py src/int_narrow.h | timeout 60 python3 tools/int_narrowing_check.py --selftest | [{"pattern":"^PASS:","count":19},{"pattern":"^FAIL:","count":0},{"pattern":"^int-narrowing selftest: all passed$","count":1}] | requires: clang
+tools/int_narrowing_check.py src/int_narrow.h | timeout 60 python3 tools/int_narrowing_check.py --selftest | [{"pattern":"^PASS:","count":21},{"pattern":"^FAIL:","count":0},{"pattern":"^int-narrowing selftest: all passed$","count":1}] | requires: clang

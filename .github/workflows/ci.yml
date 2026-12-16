@@ -1680,7 +1680,7 @@ jobs:
 
       - if: needs.scope.outputs.code == 'true' && matrix.part == '2/3'
         name: Refuse implicit and explicit integer narrowing
-        # Same units and flags as the census above (#2639).
+        # Check the census units under each applicable Makefile profile.
         run: python3 tools/int_narrowing_check.py
 
       - if: needs.scope.outputs.code == 'true'

@@ -688,8 +688,8 @@ static inline void eigs_env_park_mark(Env *e, int poison) {
     /* Sizes are read from the struct, so poison it LAST and unpoison it
      * FIRST. */
     if (!poison) ASAN_UNPOISON_MEMORY_REGION(e, sizeof(Env));
-    size_t cap = e->capacity > 0 ? (size_t)e->capacity : 0;
-    size_t hcap = e->hash.hashes ? (size_t)e->hash.mask + 1 : 0;
+    size_t cap = e->capacity > 0 ? EIGS_NARROW(size_t, e->capacity) : 0;
+    size_t hcap = e->hash.hashes ? EIGS_NARROW(size_t, e->hash.mask) + 1 : 0;
     void *blk[6] = { e->values, e->names, e->assign_counts,
                      e->hash.hashes, e->hash.indices, e->hash.generations };
     size_t len[6] = { cap * sizeof(EigsSlot), cap * sizeof(char *), cap * sizeof(int),

@@ -495,7 +495,7 @@ Value* builtin_f64_from_bytes(Value *arg) {
  * (read_bytes 10 MB, read_bytes_buf 512 MB): over the cap is a loud,
  * catchable `limit` error, never silent truncation. 256 MiB matches the
  * sandbox_run default allocation budget. */
-#define EIGS_INFLATE_MAX_OUT ((unsigned long)256 * 1024 * 1024)
+#define EIGS_INFLATE_MAX_OUT (256UL * 1024 * 1024)
 
 /* Argument extraction for inflate: accept the byte
  * representations write_bytes accepts and copy them into a malloc'd
@@ -517,7 +517,8 @@ static int zlib_bytes_arg(Value *arg, const char *who,
         return 0;
     }
     if (!strict_numeric_byte_list(arg, who)) return 0;
-    unsigned char *b = xmalloc((size_t)(n > 0 ? n : 1));
+    size_t len = EIGS_NARROW(size_t, n);
+    unsigned char *b = xmalloc(len ? len : 1);
     for (int i = 0; i < n; i++) {
         uint8_t byte = 0;
         if (arg->type == VAL_BUFFER) {
@@ -529,7 +530,7 @@ static int zlib_bytes_arg(Value *arg, const char *who,
         b[i] = byte;
     }
     *out = b;
-    *out_n = (size_t)n;
+    *out_n = len;
     return 1;
 }
 
@@ -543,9 +544,9 @@ static Value *zlib_bytes_result(const unsigned char *buf, unsigned long n) {
      * allowlisted `inflate` allocates straight past max_bytes: the budget
      * bounds allocators the caller has to *name* a size for, and a compressed
      * blob names nothing. */
-    if (!sandbox_charge((size_t)n * (sizeof(Value) + sizeof(Value *))))
+    if (!sandbox_charge(EIGS_NARROW(size_t, n) * (sizeof(Value) + sizeof(Value *))))
         return make_null();
-    Value *result = make_list((int)n);
+    Value *result = make_list(EIGS_NARROW(int, n));
     for (unsigned long i = 0; i < n; i++)
         list_append_owned(result, make_int(buf[i]));
     return result;
@@ -582,10 +583,10 @@ static Value *zlib_inflate_impl(const char *who, int window_bits, Value *arg) {
     int zrc = Z_OK;
     for (;;) {
         if (zs.avail_in == 0 && zs.total_in < src_n) {
-            /* uInt is 32-bit: feed a >4 GiB input in chunks. */
+            /* Each input chunk must fit the zlib uInt field. */
             zs.next_in = src + zs.total_in;
             unsigned long rem = src_n - zs.total_in;
-            zs.avail_in = (uInt)(rem > UINT_MAX ? UINT_MAX : rem);
+            zs.avail_in = EIGS_NARROW(uInt, rem > UINT_MAX ? UINT_MAX : rem);
         }
         if (zs.total_out == cap) {
             if (cap >= EIGS_INFLATE_MAX_OUT) break; /* limit raise below */
@@ -601,7 +602,7 @@ static Value *zlib_inflate_impl(const char *who, int window_bits, Value *arg) {
             cap = ncap;
         }
         zs.next_out = out + zs.total_out;
-        zs.avail_out = (uInt)(cap - zs.total_out);
+        zs.avail_out = EIGS_NARROW(uInt, cap - zs.total_out);
         zrc = inflate(&zs, Z_NO_FLUSH);
         if (zrc == Z_STREAM_END) break;
         if (zrc != Z_OK) break;
