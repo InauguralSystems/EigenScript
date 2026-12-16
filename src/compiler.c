@@ -3722,6 +3722,9 @@ static void compile_block(Compiler *c, ASTNode **stmts, int count) {
                     i + 1, count, stmts[i]->line,
                     depth_after - depth_before, depth_before, depth_after);
         }
+        /* A heap-cap stop (or the sandbox allowance) ends the block after a
+         * complete statement, which leaves the block's one value. */
+        if (eigs_compile_exhausted()) break;
         if (i + 1 < count) {
             check_discarded_interrogative(stmts[i]);
             emit(c, OP_POP, stmts[i]->line);
@@ -4412,8 +4415,21 @@ done:
     free(L.kinds);
 }
 
+static EigsChunk *compile_ast_unit(ASTNode *ast, Env *env, const char *src,
+                                   const char *file);
+
+/* The front-end depth lets the allocator turn a heap-cap hard stop inside
+ * compilation into a front-end stop (eigs_heap_compile_stop). */
 EigsChunk *compile_ast(ASTNode *ast, Env *env, const char *src,
                        const char *file) {
+    if (eigs_current) eigs_current->front_end_depth++;
+    EigsChunk *chunk = compile_ast_unit(ast, env, src, file);
+    if (eigs_current) eigs_current->front_end_depth--;
+    return chunk;
+}
+
+static EigsChunk *compile_ast_unit(ASTNode *ast, Env *env, const char *src,
+                                   const char *file) {
     EigsChunk *chunk = chunk_new("<module>");
     chunk->module_scope_writes = g_compile_import_toplevel != 0;
     /* #830: the arming below is compile-time evidence about THIS chunk, so

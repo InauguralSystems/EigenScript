@@ -248,15 +248,18 @@ fi
 # with status 1, never the out-of-memory exit (71).
 awk 'BEGIN{for(j=0;j<12000;j++) printf "define big_%d(a) as:\n    return a + %d\n", j, j}' > "$d/big.eigs"
 printf 'define small(a) as:\n    return a + 1\n' > "$d/small.eigs"
+# Nested statements: the same definitions inside one block.
+awk 'BEGIN{print "if true:"; for(j=0;j<2000;j++) printf "    define blk_%d(a) as:\n        return a + %d\n", j, j}' > "$d/block.eigs"
 # One statement: a 60,000-element list literal grows the parse tree
 # without crossing a statement boundary.
 awk 'BEGIN{printf "x is ["; for(j=0;j<60000;j++) printf "%d, ", j; print "0]"}' > "$d/one.eigs"
-for how in load_file eval import statement; do
+for how in load_file eval import statement block; do
     case $how in
         load_file) call="load_file of \"$d/big.eigs\"" ;;
         eval) call="eval of (read_text of \"$d/big.eigs\")" ;;
         import) call="import big" ;;
         statement) call="load_file of \"$d/one.eigs\"" ;;
+        block) call="load_file of \"$d/block.eigs\"" ;;
     esac
     cat > "$d/front.eigs" <<EIGS
 try:
@@ -295,8 +298,18 @@ fi
 out=$(EIGS_MAX_HEAP=4194304 "$bin" --json "$d/big.eigs" 2>&1)
 rc=$?
 sanitizer_check "$out" "main script JSON refusal"
-if [ "$rc" -ne 1 ] || ! grep -q '"code":"limit","kind":"runtime","message":"heap cap exceeded"' <<< "$out"; then
+if [ "$rc" -ne 1 ] || [ "$(grep -c . <<< "$out")" -ne 1 ] ||
+   ! grep -q '^{"version":1,"code":"limit","kind":"runtime","message":"heap cap exceeded"' <<< "$out"; then
     printf 'FAIL: main script JSON refusal (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+awk 'BEGIN{for(j=0;j<2000;j++) printf "define cmp_%d(a) as:\n    return a + %d\n", j, j}' > "$d/compile.eigs"
+out=$(EIGS_MAX_HEAP=4194304 "$bin" --json "$d/compile.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "compile-stage JSON refusal"
+if [ "$rc" -ne 1 ] || [ "$(grep -c . <<< "$out")" -ne 1 ] ||
+   ! grep -q '^{"version":1,"code":"limit"' <<< "$out"; then
+    printf 'FAIL: compile-stage JSON refusal is not one object (rc=%d)\n%s\n' "$rc" "$out"
     fail=1
 fi
 # sandbox_run source: the cap, not the sandbox's compile allowance.
@@ -339,6 +352,19 @@ rc=$?
 sanitizer_check "$out" "group table refusal"
 if [ "$rc" -ne 0 ] || [ "$(tail -n 1 <<< "$out")" != limit ]; then
     printf 'FAIL: group table refusal (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+
+# One expression whose bytecode outgrows the hard bound by itself (a
+# 4 MiB code-array resize at a 32 MiB cap): compilation finishes the
+# statement past the bound, then stops and raises instead of exiting.
+awk 'BEGIN{printf "define f() as:\n    return {"; for(j=0;j<60000;j++) printf "\"k%d\": %d, ", j, j; print "\"end\": 0}"}' > "$d/dictf.eigs"
+printf 'try:\n    load_file of "%s/dictf.eigs"\n    print of "loaded"\ncatch e:\n    print of e.kind\n' "$d" > "$d/front.eigs"
+out=$(EIGS_MAX_HEAP=33554432 "$bin" "$d/front.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "bytecode growth refusal"
+if [ "$rc" -ne 0 ] || [ "$(tail -n 1 <<< "$out")" != limit ]; then
+    printf 'FAIL: bytecode growth refusal (rc=%d)\n%s\n' "$rc" "$out"
     fail=1
 fi
 

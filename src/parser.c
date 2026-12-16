@@ -2107,7 +2107,16 @@ static ASTNode* parse_statement_inner(Parser *p) {
     return target;
 }
 
+static ASTNode *parse_unit(TokenList *tl);
+
 ASTNode* parse(TokenList *tl) {
+    if (eigs_current) eigs_current->front_end_depth++;
+    ASTNode *ast = parse_unit(tl);
+    if (eigs_current) eigs_current->front_end_depth--;
+    return ast;
+}
+
+static ASTNode *parse_unit(TokenList *tl) {
     Parser p = {0};
     p.tl = tl;
     p.pos = 0;

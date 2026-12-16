@@ -199,6 +199,20 @@ static inline uint64_t heap_compile_stop_level(void) {
         ? UINT64_MAX : heap_limit + HEAP_HARD_ROOM / 2;
 }
 
+/* Latch once per unit: the parser polls on every token. Say why once,
+ * for callers that only see a front-end error (REPL, embedding); the
+ * partial unit's own syntax errors are muted from here on. */
+static void compile_heap_latch(void) {
+    if (eigs_current->compile_heap_stop) return;
+    /* In --json mode the caller emits the one structured object. */
+    FILE *diag = eigs_current->state && eigs_current->state->json_diagnostics
+        ? NULL : eigs_diag_stream();
+    if (diag) fprintf(diag, "heap cap exceeded while compiling (EIGS_MAX_HEAP=%" PRIu64 ")\n",
+                      heap_limit);
+    eigs_current->compile_heap_stop = 1;
+    eigs_current->parse_errors++;
+}
+
 int eigs_heap_compile_stop(size_t growth) {
     pthread_once(&g_alloc_stats_once, alloc_stats_init);
     if (!heap_limit || !eigs_current) return 0;
@@ -206,16 +220,7 @@ int eigs_heap_compile_stop(size_t growth) {
     pthread_mutex_lock(&g_alloc_stats_lock);
     int over = growth > stop || g_alloc_stats_live > stop - growth;
     pthread_mutex_unlock(&g_alloc_stats_lock);
-    /* Latch once per unit: the parser polls on every token. Say why once,
-     * for callers that only see a front-end error (REPL, embedding); the
-     * partial unit's own syntax errors are muted from here on. */
-    if (over && !eigs_current->compile_heap_stop) {
-        FILE *diag = eigs_diag_stream();
-        if (diag) fprintf(diag, "heap cap exceeded while compiling (EIGS_MAX_HEAP=%" PRIu64 ")\n",
-                          heap_limit);
-        eigs_current->compile_heap_stop = 1;
-        eigs_current->parse_errors++;
-    }
+    if (over) compile_heap_latch();
     return over;
 }
 
@@ -242,10 +247,20 @@ static inline int heap_reserve(size_t size, size_t old) {
     if (!heap_limit) return 1;
     uint64_t hard = heap_limit > UINT64_MAX - HEAP_HARD_ROOM
         ? UINT64_MAX : heap_limit + HEAP_HARD_ROOM;
+    /* A front end cannot unwind here either, but it polls between tokens
+     * and statements. Let it finish the current one past the hard bound
+     * and stop it there, rather than exit (SPEC "Heap budget"). */
+    int front = eigs_current && eigs_current->front_end_depth;
     pthread_mutex_lock(&g_alloc_stats_lock);
-    int fits = size - old <= hard - g_alloc_stats_live - heap_reserved;
-    if (fits) heap_reserved += size - old;
+    /* A front end may have passed the bound: never let the room wrap. */
+    uint64_t used = g_alloc_stats_live + heap_reserved;
+    int fits = used <= hard && size - old <= hard - used;
+    if (fits || front) heap_reserved += size - old;
     pthread_mutex_unlock(&g_alloc_stats_lock);
+    if (!fits && front) {
+        compile_heap_latch();
+        return 1;
+    }
     return fits;
 }
 

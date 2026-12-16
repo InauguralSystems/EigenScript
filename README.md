@@ -308,7 +308,7 @@ Set `EIGS_MAX_HEAP=67108864` for a 64 MiB soft limit on tracked live
 allocations, excluding tape bookkeeping such as N-record encoding. See [Core limits](docs/reference/SPEC.md#core-limits) for
 coverage and how to catch a `limit` error. A handler gets 128 KiB of
 recovery room, up to 512 KiB across nested raises, and live requests never
-pass the limit by more than 8 MiB.
+pass the limit by more than 8 MiB outside compilation.
 
 ## The Language
 

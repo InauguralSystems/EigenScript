@@ -13,7 +13,8 @@ Set [`EIGS_MAX_HEAP`](../reference/SPEC.md#core-limits) in decimal bytes.
 A refusal first releases values the program no longer holds; cycle scans
 run on the first refusal and then at most once per 4 MiB of allocation.
 The handler gets 128 KiB of room past the limit, up to 512 KiB across
-nested raises, and live requests never pass the limit by more than 8 MiB.
+nested raises, and live requests never pass the limit by more than 8 MiB
+outside compilation.
 Tape bookkeeping, including the buffer for large recorded values, does not count toward the cap.
 An actual allocator failure still terminates the process.
 

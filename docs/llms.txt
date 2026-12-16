@@ -796,7 +796,7 @@ soft limit on tracked live requests. Zero or unset disables it. Catch
 program no longer holds; cycle scans run on the first refusal and then at
 most once per 4 MiB of allocation. A handler gets 128 KiB of room, up to
 512 KiB across nested raises, and live requests stay under the limit plus
-8 MiB. Oversized script or module source raises `limit` while compiling. This excludes
+8 MiB outside compilation. Oversized script or module source raises `limit` while compiling. This excludes
 stacks, tape bookkeeping (including N-record encoding) and other untracked allocations. The separate `sandbox_run` byte allowance counts cumulative
 growth and reports `sandbox` on exhaustion.
 

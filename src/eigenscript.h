@@ -1448,6 +1448,9 @@ struct EigsThread {
      * allocation or free left live bytes past the front-end stop level.
      * Lets the parser poll on every token without taking the lock. */
     int                  heap_over_stop;
+    /* Nonzero inside tokenize/parse/compile_ast. There a request past the
+     * hard heap bound stops the front end instead of exiting (alloc.c). */
+    int                  front_end_depth;
     size_t               sandbox_byte_max;   /* 0 = no budget */
     /* #965 (fix5): sticky run-level sandbox POLICY refusal, distinct from the
      * catch-clearable g_has_error flag and from sandbox_error_latched (which

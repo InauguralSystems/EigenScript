@@ -184,7 +184,9 @@ still running
   all recovery space and in-flight growth. A checked allocation that
   cannot fit even there follows the out-of-memory path (status 71),
   because the allocator cannot safely unwind arbitrary native code.
-  Optional storage can instead decline the request.
+  Optional storage can instead decline the request. Compilation is the
+  exception: it may finish the token or statement in progress past the
+  bound, then stops and raises `limit` as above.
   Capped execution disables JIT compilation. Tape bookkeeping, including N-record
   encoding and continuation buffers, is excluded from the budget. Values returned to the program by replay still count.
   Replay recomputes the check without a new tape event. With the same build,
