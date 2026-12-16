@@ -132,4 +132,18 @@ try:
 catch e:
     assert_eq of [e.kind, "value", "identity mismatch"]
 assert_eq of [(try_recv of right_ch)[1], 99, "other channel untouched"]
+# Each OS thread owns its own cooperative ready queue.
+define failing_thread() as:
+    local pending_child is task_spawn of (() => 13)
+    throw of {"code": 7}
+pending_main is task_spawn of (() => 42)
+failed_thread is spawn of failing_thread
+caught_thread is false
+try:
+    thread_join of failed_thread
+catch e:
+    caught_thread is true
+assert_true of [caught_thread, "thread failure reaches the joiner"]
+assert_true of [task_alive of pending_main, "other scheduler keeps its worker"]
+assert_eq of [task_join of pending_main, 42, "main worker remains joinable"]
 test_summary of null

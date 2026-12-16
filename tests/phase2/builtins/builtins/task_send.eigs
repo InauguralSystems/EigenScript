@@ -13,8 +13,8 @@ try:
 catch e:
     print of ["id-fraction", e.kind]
 try:
-    task_send of [t + 0.0, "lost"]
+    print of (task_send of [t + 0.0, "hello"])
 catch e:
     print of ["id-integral", e.kind]
-print of (task_send of [t, "hello"])
+    print of (task_send of [t, "hello"])
 print of (task_join of t)

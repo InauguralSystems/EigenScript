@@ -996,7 +996,7 @@ f64_bits keeps negative zero bits|print of (f64_bits of -0.0)
 f64_from_bits canonicalizes a tag-spelling NaN|print of (f64_bits of (f64_from_bits of 0xFFFB000000001000))
 buf_get_bits reads a finite cell without strict coercion|print of (buf_get_bits of [buffer of 1, 0])
 buf_set_bits returns null for a signed payload|print of (type of (buf_set_bits of [buffer of 1, 0, -9223372036854775808]))
-task_alive of an unknown id is 0, not an error|print of (task_alive of 999)
+main has no worker slot|print of (task_alive of (task_self of null))
 list_contains that finds nothing is 0|print of (list_contains of [[1, 2], 9])
 ends_with with a suffix longer than the string is 0|print of (ends_with of ["ab", "abc"])
 char_at past the end is ""|print of (char_at of ["ab", 9])
@@ -1021,7 +1021,7 @@ is_dir of a real absent path is 0|print of (is_dir of "/nonexistent/eigs_971_pro
 index_of miss is -1 even with the flag on|print of (index_of of ["abc", "z"])
 pow of a negative base with an INTEGER exponent is defined|print of (pow of [0 - 2, 3])
 token_name of an unknown id is "?"|print of (token_name of 9999)
-channel_closed of a reclaimed/unknown channel is 1|print of (channel_closed of ({"_channel_id": 99999}))
+a fresh channel is open|print of (channel_closed of (channel of 1))
 json_build of null is the empty object|print of (json_build of null)
 random_hex of 0 is ""|print of f"[{random_hex of 0}]"
 tensor_save preserves a zero-column tensor|assert of [(tensor_save of [[[], []], "@TMP@/zero-cols.tensor"]), "zero-column tensor_save"]

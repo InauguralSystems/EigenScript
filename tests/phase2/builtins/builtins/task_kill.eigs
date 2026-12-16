@@ -12,7 +12,7 @@ try:
 catch e:
     print of ["id-fraction", e.kind]
 try:
-    task_kill of (t + 0.0)
+    print of [task_alive of t, task_kill of (t + 0.0), task_alive of t]
 catch e:
     print of ["id-integral", e.kind]
-print of [task_alive of t, task_kill of t, task_alive of t]
+    print of [task_alive of t, task_kill of t, task_alive of t]

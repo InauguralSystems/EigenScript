@@ -12,8 +12,8 @@ try:
 catch e:
     print of ["id-fraction", e.kind]
 try:
-    task_detach of (t + 0.0)
+    d is task_detach of (t + 0.0)
 catch e:
     print of ["id-integral", e.kind]
-d is task_detach of t
+    d is task_detach of t
 print of [d, nt of d]

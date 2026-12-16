@@ -1705,7 +1705,13 @@ int main(void) {
                      kind ? kind : "", eigs_last_error_line(), message ? message : "", answer ? answer : "");
             eigs_value_release(r);
             eigs_clear_error();
-            if (!replay && (i == 5 || i == 6 || i == 9)) {
+            if (!replay && i == 9) {
+                /* The failed join escaped main, so this worker never ran. */
+                r = eigs_eval_string("(task_join of task_probe) == null");
+                CHECK(r && eigs_value_as_bool(r), "uncaught main error retires the worker");
+                eigs_value_release(r);
+            }
+            if (!replay && (i == 5 || i == 6)) {
                 r = eigs_eval_string(i == 5 ? "thread_join of thread_probe" : "task_join of task_probe");
                 CHECK(r && eigs_value_as_num(r) == 5, "original worker remains joinable");
                 eigs_value_release(r);

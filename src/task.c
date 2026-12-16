@@ -39,6 +39,10 @@ static void task_reap(Task *t);   /* #530 */
 
 typedef struct {
     int   ready[TASK_READY_MAX];  /* circular FIFO of runnable task ids (0=main) */
+    /* Handle slots are shared across OS threads. Remember the generation
+     * registered here so teardown cannot cancel a different scheduler's task
+     * even if a released slot has since been reused. */
+    uint32_t owned_gen[HANDLE_TABLE_SIZE];
     int   rhead, rcount;
     int   current;                /* running task id; 0 = main */
     int   live;                   /* spawned tasks not yet DONE/DEAD */
@@ -138,6 +142,12 @@ void task_sched_thread_free(void) {
 static Task *sched_lookup(TaskScheduler *s, int id) {
     if (id == 0) return &s->main_task;
     return (Task *)handle_lookup_slot(id, HANDLE_TASK);
+}
+
+static Task *sched_owned_task(TaskScheduler *s, int id) {
+    if (!s->owned_gen[id]) return NULL;
+    int why = 0;
+    return (Task *)handle_lookup(id, s->owned_gen[id], HANDLE_TASK, &why);
 }
 
 /* #493: does any worker still carry an uncaught-error death that no task_join
@@ -285,7 +295,10 @@ void task_sched_on_spawn(int id) {
      * tie-break makes the interleaving history-dependent. Spawn order is a
      * pure function of the run. Main is 0 (spawn_counter starts at 1). */
     Task *t = sched_lookup(s, id);
-    if (t) t->spawn_seq = ++s->spawn_counter;
+    if (t) {
+        s->owned_gen[id] = t->hgen;
+        t->spawn_seq = ++s->spawn_counter;
+    }
     sched_ready_push(s, id);
 }
 
@@ -492,7 +505,7 @@ int task_do_kill(int tid) {
         t->error_value = ev;
     }
     for (int i = 1; i < HANDLE_TABLE_SIZE; i++) {
-        Task *w = (Task *)handle_lookup_slot(i, HANDLE_TASK);
+        Task *w = sched_owned_task(s, i);
         if (w && w->state == TASK_SUSPENDED && w->join_target == tid &&
             w->join_target_gen == t->hgen)
             sched_ready_push(s, w->id);
@@ -578,8 +591,8 @@ static Value *task_start(Task *t) {
 /* Record a task that just finished (returned or errored) and wake any joiner
  * blocked on it. `r` is the value vm_run returned (NULL on suspend — not this
  * path). g_has_error distinguishes a normal end from an uncaught error. */
-/* #530: release a task's handle slot and free the struct. Only for tasks
- * nobody will join (detached) — a reaped id reads as unknown afterwards
+/* Release the slot of a detached task or an abandoned evaluation's
+ * cancelled task — a reaped id reads as unknown afterwards
  * (task_alive 0, task_join null) and the slot is immediately reusable. */
 static void task_reap(Task *t) {
     int id = t->id;
@@ -716,7 +729,7 @@ static void sched_finish(TaskScheduler *s, Task *t, Value *r) {
     /* Wake every task blocked on this one: enqueue it; on resume the join
      * builtin's placeholder gets overwritten with our result (or re-raise). */
     for (int i = 1; i < HANDLE_TABLE_SIZE; i++) {
-        Task *w = (Task *)handle_lookup_slot(i, HANDLE_TASK);
+        Task *w = sched_owned_task(s, i);
         if (w && w->state == TASK_SUSPENDED && w->join_target == t->id &&
             w->join_target_gen == t->hgen)
             sched_ready_push(s, w->id);
@@ -800,12 +813,12 @@ static Value *sched_stop_evaluation(TaskScheduler *s, Value *r) {
      * release environments and finally release the generation-checked
      * handle. Completed tasks from earlier evaluations remain joinable. */
     for (int id = 1; id < HANDLE_TABLE_SIZE; id++) {
-        Task *live = sched_lookup(s, id);
+        Task *live = sched_owned_task(s, id);
         if (!live || live->state == TASK_DONE || live->state == TASK_DEAD)
             continue;
         if (!task_do_kill(id)) continue;
         /* A detached victim is reaped by task_do_kill itself. */
-        Task *dead = sched_lookup(s, id);
+        Task *dead = sched_owned_task(s, id);
         if (dead) task_reap(dead);
     }
     sched_main_abandon(s);

@@ -215,6 +215,12 @@ def wrong_typed_args(args):
     choices = []
     for i in range(len(args) - 1, -1, -1):
         value = args[i]
+        # The task_send fixture must use main's tagged task_self value.
+        # A bare number is the wrong type even when numerically equal.
+        if value == 'main_id':
+            changed = args[:]
+            changed[i] = '0'
+            choices.append((changed, f'arg{i + 1}:task->number'))
         strings = list(re.finditer(r'"(?:[^"\\]|\\.)*"', value))
         if strings:
             m = strings[-1]
