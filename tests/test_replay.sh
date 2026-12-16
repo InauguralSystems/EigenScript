@@ -446,8 +446,12 @@ EOF
             fi
             EIGS_REPLAY_STRICT=1 EIGS_REPLAY="$TMPDIR/forced" "$EIGS" "$TMPDIR/order.eigs" > "$TMPDIR/out"
             cmp "$TMPDIR/live" "$TMPDIR/out"
+            EIGS_TRACE="$TMPDIR/again" EIGS_REPLAY_STRICT=1 EIGS_REPLAY="$TMPDIR/forced" \
+                "$EIGS" "$TMPDIR/order.eigs" > "$TMPDIR/out"
+            cmp "$TMPDIR/forced" "$TMPDIR/again"
         done
     done
+    if cmp -s "$TMPDIR/order.default" "$TMPDIR/order.off"; then exit 1; fi
 )
 check_dict_order
 if [ "$?" -eq 0 ]; then ok "dict order across seeds and tiers"; else fail "dict order across seeds and tiers"; fi

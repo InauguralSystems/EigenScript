@@ -19,7 +19,11 @@ EIGS_TRACE=one.tape "$bin" p.eigs > one.out
 EIGS_TRACE=two.tape "$bin" p.eigs > two.out
 cmp live.out one.out
 cmp live.out two.out
-cmp one.tape two.tape
+# Only the private key may differ across independent recordings.
+for capture in one two; do
+    sed -E '1s/^(V [0-9]+ [^ ]+) [0-9a-f]{32}$/\1/' "$capture.tape" > "$capture.compare"
+done
+cmp one.compare two.compare
 if grep -q ' http_post=' one.tape; then
     echo 'deterministic refusal incorrectly recorded an HTTP outcome' >&2
     exit 1
@@ -27,4 +31,4 @@ fi
 grep -q ' env_get=' one.tape
 EIGS_REPLAY=one.tape EIGS_REPLAY_STRICT=1 "$bin" p.eigs > replay.out
 cmp live.out replay.out
-printf 'http-decode-overflow: value; no HTTP outcome; two tapes identical; strict replay aligned\n'
+printf 'http-decode-overflow: value; no HTTP outcome; two tapes identical except for the dictionary key; strict replay aligned\n'

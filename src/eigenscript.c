@@ -3460,8 +3460,8 @@ static inline void sip_round(uint64_t *a, uint64_t *b, uint64_t *c, uint64_t *d)
     *c += *b; *b = sip_rotate(*b, 17) ^ *c; *c = sip_rotate(*c, 32);
 }
 
-/* SipHash-1-3 over exactly the bytes compared by strcmp. Only the bucket
- * index uses this result. Iteration, rendering and caches use dense slots. */
+/* SipHash-1-3 over exactly the bytes compared by strcmp. Only the hash
+ * tables use this result. Iteration, rendering and caches use dense slots. */
 static uint32_t bucket_hash(const char *name, const uint64_t key[2]) {
     uint64_t a = key[0] ^ UINT64_C(0x736f6d6570736575);
     uint64_t b = key[1] ^ UINT64_C(0x646f72616e646f6d);
@@ -4954,8 +4954,8 @@ static void env_hash_rebuild(EnvHash *ht, char **names, int count, const uint64_
  *
  * Fast path: when both the lookup name and stored name come from the
  * intern pool (env_intern_name), they're pointer-equal on match — no
- * strcmp needed. Falls back to strcmp for callers (e.g. dict.keys)
- * whose keys aren't routed through the intern pool. */
+ * strcmp needed. Dynamic probes and keys from different intern pools
+ * still require byte equality. */
 static int env_hash_find(const EnvHash *ht, const char *name, uint32_t h, char **names) {
     if (!ht->generations) return -1;
     int slot = h & ht->mask;

@@ -28,9 +28,13 @@ for prog in "$ROOT"/tests/jit_tape/*.eigs; do
         if ! cmp -s "$T/ref.out" "$T/$arm.out" || ! cmp -s "$T/ref.err" "$T/$arm.err"; then
             echo "jit_tape_diff: FAIL: $base $arm output differs from interpreter"; exit 1
         fi
-        if ! cmp -s "$T/ref.tape" "$T/$arm.tape"; then
+        # Compare every record, masking only the per-process header key.
+        for capture in ref "$arm"; do
+            sed -E '1s/^(V [0-9]+ [^ ]+) [0-9a-f]{32}$/\1/' "$T/$capture.tape" > "$T/$capture.compare" || exit 1
+        done
+        if ! cmp -s "$T/ref.compare" "$T/$arm.compare"; then
             echo "jit_tape_diff: FAIL: $base $arm tape differs from interpreter"
-            diff -u "$T/ref.tape" "$T/$arm.tape" >"$T/tape.diff" || true
+            diff -u "$T/ref.compare" "$T/$arm.compare" >"$T/tape.diff" || true
             sed -n '1,40p' "$T/tape.diff"
             exit 1
         fi

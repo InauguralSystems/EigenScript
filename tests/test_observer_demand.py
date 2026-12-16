@@ -42,7 +42,9 @@ print of (what is x)
     selective = tape.read_bytes()
     _, forced = run(mixed, EIGS_TRACE=str(tape), EIGS_OBS_FORCE="1")
     assert "obs-gate: observe-calls 4" in forced, forced
-    assert selective and tape.read_bytes() == selective
+    # Independent processes draw different dictionary keys.
+    header = rb"^(V [0-9]+ [^ \n]+ )[0-9a-f]{32}\n"
+    assert selective and re.sub(header, rb"\1\n", tape.read_bytes()) == re.sub(header, rb"\1\n", selective)
 
     answer, listing = run("""define settle as:
     x is 1.0
