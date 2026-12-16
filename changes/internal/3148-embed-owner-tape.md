@@ -1,0 +1,1 @@
+- Test coverage only for recorded callback ownership and global replacement. Runtime behavior is unchanged.
