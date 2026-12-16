@@ -814,8 +814,8 @@ fi
 
 # ---- #3112: the tape is private, and the recorded program cannot read the
 # live dictionary key from it ----
-file_mode() {  # octal permission bits, GNU or BSD stat
-    stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null
+file_mode() {  # the permission string from ls, e.g. -rw------- (portable)
+    ls -ln "$1" 2>/dev/null | cut -c1-10
 }
 cat > "$TMPDIR/p_mode.eigs" <<'EOF'
 print of "ok"
@@ -824,7 +824,7 @@ for mask in 022 000; do
     rm -f "$TMPDIR/mode.tape"
     MODE_OUT=$(umask "$mask"; EIGS_TRACE="$TMPDIR/mode.tape" "$EIGS" "$TMPDIR/p_mode.eigs" 2>&1); MODE_RC=$?
     MODE=$(file_mode "$TMPDIR/mode.tape")
-    if [ "$MODE_RC" = 0 ] && [ "$MODE_OUT" = ok ] && [ "$MODE" = 600 ]; then
+    if [ "$MODE_RC" = 0 ] && [ "$MODE_OUT" = ok ] && [ "$MODE" = -rw------- ]; then
         ok "tape created mode 0600 under umask $mask"
     else
         fail "tape mode under umask $mask" "rc=$MODE_RC mode=$MODE out=$MODE_OUT"
@@ -833,7 +833,7 @@ done
 : > "$TMPDIR/mode.tape"; chmod 644 "$TMPDIR/mode.tape"
 MODE_OUT=$(EIGS_TRACE="$TMPDIR/mode.tape" "$EIGS" "$TMPDIR/p_mode.eigs" 2>&1); MODE_RC=$?
 MODE=$(file_mode "$TMPDIR/mode.tape")
-if [ "$MODE_RC" = 0 ] && [ "$MODE" = 600 ] && head -1 "$TMPDIR/mode.tape" | grep -q '^V '; then
+if [ "$MODE_RC" = 0 ] && [ "$MODE" = -rw------- ] && head -1 "$TMPDIR/mode.tape" | grep -q '^V '; then
     ok "an existing 0644 tape file is narrowed to 0600 before recording"
 else
     fail "existing tape file mode" "rc=$MODE_RC mode=$MODE"
