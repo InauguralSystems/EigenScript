@@ -576,7 +576,9 @@ static double compute_entropy_impl(Value *v) {
             return sum / v->data.list.count + log2((double)v->data.list.count + 1.0);
         }
         case VAL_DICT: {
-            eigs_module_ns_sync(v);      /* #1057 whole-dict reader */
+            /* Observation can use local exports, but must never demand a
+             * foreign container just because the gate opened. */
+            eigs_module_ns_sync_keys(v);
             if (v->data.dict.count == 0) return 0.0;
             double sum = 0.0;
             DICT_FOR_EACH(v, i)
@@ -707,6 +709,9 @@ static int observer_eq_within_budget(Value *v, size_t *units, int depth) {
                 return 0;
         }
     } else if (v->type == VAL_DICT) {
+        /* Prepare nested mirrors too. Copy exactly the projection checked
+         * here, without refreshing bindings between the budget and copy. */
+        eigs_module_ns_sync_keys(v);
         DICT_FOR_EACH(v, i) {
             if (!observer_eq_charge(units, strlen(v->data.dict.keys[i]))) return 0;
             EIGS_VIEW(child);
@@ -817,9 +822,10 @@ typedef struct {
     int within_budget;
 } ObserverEqualitySnapshot;
 
-/* Prepare outside env_shared_fold_lock.  val_clone_for_send() deliberately
- * synchronizes module namespaces before copying them, which takes the same
- * non-recursive g_module_env_lock used by the shared observer fold. */
+static Value *observer_clone_prepared(Value *v);
+
+/* Prepare outside env_shared_fold_lock. Refreshing namespace mirrors in
+ * the budget walk takes the same non-recursive module lock. */
 static ObserverEqualitySnapshot observer_equality_snapshot(Value *v) {
     ObserverEqualitySnapshot out = {0};
     if (v && (v->type == VAL_FN || v->type == VAL_BUILTIN)) {
@@ -829,7 +835,7 @@ static ObserverEqualitySnapshot observer_equality_snapshot(Value *v) {
     size_t units = 0;
     if (!observer_eq_within_budget(v, &units, 0)) return out;
     out.within_budget = 1;
-    out.snapshot = val_clone_for_send(v);
+    out.snapshot = observer_clone_prepared(v);
     return out;
 }
 
@@ -874,7 +880,7 @@ static void observer_slot_record_equality(ObserverSlot *s,
  * thread can mutate the binding while this fold runs.  Keep the old direct
  * fold there, including making the snapshot only when the equality channel
  * actually accepts the value.  The shared path above must instead prepare
- * before taking env_shared_fold_lock (module cloning can take its lock). */
+ * before taking env_shared_fold_lock (namespace refresh can take its lock). */
 static void observer_slot_record_equality_local(ObserverSlot *s, Value *v) {
     int n = obs_win(s);
     s->eq_seen = 1;
@@ -899,7 +905,7 @@ static void observer_slot_record_equality_local(ObserverSlot *s, Value *v) {
         observer_slot_record_eq_bit(s, n, s->eq_last &&
                                     values_equal_for_observation(s->eq_last,
                                                                  v, 0));
-    Value *snapshot = val_clone_for_send(v);
+    Value *snapshot = observer_clone_prepared(v);
     val_decref(s->eq_last);
     s->eq_last = snapshot;
     s->eq_identity_last = NULL;
@@ -3603,6 +3609,7 @@ typedef struct {
     Value dict;
     int id;
     uint32_t gen;
+    int reader_view;
 } ResourceHandle;
 
 /* Only tagged dictionaries have the extended allocation. */
@@ -3615,6 +3622,7 @@ static Value *resource_dict(HandleType kind, int id, uint32_t gen, int capacity)
     ResourceHandle *h = (ResourceHandle *)d;
     h->id = id;
     h->gen = gen;
+    h->reader_view = 0;
     return mark_handle(d, kind);
 }
 
@@ -3682,10 +3690,23 @@ Value *value_reader_view(Value *v) {
     }
     if (v->type == VAL_DICT && v->handle_kind) {
         ResourceHandle *h = (ResourceHandle *)v;
-        return make_resource_handle(resource_kind(h), h->id, h->gen);
+        Value *view = make_resource_handle(resource_kind(h), h->id, h->gen);
+        ((ResourceHandle *)view)->reader_view = 1;
+        return view;
     }
     value_require_owner(v);
     return NULL;
+}
+
+/* A miss on a rebuilt view cannot distinguish an absent key from an
+ * owner-local field. Only language reads diagnose it, never presence probes. */
+void resource_member_error(const Value *dict, const char *key, int line) {
+    const ResourceHandle *h = (const ResourceHandle *)dict;
+    if (!h->reader_view) return;
+    HandleType kind = resource_kind(h);
+    const char *name = kind == HANDLE_CHANNEL ? "channel" :
+                       kind == HANDLE_THREAD ? "thread" : "store";
+    rt_error(EK_VALUE, line, "%s handle field '%s' is unavailable in this thread", name, key);
 }
 
 /* A counted load from a captured environment is the ingress for
@@ -3963,10 +3984,9 @@ static EigsSlot module_ns_project(Value *d, Env *e, const char *key, uint32_t h,
     if (ei >= 0) slot_incref(s);       /* pin across the unlock */
     env_shared_unlock(e);
     /* A module may export a mutable value. Check its pinned binding
-     * before installing anything in this thread's private mirror. A reader
-     * of names only (keys, len, truthiness) never touches the value, so a
-     * foreign export enters the mirror as null: every value reader syncs or
-     * projects again and raises then (#3109). */
+     * before installing anything in this thread's private mirror. Name queries
+     * and observer snapshots use null for foreign containers. Explicit
+     * value reads project again and enforce ownership. */
     if (ei >= 0 && keys_only && slot_is_ptr(s) && value_foreign(slot_as_ptr(s))) {
         slot_decref(s);
         s = slot_null();
@@ -4042,8 +4062,8 @@ void eigs_module_ns_sync(Value *dict) {
     module_ns_sync_ex(dict, 0);
 }
 
-/* For readers of the NAMES only: `keys`, `len`, truthiness. A worker may
- * list a module that exports a container it cannot read (#3109). */
+/* Name queries and observers retain readable exports and mask foreign
+ * containers. Neither operation grants access to an export's contents. */
 void eigs_module_ns_sync_keys(Value *dict) {
     module_ns_sync_ex(dict, 1);
 }
@@ -4287,7 +4307,7 @@ const char *dict_assignment_key(Value *dict, Value *key, int line) {
  * the creating attachment. This does not permit cross-state Value transfer. */
 
 #define CHAN_CLONE_MAX_DEPTH 64
-static Value *chan_clone_rec(Value *v, int depth, int *failed) {
+static Value *chan_clone_rec(Value *v, int depth, int *failed, int prepared) {
     if (!v) return make_null();
     /* Local observer snapshots may share a deep tail. No such edge
      * may cross an OS thread boundary. */
@@ -4315,24 +4335,23 @@ static Value *chan_clone_rec(Value *v, int depth, int *failed) {
             Value *out = make_list_heap(n > 0 ? n : 1);
             for (int i = 0; i < n; i++) {
                 EIGS_VIEW(child_view);
-                Value *ce = chan_clone_rec(list_get_view(v, i, &child_view), depth + 1, failed);
+                Value *ce = chan_clone_rec(list_get_view(v, i, &child_view), depth + 1, failed, prepared);
                 list_append(out, ce);   /* increfs */
                 val_decref(ce);         /* drop birth ref */
             }
             return out;
         }
         case VAL_DICT: {
-            /* #1057: a namespace crossing a channel is snapshotted (the
-             * module env is not shared across the transfer) — refresh it
-             * first so the snapshot is the module's CURRENT state. */
-            eigs_module_ns_sync(v);
+            /* Transfers require current values. Observer copies use the
+             * thread-local mirror already checked by the budget walk. */
+            if (!prepared) eigs_module_ns_sync(v);
             int capacity = v->data.dict.count > 0 ? v->data.dict.count : 8;
             ResourceHandle *h = v->handle_kind ? (ResourceHandle *)v : NULL;
             Value *out = h ? resource_dict(resource_kind(h), h->id, h->gen, capacity)
                            : make_dict(capacity);
             DICT_FOR_EACH(v, i) {
                 EIGS_VIEW(child_view);
-                Value *cv = chan_clone_rec(dict_value_get_view(v, i, &child_view), depth + 1, failed);
+                Value *cv = chan_clone_rec(dict_value_get_view(v, i, &child_view), depth + 1, failed, prepared);
                 dict_set_owned(out, v->data.dict.keys[i], cv);  /* consumes cv */
             }
             /* Rehome keys from the (thread-local, soon-freed) intern table to
@@ -4394,16 +4413,21 @@ static Value *chan_clone_rec(Value *v, int depth, int *failed) {
     return v;
 }
 
-/* Local copies for cooperative tasks and observer snapshots. */
+/* The budget walk prepared every namespace in this graph. */
+static Value *observer_clone_prepared(Value *v) {
+    return chan_clone_rec(v, 0, NULL, 1);
+}
+
+/* Local copies for cooperative tasks require a full namespace refresh. */
 Value *val_clone_for_send(Value *v) {
-    return chan_clone_rec(v, 0, NULL);
+    return chan_clone_rec(v, 0, NULL, 0);
 }
 
 Value *value_copy_for_thread(Value *v) {
     /* Defer the raise until traversal has finished. The source can be
      * the worker's current throw payload, which rt_error releases. */
     int failed = 0;
-    Value *out = chan_clone_rec(v, 0, &failed);
+    Value *out = chan_clone_rec(v, 0, &failed, 0);
     if (!failed) return out;
     val_decref(out);
     rt_error(EK_VALUE, 0, "thread transfer: cyclic or excessively deep value");

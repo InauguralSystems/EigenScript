@@ -3371,8 +3371,11 @@ depth 64 raises `value`. Only the owner thread may access a list, dict,
 byte buffer, numeric buffer or text builder. A foreign access raises
 `value` naming the kind and owner. That includes a container in the
 constant pool of a `vm_run_bytecode` function and one a host function
-returns (#3109). The
-executable kind-by-kind contract is in `docs/reference/CONCURRENCY.md`.
+returns (#3109).
+A captured resource handle exposes its resource fields in a fresh worker
+view. Reading a missing field on that view raises `value`, even if the
+owner added the field to its own dictionary.
+The executable kind-by-kind contract is in `docs/reference/CONCURRENCY.md`.
 
 ```eigenscript
 ch is channel of null

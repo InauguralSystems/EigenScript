@@ -1,6 +1,9 @@
 # #3109: `keys of M` in a worker must not raise because module M exports a
 # container. Names cross threads; the container's value does not.
 import ck_mod
+define local_names() as:
+    m is ck_mod
+    return keys of m
 define names() as:
     return [keys of ck_mod, len of ck_mod, ck_mod.count]
 define vals() as:
@@ -23,8 +26,6 @@ define both() as:
         return e.message
 define one_view_of(m) as:
     # One namespace object: keys first, then every value read on THAT object.
-    # (A parameter, not `m is ck_mod`: with the observer gate forced open the
-    # assignment's snapshot reads the values and raises first, #3123.)
     out is [keys of m]
     try:
         append of [out, m.data]
@@ -48,6 +49,8 @@ define one_view() as:
 define set_data() as:
     ck_mod.data is [9, 9]
     return 0
+local_keys is thread_join of (spawn of local_names)
+assert of [local_keys == ["data", "count"], "worker binds namespace"]
 n is thread_join of (spawn of names)
 assert of [n[0] == ["data", "count"], "worker keys"]
 assert of [n[1] == 2, "worker len"]

@@ -444,6 +444,7 @@ vm_dict_slot_cached(Value *dict, const char *key, uint32_t h) {
         dict_cache_insert(dict, h, idx);
         return dict_value_slot(dict, idx);
     }
+    if (dict->handle_kind) resource_member_error(dict, key, g_vm.current_line);
     return slot_null();
 }
 

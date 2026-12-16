@@ -60,7 +60,19 @@ the payload can drop a `null` job. Both a worker pool and a manual
 consumer can finish queued work after `close_channel`.
 
 A captured resource handle gives each thread its own dictionary view
-of the same resource. Within a runtime, `store_get`, `store_put` and
+of the same resource. A worker rebuilds a captured channel, thread or
+store handle from its immutable identity. Extra fields stay local to the
+dictionary where they were written. A dot or bracket read of a missing
+field on the rebuilt view raises `value` naming the handle kind and field.
+The worker cannot safely inspect the owner's dictionary to distinguish
+an extra field from one that never existed. Pass the extra data as a
+spawn argument when the worker needs it.
+
+Binding a module namespace and listing its names work even when an export
+belongs to another thread. Observer snapshots represent foreign containers
+as null. Reading the export itself still checks ownership.
+
+Within a runtime, `store_get`, `store_put` and
 `store_close` run one operation at a time. A read followed by a write
 is still two operations. Use a single worker to serialize a whole update.
 
