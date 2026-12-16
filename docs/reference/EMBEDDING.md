@@ -665,7 +665,8 @@ through lifetime metadata, never through repeated numeric IDs.
 An installed memory tape suspends the file replay context as a whole. Clearing
 memory restores the file's cursor, queued values, parser buffer, bindings and
 strictness; it neither rewinds nor takes data from the memory source. A refused
-memory replacement leaves the active context untouched. The current tape grammar
+memory replacement leaves the active context untouched and reports the reason
+through `eigs_last_error_message()` on the attached state. The current tape grammar
 and older-format refusal rule are documented in `docs/reference/TRACE.md`.
 
 A function registered with `eigs_register_function` records one N record

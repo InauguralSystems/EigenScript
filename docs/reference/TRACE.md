@@ -863,6 +863,10 @@ and replay, cycle back-edges, weak references and runtime handles become
 `null`. The runtime tags channel, thread and store dictionaries and numeric
 task and socket handles when it creates them. Matching keys or numbers in
 user data do not confer a handle type.
+`task_join` requires a tagged task handle from `task_spawn` or `task_self`.
+`recv` requires a tagged channel handle from `channel`. Arithmetic on a task
+ID or rebuilding a channel dictionary loses the tag. Passing that data to
+these operations raises `type_mismatch` before lookup in every mode.
 These substitutions affect the catch value only. Replay consumes one input,
 raises at the callback site without invoking the host, and leaves the
 next input for the next call. Only successful returns are checked against

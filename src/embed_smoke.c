@@ -591,6 +591,12 @@ static EigsValue *raise_probe(EigsValue *arg) {
                                     "throw of {\"code\": 7, \"w\": weak_ref of weak_target}");
     case 9: return eigs_eval_string("throw of {\"code\": 7, \"data\": "
                                     "{\"_channel_id\": 1, \"_channel_gen\": 2, \"note\": \"ok\"}}");
+    case 10: return eigs_eval_string("task_probe is task_spawn of (() => 5)\n"
+                                     "throw of {\"code\": 7, \"t\": task_probe + 0}");
+    case 11: return eigs_eval_string("channel_probe is channel of 1\n"
+                                     "send of [channel_probe, 41]\n"
+                                     "throw of {\"code\": 7, \"ch\": {\"_channel_id\": channel_probe._channel_id, "
+                                     "\"_channel_gen\": channel_probe._channel_gen}}");
     default:
         (void)eigs_value_buffer_get(NULL, 0);
         return NULL;
@@ -1663,7 +1669,9 @@ int main(void) {
         "try:\n    raise_probe of 6\ncatch e:\n    str of ([e.kind, e.message, e.code, e.th])",
         "try:\n    raise_probe of 7\ncatch e:\n    str of ([e.kind, e.message, e.code, e.task])",
         "try:\n    raise_probe of 8\ncatch e:\n    str of ([e.kind, e.message, e.code, e.w])",
-        "try:\n    raise_probe of 9\ncatch e:\n    str of ([e.code, e.data._channel_id, e.data._channel_gen, e.data.note])"
+        "try:\n    raise_probe of 9\ncatch e:\n    str of ([e.code, e.data._channel_id, e.data._channel_gen, e.data.note])",
+        "try:\n    raise_probe of 10\ncatch e:\n    task_join of e.t",
+        "try:\n    raise_probe of 11\ncatch e:\n    recv of e.ch"
     };
     for (size_t i = 0; i < sizeof raises / sizeof raises[0]; ++i) {
         char observed[2][2048];
@@ -1680,6 +1688,10 @@ int main(void) {
             const char *answer = r ? eigs_value_as_string(r) : NULL;
             if (i == 0) {
                 CHECK(answer && !strcmp(answer, "[null, null, 7, \"fn\"]"), "opaque throw preserves siblings and type");
+            } else if (i == 9 || i == 10) {
+                CHECK(!r && kind && !strcmp(kind, "type_mismatch") && message &&
+                      strstr(message, i == 9 ? "tagged task handle" : "tagged channel handle"),
+                      "reconstructed handles are data in both modes");
             } else if (i == 8) {
                 CHECK(answer && !strcmp(answer, "[7, 1, 2, \"ok\"]"), "user keys survive both tiers");
             } else if (i >= 3) {
@@ -1693,12 +1705,12 @@ int main(void) {
                      kind ? kind : "", eigs_last_error_line(), message ? message : "", answer ? answer : "");
             eigs_value_release(r);
             eigs_clear_error();
-            if (!replay && (i == 5 || i == 6)) {
+            if (!replay && (i == 5 || i == 6 || i == 9)) {
                 r = eigs_eval_string(i == 5 ? "thread_join of thread_probe" : "task_join of task_probe");
                 CHECK(r && eigs_value_as_num(r) == 5, "original worker remains joinable");
                 eigs_value_release(r);
             }
-            if (!replay && i == 4) {
+            if (!replay && (i == 4 || i == 10)) {
                 r = eigs_eval_string("received_probe is recv of channel_probe\n"
                                      "close_channel of channel_probe\nreceived_probe == [true, 41]");
                 CHECK(r && eigs_value_as_bool(r), "original channel delivers the queued value");
@@ -1706,6 +1718,10 @@ int main(void) {
                 CHECK(g_tape_len >= 5 && !memcmp(g_tape, "V 15 ", 5), "raise tape version");
                 g_tape[3] = '4';
                 CHECK(!eigs_set_replay_tape(g_tape, g_tape_len, 0), "refuse stale handle encoding");
+                CHECK(eigs_last_error_message() &&
+                      strstr(eigs_last_error_message(), "tape format v14, this binary reads v15"),
+                      "embedder sees the version refusal");
+                eigs_clear_error();
                 g_tape[3] = '5';
             }
         }
@@ -2345,6 +2361,22 @@ int main(void) {
     eigs_value_release(r);
 
     eigs_close(st);
+    /* Each run owns a fresh handle table, so replay starts without any
+     * outstanding resources from recording. */
+    g_tape_len = 0;
+    for (int mode = 0; mode < 3; ++mode) {
+        st = eigs_open();
+        if (mode == 1) eigs_set_trace_sink(tape_sink, NULL);
+        if (mode == 2) CHECK(eigs_set_replay_tape(g_tape, g_tape_len, 0), "install task throw tape");
+        r = eigs_eval_string("t is task_spawn of (() => 1)\nthrow of {\"code\": 7}");
+        CHECK(!r && eigs_has_error() && eigs_last_error_line() == 2 &&
+              eigs_last_error_message() && !strcmp(eigs_last_error_message(), "{\"code\": 7}"),
+              "main throw survives worker drain");
+        eigs_value_release(r);
+        if (mode == 1) eigs_set_trace_sink(NULL, NULL);
+        if (mode == 2) eigs_set_replay_tape(NULL, 0, 0);
+        eigs_close(st);
+    }
     test_worker_exit_lifecycle();
 
     if (failures == 0) {

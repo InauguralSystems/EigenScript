@@ -1893,22 +1893,34 @@ static int label_valid(const char *p, const char *end) {
     return 1;
 }
 
+/* Keep the full stderr diagnostic. A memory installer also needs a copy
+ * to raise after releasing the tape lock and freeing the candidate. */
+#define PREFLIGHT_ERROR(out, ...) do {                                  \
+    fprintf(stderr, __VA_ARGS__);                                       \
+    TraceRefusal *dest = (out);                                         \
+    if (dest) {                                                         \
+        snprintf(dest->text, sizeof dest->text, __VA_ARGS__);           \
+        char *newline_at = strchr(dest->text, '\n');                    \
+        if (newline_at) *newline_at = 0;                                \
+    }                                                                   \
+} while (0)
+
 /* Field syntax shared by both passes, including the in-memory installer.
  * Parse unsigned decimal fields in the spelling produced by the writer. */
-int trace_parse_record(const char *line, TraceRecord *row, const char *reader) {
+static int parse_record_checked(const char *line, TraceRecord *row, const char *reader, TraceRefusal *reason) {
     const char *p, *sep;
     uint64_t number, serial;
     TraceAssociation association;
     const char *action = strcmp(reader, "step") == 0 ? "step" : "replay";
     if (!*line || !strchr("BLASNC", *line)) {
-        fprintf(stderr, "%s: unknown tape record '%s'; refusing to %s\n",
+        PREFLIGHT_ERROR(reason, "%s: unknown tape record '%s'; refusing to %s\n",
                 reader, line, action);
         return 0;
     }
     p = line + 2;
     if (line[1] != ' ' || !record_number(&p, &row->id) ||
         *p++ != ' ' || !*p) {
-        fprintf(stderr, "%s: malformed v%d stream id in record '%s'; refusing to %s\n",
+        PREFLIGHT_ERROR(reason, "%s: malformed v%d stream id in record '%s'; refusing to %s\n",
                 reader, TRACE_FORMAT_VERSION, line, action);
         return 0;
     }
@@ -1940,9 +1952,13 @@ int trace_parse_record(const char *line, TraceRecord *row, const char *reader) {
         case 'C':
             return 1;
     }
-    fprintf(stderr, "%s: malformed %c record '%s'; refusing to %s\n", reader,
+    PREFLIGHT_ERROR(reason, "%s: malformed %c record '%s'; refusing to %s\n", reader,
             *line, line, action);
     return 0;
+}
+
+int trace_parse_record(const char *line, TraceRecord *row, const char *reader) {
+    return parse_record_checked(line, row, reader, NULL);
 }
 
 static int replay_record_prefix(ReplayContext *ctx, char kind, uint64_t *id, char **payload) {
@@ -2216,10 +2232,10 @@ int trace_replay_refuse_off_owner(const char *fn) {
 
 /* Context-local parser functions never borrow the active source's buffer. */
 static int read_tape_line(ReplayContext *ctx);
-static int replay_check_sessions(ReplayContext *ctx, int require_end);
-static int replay_vline_ok(ReplayContext *ctx);
+static int replay_check_sessions(ReplayContext *ctx, int require_end, TraceRefusal *reason);
+static int replay_vline_ok(ReplayContext *ctx, TraceRefusal *reason);
 
-int trace_set_replay_mem(const char *bytes, size_t len, int strict) {
+int trace_set_replay_mem(const char *bytes, size_t len, int strict, TraceRefusal *reason) {
     tape_lock();
     if (!bytes) {
         ReplayContext *old = g_replay_memory;
@@ -2245,7 +2261,7 @@ int trace_set_replay_mem(const char *bytes, size_t len, int strict) {
     candidate->raise_on_refusal = 1;
     /* Validate only on the candidate. Failure must preserve the active
      * source, cursor, pending values, claims and strictness. */
-    if (!replay_check_sessions(candidate, 0)) {
+    if (!replay_check_sessions(candidate, 0, reason)) {
         replay_context_free(candidate);
         tape_unlock();
         return 0;
@@ -2306,7 +2322,7 @@ static void trace_replay_init(void) {
         replay_context_free(ctx);
         _exit(3);
     }
-    if (!replay_check_sessions(ctx, 1)) {
+    if (!replay_check_sessions(ctx, 1, NULL)) {
         replay_context_free(ctx);
         _exit(3);
     }
@@ -2365,17 +2381,17 @@ static int read_tape_line(ReplayContext *ctx) {
  * binary. One rule, no migration path: format AND runtime version must
  * match exactly, else the tape is refused with the reason on stderr.
  * (The tape is plain text — a deliberate override is editing line 1.) */
-static int replay_vline_ok(ReplayContext *ctx) {
+static int replay_vline_ok(ReplayContext *ctx, TraceRefusal *reason) {
     const char *p = ctx->line;
     if (p[0] != 'V' || p[1] != ' ') {
         if (p[0] == 'V') {
             /* A V-shaped line that isn't `V ` is a torn/corrupted header
              * (truncated journal write), not a missing one. */
-            fprintf(stderr, "trace: malformed tape version header '%s'; "
+            PREFLIGHT_ERROR(reason, "trace: malformed tape version header '%s'; "
                     "refusing to replay (docs/reference/TRACE.md)\n", p);
             return 0;
         }
-        fprintf(stderr, "trace: tape has no version header — recorded by a "
+        PREFLIGHT_ERROR(reason, "trace: tape has no version header — recorded by a "
                 "pre-versioning EigenScript or not a tape; refusing to "
                 "replay (docs/reference/TRACE.md)\n");
         return 0;
@@ -2383,19 +2399,19 @@ static int replay_vline_ok(ReplayContext *ctx) {
     char *end = NULL;
     long fmt = strtol(p + 2, &end, 10);
     if (p[2] < '0' || p[2] > '9' || (p[2] == '0' && end != p + 3) || *end != ' ') {
-        fprintf(stderr, "trace: malformed tape version header '%s'; "
+        PREFLIGHT_ERROR(reason, "trace: malformed tape version header '%s'; "
                 "refusing to replay (docs/reference/TRACE.md)\n", p);
         return 0;
     }
     if (fmt != TRACE_FORMAT_VERSION) {
-        fprintf(stderr, "trace: tape format v%ld, this binary reads v%d — "
+        PREFLIGHT_ERROR(reason, "trace: tape format v%ld, this binary reads v%d — "
                 "refusing to replay; re-record on this version "
                 "(docs/reference/TRACE.md)\n", fmt, TRACE_FORMAT_VERSION);
         return 0;
     }
     const char *ver = end + 1;
     if (strcmp(ver, EIGENSCRIPT_VERSION) != 0) {
-        fprintf(stderr, "trace: tape recorded on EigenScript %s, this binary "
+        PREFLIGHT_ERROR(reason, "trace: tape recorded on EigenScript %s, this binary "
                 "is %s — refusing to replay; a tape is valid only for the "
                 "version that recorded it (docs/reference/TRACE.md)\n",
                 ver, EIGENSCRIPT_VERSION);
@@ -2439,7 +2455,7 @@ static const char *trace_frame_start(const char *encoded, size_t *total, size_t 
 int trace_session_check(TraceSessions *s, const char *line, size_t len, int newline) {
     size_t visible = line ? strlen(line) : 0;
     if (visible != len) {
-        fprintf(stderr, "%s: NUL byte in tape record '%s' at byte %zu\n",
+        PREFLIGHT_ERROR(s->refusal, "%s: NUL byte in tape record '%s' at byte %zu\n",
                 s->reader, line, visible);
         return 0;
     }
@@ -2450,12 +2466,12 @@ int trace_session_check(TraceSessions *s, const char *line, size_t len, int newl
         s->session_index++;
         s->ended = 0;
     } else if (s->ended) {
-        fprintf(stderr, "%s: cut tape session %zu: record after end\n", s->reader, s->session_index);
+        PREFLIGHT_ERROR(s->refusal, "%s: cut tape session %zu: record after end\n", s->reader, s->session_index);
         return 0;
     }
     if (!newline) {
         if (s->require_end) goto cut;
-        fprintf(stderr, "%s: torn last record in tape session %zu: '%s'\n",
+        PREFLIGHT_ERROR(s->refusal, "%s: torn last record in tape session %zu: '%s'\n",
                 s->reader, s->session_index, line);
         return 0;
     }
@@ -2463,7 +2479,7 @@ int trace_session_check(TraceSessions *s, const char *line, size_t len, int newl
     if (*line == 'V') return 1;   /* version checked by the caller */
     if (*line == 'E') {
         if (len != 1) {
-            fprintf(stderr, "%s: malformed end record '%s' in tape session %zu\n",
+            PREFLIGHT_ERROR(s->refusal, "%s: malformed end record '%s' in tape session %zu\n",
                     s->reader, line, s->session_index);
             return 0;
         }
@@ -2471,7 +2487,7 @@ int trace_session_check(TraceSessions *s, const char *line, size_t len, int newl
         return 1;
     }
     TraceRecord row;
-    if (!trace_parse_record(line, &row, s->reader)) return 0;
+    if (!parse_record_checked(line, &row, s->reader, s->refusal)) return 0;
     if (*line == 'C') {
         size_t part = len - row.payload;
         if (row.id != s->continuation_id || part > s->remaining || part > TRACE_NONDET_MAX)
@@ -2495,26 +2511,26 @@ int trace_session_check(TraceSessions *s, const char *line, size_t len, int newl
     }
     return 1;
 bad_chunk:
-    fprintf(stderr, "%s: malformed v%d framed N value at '%s'; refusing to %s\n",
+    PREFLIGHT_ERROR(s->refusal, "%s: malformed v%d framed N value at '%s'; refusing to %s\n",
             s->reader, TRACE_FORMAT_VERSION, line ? line : "EOF",
             strcmp(s->reader, "step") == 0 ? "step" : "replay");
     return 0;
 cut:
-    fprintf(stderr, "%s: cut tape session %zu: missing end record\n", s->reader, s->session_index);
+    PREFLIGHT_ERROR(s->refusal, "%s: cut tape session %zu: missing end record\n", s->reader, s->session_index);
     return 0;
 }
 
 /* Check the whole journal, then leave the cursor just past the first
  * header. The normal scanner still advances only at an explicit V. */
-static int replay_check_sessions(ReplayContext *ctx, int require_end) {
-    TraceSessions sessions = {.reader = "trace", .require_end = require_end};
+static int replay_check_sessions(ReplayContext *ctx, int require_end, TraceRefusal *reason) {
+    TraceSessions sessions = {.reader = "trace", .refusal = reason, .require_end = require_end};
     size_t body = 0;
 #if !EIGENSCRIPT_FREESTANDING
     fpos_t pos;
 #endif
     int n;
     while ((n = read_tape_line(ctx)) >= 0) {
-        if (ctx->newline && (!sessions.session_index || ctx->line[0] == 'V') && !replay_vline_ok(ctx))
+        if (ctx->newline && (!sessions.session_index || ctx->line[0] == 'V') && !replay_vline_ok(ctx, reason))
             return 0;
         if (!sessions.session_index) {
             body = ctx->memory_pos;
@@ -2527,7 +2543,7 @@ static int replay_check_sessions(ReplayContext *ctx, int require_end) {
     }
     if (ctx->read_failed) goto io_error;
     if (!sessions.session_index) {
-        fprintf(stderr, "trace: empty replay tape (cut tape session 1) — refusing to replay "
+        PREFLIGHT_ERROR(reason, "trace: empty replay tape (cut tape session 1) — refusing to replay "
                 "(docs/reference/TRACE.md)\n");
         return 0;
     }
@@ -2538,9 +2554,11 @@ static int replay_check_sessions(ReplayContext *ctx, int require_end) {
     ctx->memory_pos = body;
     return 1;
 io_error:
-    fprintf(stderr, "trace: cannot read replay tape — refusing to replay\n");
+    PREFLIGHT_ERROR(reason, "trace: cannot read replay tape — refusing to replay\n");
     return 0;
 }
+
+#undef PREFLIGHT_ERROR
 
 /* Un-escape a tape-format quoted string in place. Reads the byte stream
  * starting at `*p` (which must point one past the opening quote), writes
@@ -2891,7 +2909,7 @@ static int replay_scan_locked(ReplayContext *ctx) {
         int len = read_tape_line(ctx);
         if (len < 0) { ctx->eof = !ctx->read_failed; return 0; }
         if (len && ctx->line[0] == 'V') {
-            if (!replay_vline_ok(ctx)) {
+            if (!replay_vline_ok(ctx, NULL)) {
                 /* replay_vline_ok has printed why. */
                 if (ctx->raise_on_refusal)
                     return replay_refuse(ctx, "malformed v%d version record '%s'; refusing to replay",

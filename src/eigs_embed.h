@@ -290,7 +290,8 @@ int            eigs_value_buffer_set(EigsValue *v, int i, double x); /* OOB: -1 
  * REFUSED: a tape whose version headers are missing, torn, or don't
  * match this runtime (format and version both) is never installed —
  * version-and-reject, no migration (#411, docs/reference/TRACE.md; reason goes to
- * stderr). EVERY session header in a concatenated journal is validated
+ * stderr and eigs_last_error_message() on the attached state).
+ * Every session header in a concatenated journal is validated
  * at install time, so refusal always happens here, not mid-eval. The
  * call is atomic: on any 0 return the previously installed tape (and
  * its strict mode) survives untouched. An empty journal is refused —

@@ -56,10 +56,13 @@ typedef struct {
 } TraceRecord;
 int trace_parse_record(const char *line, TraceRecord *row, const char *reader);
 
+typedef struct { char text[512]; } TraceRefusal;
+
 /* #2487: validate every session before replay or stepping. Call once
  * per line (excluding the newline), then with line == NULL at EOF.
  * Sinks may omit E. A present E always closes the session. */
 typedef struct {
+    TraceRefusal *refusal;
     const char *reader;
     int require_end;
     size_t session_index;
@@ -255,10 +258,11 @@ void trace_thread_release(void);
  * chunks, and a record staged behind a scope transition rode along in the same call). NULL
  * uninstalls and stops recording (unless EIGS_TRACE also opened a
  * file). trace_set_replay_mem installs a whole tape as the replay
- * source (bytes are COPIED in); NULL clears it. Returns 0 on OOM. */
+ * source (bytes are COPIED in); NULL clears it. Returns 0 on allocation or validation
+ * failure. The caller supplies a fallback message for allocation failure. */
 void trace_set_sink(void (*cb)(const char *bytes, size_t len, void *ud),
                     void *ud);
-int  trace_set_replay_mem(const char *bytes, size_t len, int strict);
+int  trace_set_replay_mem(const char *bytes, size_t len, int strict, TraceRefusal *reason);
 /* Host-only, between evaluations with all participating producers quiescent.
  * Refuses while any current-session N remains; never discards sibling data. */
 int  trace_replay_advance_session(void);

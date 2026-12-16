@@ -841,6 +841,10 @@ cycle back-edges, weak references and runtime handles in the caught payload
 with `null`. This includes channel, thread and store handles, task IDs and
 socket handles. Ordinary numbers and dictionaries with handle-like keys
 remain data. Without tracing, the catch receives the original payload.
+`task_join` requires a tagged task handle from `task_spawn` or `task_self`.
+`recv` requires a tagged channel handle from `channel`. Arithmetic on a task
+ID or rebuilding a channel dictionary loses the tag. Passing that data to
+these operations raises `type_mismatch` before lookup in every mode.
 
 EigenScript's trace replay identifies script workers by their parent and that
 parent's spawn occurrence. Independent embedding threads use host-provided

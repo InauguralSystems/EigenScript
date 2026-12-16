@@ -1851,7 +1851,7 @@ current state behind several rows:
 | `tan` | float-producing | - | - | Lua math.tan |
 | `task_alive` | int-requiring | - | - | task handle (packed below 2^53, exactness-checked) |
 | `task_detach` | int-requiring | - | - | task handle |
-| `task_join` | int-requiring | - | - | task handle |
+| `task_join` | other | - | - | tagged task handle only |
 | `task_kill` | int-requiring | - | - | task handle |
 | `task_sched_seed` | int-requiring | LOSS | - | `(int64_t)` of a double |
 | `task_self` | int-preserving | - | - | task handle |

@@ -988,6 +988,35 @@ static Value *scheduler_trampoline(TaskScheduler *s) {
     s->main_task.result = NULL;
     return r ? r : make_null();
 }
+/* Workers run with the same thread-local diagnostic as main. Move the
+ * pending throw out of their reach during the exit drain, including its
+ * display fields (an arbitrary thrown value need not describe itself).
+ * Allocate only on failure so the VM entry stack stays small. */
+static Value *drain_after_error(TaskScheduler *s) {
+    struct MainError {
+        char display[sizeof g_error_msg], raw[sizeof g_error_raw], file[sizeof g_error_file];
+    } *saved = xmalloc(sizeof *saved);
+    memcpy(saved->display, g_error_msg, sizeof g_error_msg);
+    memcpy(saved->raw, g_error_raw, sizeof g_error_raw);
+    memcpy(saved->file, g_error_file, sizeof g_error_file);
+    int kind = g_error_kind, line = g_error_line, pending = g_error_print_pending;
+    Value *payload = g_error_value;
+    g_error_value = NULL;
+    g_has_error = g_error_print_pending = 0;
+    Value *result = scheduler_trampoline(s);
+    eigs_clear_error_value();
+    g_error_value = payload;
+    g_error_kind = kind;
+    g_error_line = line;
+    g_error_print_pending = pending;
+    memcpy(g_error_msg, saved->display, sizeof g_error_msg);
+    memcpy(g_error_raw, saved->raw, sizeof g_error_raw);
+    memcpy(g_error_file, saved->file, sizeof g_error_file);
+    free(saved);
+    g_has_error = 1;
+    return result;
+}
+
 /* The one seam the VM hands control to (#744): called by vm_execute_common
  * after the OUTERMOST vm_run returns. Verbatim the tail that used to sit in
  * vm.c — moved here so `TaskScheduler` stays private to this file. With no
@@ -1024,7 +1053,7 @@ Value *task_sched_after_outermost(Value *r) {
         s->main_task.state = TASK_DONE;
         s->main_task.result = r ? val_clone_for_send(r) : NULL;
         if (r) val_decref(r);
-        r = scheduler_trampoline(s);
+        r = g_has_error ? drain_after_error(s) : scheduler_trampoline(s);
     }
 return_to_main:
     /* #1807: scheduler_trampoline leaves current naming the final worker it

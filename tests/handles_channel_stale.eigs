@@ -14,6 +14,7 @@
 # today (docs/reference/CONCURRENCY.md says so). A forged/stripped generation is the
 # reachable shape of the same condition, and it is the shape the mutant moves.
 #
+# Mutate the tagged channel itself for recv so the lookup sees a bad generation.
 # THREE messages are buffered and the tail read is `try_recv`, so that under a
 # mutant that ignores the generation NOTHING here can block: the kill is a
 # wrong ANSWER in milliseconds, not a 20 s hang. (The row is bounded anyway —
@@ -30,10 +31,12 @@ forged is {"_channel_id": c._channel_id, "_channel_gen": c._channel_gen + 1}
 stripped is {"_channel_id": c._channel_id}
 recv_m is "NO-RAISE"
 try:
-    v is (recv of forged)[1]
+    c["_channel_gen"] is forged._channel_gen
+    v is (recv of c)[1]
     recv_m is f"NO-RAISE(returned {v})"
 catch e:
     recv_m is e.message
+c["_channel_gen"] is forged._channel_gen - 1
 strip_t is "NO-RAISE"
 try:
     v2 is (try_recv of stripped)[1]

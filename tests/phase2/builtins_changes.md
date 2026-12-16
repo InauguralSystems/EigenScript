@@ -234,6 +234,7 @@ Historical import records above are already included in the pin.
 
 | Path | SHA-256 | Ruling | Reason |
 |---|---|---|---|
+| `tests/phase2/builtins/builtins/task_join.branch` | `6448ba7dc1c6eb834c0c496646fabf4250aa706efe02bd6033186d68b3b7c824` | #3097 | Only tagged tasks can be joined. Both arithmetic results raise type_mismatch and the original still joins. |
 | `tests/phase2/builtins/builtins/max.branch` | `1ca8c1c885cd796015304677d87b4782642d0a79026bd63fd28b67632b25ed9c` | R1.7-D6 | N6 Python repr only; source-bound kinds and per-line bit proof; prior numeric/value rulings retained |
 | `tests/phase2/builtins/builtins/min.branch` | `eee02d9e7cd24809addb54e3c2df45f401134d5c279a7971a87fea26848781bc` | R1.7-D6 | N6 Python repr only; source-bound kinds and per-line bit proof; prior numeric/value rulings retained |
 | `tests/phase2/builtins/builtins/sign_extend.branch` | `fef0a6bd86661ed14b34a320566aba85fca8ce4fb8c5218e2b517bd9dae7b808` | #1896 | low-bit masking: `[2^53+129, 8]` gives `-127` and `[-9223372036854775553, 8]` answers `-1` instead of raising `value`; exactly the decision's two replacements, scenario unchanged |

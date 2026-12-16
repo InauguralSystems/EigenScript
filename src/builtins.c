@@ -5600,10 +5600,12 @@ static Value *channel_receive_locked(Channel *ch, int wait_result) {
 }
 
 Value* builtin_recv(Value *arg) {
-    /* #1072: validate BEFORE the replay block -- a wrong-typed argument is a
-     * deterministic value error in both modes; refusing it as "not
-     * replayable" turned a recorded `invalid channel` into an io error on
-     * replay (test_builtin_errors BE07 under EIGS_REPLAY). */
+    /* Check provenance before lookup or replay policy. A dictionary
+     * reconstructed from visible fields is ordinary data on the tape. */
+    if (arg && arg->type == VAL_DICT && !has_handle_tag(arg, HANDLE_CHANNEL)) {
+        rt_error(EK_TYPE, 0, "recv: expected a tagged channel handle from channel");
+        return make_null();
+    }
     Channel *ch = channel_arg(arg, "recv");
     if (!ch) return make_null();
     if (replay_blocks("recv", "subprocess/concurrency")) return make_null();
@@ -5920,12 +5922,15 @@ Value* builtin_task_yield(Value *arg) {
 
 /* task_join of id — block until task `id` finishes; return its (deep-copied)
  * result, or re-raise its uncaught error. Joining an already-finished task
- * returns immediately. Joining an unknown id, self, or with no scheduler
- * returns null. Same nesting restriction as task_yield. */
+ * returns immediately. Only tagged handles reach lookup. Joining self or
+ * a gone task, or joining without a scheduler, returns null. Same nesting restriction as task_yield. */
 Value* builtin_task_join(Value *arg) {
     ARG_GUARD(!arg || !val_is_number(arg), "task_join", "a task id number", make_null());
-    (void)eigs_int_arg(arg, "task_join");
-    if (g_has_error || !g_task_sched) return make_null();
+    if (!has_handle_tag(arg, HANDLE_TASK)) {
+        rt_error(EK_TYPE, 0, "task_join: expected a tagged task handle from task_spawn or task_self");
+        return make_null();
+    }
+    if (!g_task_sched) return make_null();
     int target = 0;
     Task *t = task_handle_resolve(arg, "task_join", &target);
     if (!t) return make_null();
@@ -7731,7 +7736,7 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "task_yield", make_builtin(builtin_task_yield));
     /* @api {"name": "must_not_yield", "section": "runtime-status-and-control-math_flags", "signature": "`must_not_yield of fn`", "summary": "Run a callback while rejecting cooperative suspension.", "args": "`fn`", "returns": "callback result", "example": "print of (must_not_yield of () => 42)"} */
     env_set_local_owned(env, "must_not_yield", make_builtin(builtin_must_not_yield));
-    /* @api {"name": "task_join", "section": "concurrency-spawn", "signature": "`task_join of id`", "summary": "Block until task `id` finishes, then return its deep-copied result — or re-raise its uncaught error (as the same `{kind, message, line}` it died with). Joining an already-finished task returns immediately; an unknown id (or self) returns null. All tasks blocked with none runnable is a `deadlock` error, not a hang — catchable by a `try`/`catch` around the join on the main task (`e.kind == \"deadlock\"`); terminal only if unhandled. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5).", "args": "`id`", "returns": "callback result", "example": "worker is task_spawn of (() => 42)\nprint of (task_join of worker)"} */
+    /* @api {"name": "task_join", "section": "concurrency-spawn", "signature": "`task_join of id`", "summary": "Block until task `id` finishes, then return its deep-copied result — or re-raise its uncaught error (as the same `{kind, message, line}` it died with). Joining an already-finished task returns immediately; an unknown id (or self) returns null. All tasks blocked with none runnable is a `deadlock` error, not a hang — catchable by a `try`/`catch` around the join on the main task (`e.kind == \"deadlock\"`); terminal only if unhandled. Requires a tagged task handle from `task_spawn` or `task_self`. Arithmetic produces an ordinary number and raises `type_mismatch` when passed to `task_join`.", "args": "`id`", "returns": "callback result", "example": "worker is task_spawn of (() => 42)\nprint of (task_join of worker)"} */
     env_set_local_owned(env, "task_join", make_builtin(builtin_task_join));
     /* @api {"name": "task_send", "section": "concurrency-spawn", "signature": "`task_send of [id, value]`", "summary": "Append a deep-copied message to task `id`'s unbounded FIFO mailbox, waking it if it waits in `task_recv`. Returns `true` if delivered, `false` if `id` is finished/unknown (a silent drop — send-to-dead is never an error). Never blocks. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5).", "args": "`[id, value]`", "returns": "boolean", "example": "define example(worker) as:\n    return task_send of [worker, 42]"} */
     env_set_local_owned(env, "task_send", make_builtin(builtin_task_send));
@@ -7749,7 +7754,7 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "channel", make_builtin(builtin_channel));
     /* @api {"name": "send", "section": "concurrency-spawn", "signature": "`send of [channel, value]`", "summary": "Send a value to the channel. Blocks if full. Sending to a **closed** channel raises a catchable `value` error (rather than silently dropping the value); `recv` on a closed empty channel returns [false, null]. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5).", "args": "`[channel, value]`", "returns": "null", "example": "print of (send of [channel of 1, 42])"} */
     env_set_local_owned(env, "send", make_builtin(builtin_send));
-    /* @api {"name": "recv", "section": "concurrency-spawn", "signature": "`recv of channel`", "summary": "Return [true, value] for a delivery, including null, or [false, null] when closed and drained. **Blocks** until a value is available or the channel is closed. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5).", "args": "`channel`", "returns": "[ok, value]", "example": "c is channel of 1\nsend of [c, 1]\nprint of (recv of c)"} */
+    /* @api {"name": "recv", "section": "concurrency-spawn", "signature": "`recv of channel`", "summary": "Return [true, value] for a delivery, including null, or [false, null] when closed and drained. **Blocks** until a value is available or the channel is closed. Requires a tagged handle from `channel`. A dictionary rebuilt from its fields raises `type_mismatch`. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5).", "args": "`channel`", "returns": "[ok, value]", "example": "c is channel of 1\nsend of [c, 1]\nprint of (recv of c)"} */
     env_set_local_owned(env, "recv", make_builtin(builtin_recv));
     /* @api {"name": "try_recv", "section": "concurrency-spawn", "signature": "`try_recv of channel`", "summary": "Non-blocking receive. Return [true, value] for a delivery or [false, null] when empty. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5).", "args": "`channel`", "returns": "[ok, value]", "example": "print of (try_recv of channel of 1)"} */
     env_set_local_owned(env, "try_recv", make_builtin(builtin_try_recv));
