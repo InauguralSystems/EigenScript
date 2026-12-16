@@ -3073,6 +3073,14 @@ Value* builtin_try_parse(Value *arg) {
 
     eigs_diag_suppress_end();
 
+    /* A stop at the heap cap says nothing about the syntax: raise. */
+    if (eigs_current->compile_heap_stop) {
+        free_tokenlist(&tl);
+        free_ast(ast);
+        vm_heap_compile_refused();
+        return make_null();
+    }
+
     /* Valid only if: non-null AST, at least one statement, AND no parse errors */
     int valid = (ast != NULL && ast->type == AST_PROGRAM
                  && ast->data.program.count > 0 && errors == 0) ? 1 : 0;

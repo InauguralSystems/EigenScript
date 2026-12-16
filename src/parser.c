@@ -755,6 +755,10 @@ static ASTNode *parse_group(Parser *p) {
         }
     }
     if (peak < 8 || depth) return parse_expression(p);
+    /* One table for the whole span: check it against the heap cap first,
+     * like the lexer's token array. A stop makes the cursor read EOF. */
+    if (eigs_heap_compile_stop(EIGS_NARROW(size_t, end - start + 1) * sizeof(Group)))
+        return parse_expression(p);
     p->base = start;
     p->group_end = end;
     p->groups = xcalloc(EIGS_NARROW(size_t, end - start + 1), sizeof(Group));

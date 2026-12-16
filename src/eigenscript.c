@@ -6908,13 +6908,23 @@ void gc_collect_cycles(void) {
 }
 
 /* Scan backwards because retirement swaps in the tail and a destructor
- * may append new candidates. Only the owning thread can scan its pins. */
+ * may append new candidates. Only the owning thread can scan its pins.
+ * Retiring a parent can leave an already visited child as a sole pin, so
+ * rescan while a pass retires something. Each further pass peels one
+ * level of such a chain; the amortized full scan covers deeper ones. */
 void gc_retire_sole_pins(void) {
     int mt = g_vm_multithreaded;
     GcValueRoots *roots = mt ? &eigs_current->mt_roots : &eigs_current->state->gc_roots;
-    if (!roots->culling)
-        for (int i = roots->count - 1; i >= 0; i--)
+    if (roots->culling) return;
+    for (int pass = 0, retired = 1; retired && pass < 8; pass++) {
+        retired = 0;
+        for (int i = roots->count - 1; i >= 0; i--) {
+            if (i >= roots->count) continue;
+            Value *v = roots->items[i];
             gc_cull_root(roots, i, mt);
+            if (i >= roots->count || roots->items[i] != v) retired = 1;
+        }
+    }
 }
 
 void gc_collect_value_candidates(void) {

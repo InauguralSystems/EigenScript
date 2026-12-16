@@ -306,5 +306,53 @@ if [ "$rc" -ne 0 ] || [ "$out" != limit ]; then
     fail=1
 fi
 
+# try_parse cannot call a stopped parse invalid syntax: it raises.
+printf 'try:\n    print of (try_parse of (read_text of "%s/big.eigs"))\ncatch e:\n    print of e.kind\n' "$d" > "$d/front.eigs"
+out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/front.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "try_parse refusal"
+if [ "$rc" -ne 0 ] || [ "$out" != limit ]; then
+    printf 'FAIL: try_parse refusal (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+# The parser's group table covers a whole parenthesized span in one
+# request; it is checked before it is made (here 12.8 MB at a 56 MiB cap).
+python3 -c "
+inner = ', '.join('[' + ', '.join(['0'] * 80000) + ']' for _ in range(5))
+print('x is ' + '(' * 9 + '[' + inner + ']' + ')' * 9)" > "$d/group.eigs"
+printf 'try:\n    load_file of "%s/group.eigs"\n    print of "loaded"\ncatch e:\n    print of e.kind\n' "$d" > "$d/front.eigs"
+out=$(EIGS_MAX_HEAP=58720256 "$bin" "$d/front.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "group table refusal"
+if [ "$rc" -ne 0 ] || [ "$out" != limit ]; then
+    printf 'FAIL: group table refusal (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+
+# A refusal between full scans retires sole pins. A parent buffered
+# before its child exposes the child only after the parent goes, so the
+# retirement repeats until a pass frees nothing.
+cat > "$d/pins.eigs" <<'EIGS'
+try:
+    big is buffer of 900000
+catch e:
+    print of e.kind
+c is [buffer of 200000]
+p is [c]
+q is p
+q is null
+c is null
+p is null
+b is buffer of 400000
+print of (len of b)
+EIGS
+out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/pins.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "exposed child pin"
+if [ "$rc" -ne 0 ] || [ "$out" != $'limit\n400000' ]; then
+    printf 'FAIL: exposed child pin (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+
 [ "$fail" -eq 0 ] && echo "PASS: heap cap recovery"
 exit "$fail"
