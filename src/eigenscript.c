@@ -6839,7 +6839,7 @@ static int weak_root_get(int kind, int a, int b, uint32_t gen,
         break;
     case WR_MODULE: {
         EigsState *st = eigs_current->state;
-        if (a < 0 || (size_t)a >= st->module_cache_count) return 0;
+        if (a < 0 || EIGS_NARROW(size_t, a) >= st->module_cache_count) return 0;
         if (b) {
             *out = st->module_cache[a].dict;
             *out_kind = GC_KIND_VAL;
