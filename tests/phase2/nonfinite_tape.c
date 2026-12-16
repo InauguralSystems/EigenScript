@@ -78,7 +78,7 @@ static int same_value(Value *a, Value *b) {
 static int child_verdict(const char *name, const char *token, int wanted_rc,
                          const char *diagnostic) {
     char tape[1024];
-    int n = snprintf(tape, sizeof tape, "V %d %s\nB 0 1 1 0 root -\nN 0 %s=%s\n",
+    int n = snprintf(tape, sizeof tape, "V %d %s 00000000000000000000000000000001\nB 0 1 1 0 root -\nN 0 %s=%s\n",
                      TRACE_FORMAT_VERSION, EIGENSCRIPT_VERSION, name, token);
     if (n < 0 || (size_t)n >= sizeof tape) return 0;
     int fds[2];

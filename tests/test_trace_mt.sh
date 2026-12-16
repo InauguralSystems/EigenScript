@@ -51,7 +51,7 @@ parse_tape() {
         if (s == "E") return 1
         if (s ~ /^L [0-9][0-9]* [0-9][0-9]*$/) return 1
         if (s ~ /^S [0-9][0-9]* [^ ]+ [0-9][0-9]* [0-9][0-9]*$/) return 1
-        if (s ~ /^V [0-9][0-9]* [^ ]+$/) return 1
+        if (s ~ /^V [0-9][0-9]* [^ ]+( [0-9a-f]+)?$/) return 1
         if (s ~ /^B [0-9][0-9]* [0-9][0-9]* [0-9][0-9]* [0-9][0-9]* (root (-|[0-9a-f]+)|host [0-9a-f]+|child [0-9][0-9]* [0-9][0-9]*|local)$/) return 1
         if (s ~ /^C [0-9][0-9]* /) return 1
         if (s ~ /^[AN] [0-9][0-9]* [^= ]+=/) {
@@ -309,7 +309,7 @@ EIGS_REPLAY="$TMPDIR/large-workers-interleaved.tape" "$EIGS" \
     "$TESTS_DIR/trace_mt_large_workers.eigs" >/dev/null 2>"$TMPDIR/large-workers-interleaved.err"
 interleaved_rc=$?
 if [ "$interleaved_rc" -eq 3 ] \
-   && grep -q 'malformed v15 .*N value' "$TMPDIR/large-workers-interleaved.err" \
+   && grep -q 'malformed v16 .*N value' "$TMPDIR/large-workers-interleaved.err" \
    && grep -q 'refusing to replay' "$TMPDIR/large-workers-interleaved.err"; then
     ok "large-answer reader rejects a record interleaved between N and C"
 else
@@ -371,7 +371,7 @@ else
 fi
 
 # Missing, signed, overflowed, and concatenated stream tags are all red.  The
-# header is copied from this v15 binary and each short N value is valid v15
+# header is copied from this v16 binary and each short N value is valid v16
 # syntax, so these fixtures reach stream-tag validation rather than framing or
 # format-version rejection.
 printf 'print of (random of null)\n' > "$TMPDIR/take.eigs"

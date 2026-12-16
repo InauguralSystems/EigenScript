@@ -412,6 +412,57 @@ refuse_case() {  # $1 label  $2 tape  $3 expected-stderr-substring
     fi
 }
 
+# Force keys only through the replay reader. No program-visible override.
+check_dict_order() (
+    set -e
+    cat > "$TMPDIR/order.eigs" <<'EOF'
+d is {"z": 1, "a": 2}
+for i in range of 100:
+    dict_set of [d, str of i, i]
+dict_remove of [d, "a"]
+dict_set of [d, "a", 3]
+for k in (keys of d):
+    print of [k, d[k]]
+print of (keys of d)
+print of d
+print of (json_encode of d)
+print of (str of d)
+EOF
+    "$EIGS" --lint --json "$TMPDIR/order.eigs" > "$TMPDIR/order.lint"
+    unset EIGS_JIT_OFF
+    "$EIGS" "$TMPDIR/order.eigs" > "$TMPDIR/live"
+    test -s "$TMPDIR/live"
+    for tier in default off; do
+        if [ "$tier" = off ]; then export EIGS_JIT_OFF=1; fi
+        "$EIGS" "$TMPDIR/order.eigs" > "$TMPDIR/out"
+        cmp "$TMPDIR/live" "$TMPDIR/out"
+        EIGS_TRACE="$TMPDIR/order.$tier" "$EIGS" "$TMPDIR/order.eigs" > "$TMPDIR/out"
+        cmp "$TMPDIR/live" "$TMPDIR/out"
+        for seed in original 0123456789abcdef0123456789abcdef fedcba9876543210fedcba9876543210; do
+            if [ "$seed" = original ]; then
+                cp "$TMPDIR/order.$tier" "$TMPDIR/forced"
+            else
+                sed "1s/ [0-9a-f]*$/ $seed/" "$TMPDIR/order.$tier" > "$TMPDIR/forced"
+            fi
+            EIGS_REPLAY_STRICT=1 EIGS_REPLAY="$TMPDIR/forced" "$EIGS" "$TMPDIR/order.eigs" > "$TMPDIR/out"
+            cmp "$TMPDIR/live" "$TMPDIR/out"
+        done
+    done
+)
+check_dict_order
+if [ "$?" -eq 0 ]; then ok "dict order across seeds and tiers"; else fail "dict order across seeds and tiers"; fi
+sed '1s/ [^ ]*$//' "$TMPDIR/v.tape" > "$TMPDIR/no-key.tape"
+refuse_case "missing dictionary seed" "$TMPDIR/no-key.tape" "dictionary seed"
+sed '1s/ [^ ]*$/ invalid/' "$TMPDIR/v.tape" > "$TMPDIR/bad-key.tape"
+refuse_case "invalid dictionary seed" "$TMPDIR/bad-key.tape" "dictionary seed"
+# Only dict storage and tape plumbing may name private hash state.
+if grep -En 'bucket_key|bucket_hash|dict_hash_(snapshot|replay|parse)|process_key|replay_key' \
+    "$SRC_DIR"/*.[ch] | grep -Ev '/(eigenscript\.[ch]|dict_hash\.h|trace\.c|tape_read\.c):'; then
+    fail "private dictionary hash state escaped"
+else
+    ok "no builtin, observer or debug tool references the private hash state"
+fi
+
 # Format-version mismatch.
 sed '1s/^V [0-9]*/V 999/' "$TMPDIR/v.tape" > "$TMPDIR/v_fmt.tape"
 refuse_case "format mismatch" "$TMPDIR/v_fmt.tape" "tape format v999"
@@ -637,8 +688,8 @@ print of x
 EOF
 CONTRACT_TAPE="$TMPDIR/contract.tape"
 EIGS_TRACE="$CONTRACT_TAPE" "$EIGS" "$TMPDIR/p_tape_contract.eigs" >/dev/null 2>&1
-if head -1 "$CONTRACT_TAPE" | grep -q '^V 15 '; then
-    ok "tapes written by this build stamp format v15"
+if head -1 "$CONTRACT_TAPE" | grep -q '^V 16 '; then
+    ok "tapes written by this build stamp format v16"
 else
     fail "format stamp" "$(head -1 "$CONTRACT_TAPE")"
 fi

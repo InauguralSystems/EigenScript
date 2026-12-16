@@ -7,6 +7,7 @@
 #include <float.h>   /* DBL_EPSILON — the #422 raw-step fp-noise floor */
 #include "env_flag.h"
 #include "eigenscript.h"
+#include "dict_hash.h"
 #include "vm.h"   /* EigsChunk layout: the cycle collector traverses
                    * fn -> chunk -> env_cache / functions[] edges */
 #include <pthread.h>
@@ -454,7 +455,7 @@ const char* val_type_name(ValType t) {
 uint32_t env_hash_name(const char *name);
 static void env_hash_init(EnvHash *ht, int cap);
 void env_hash_insert(EnvHash *ht, uint32_t h, int idx);
-static void env_hash_rebuild(EnvHash *ht, char **names, int count);
+static void env_hash_rebuild(EnvHash *ht, char **names, int count, const uint64_t *key);
 static int env_hash_find(const EnvHash *ht, const char *name, uint32_t h, char **names);
 static int env_hash_remove(EnvHash *ht, const char *name, uint32_t h, char **names);
 static void dict_compact(Value *dict);
@@ -3406,6 +3407,82 @@ Value* make_native_fn(BuiltinFn fn, const char *name) {
     return make_builtin(fn);
 }
 
+/* A host may replace a memory tape while older dictionaries are still
+ * reachable. Snapshot the active key at construction so their buckets never
+ * change underneath them. Intern tables span sessions and always use the
+ * process key, even when a tape supplies the key for new dictionaries. */
+static uint64_t process_key[2];
+static uint64_t replay_key[2];
+static pthread_mutex_t key_mutex = PTHREAD_MUTEX_INITIALIZER;
+static int has_replay_key;
+
+#if !EIGENSCRIPT_FREESTANDING
+static pthread_once_t key_once = PTHREAD_ONCE_INIT;
+static void init_process_key(void) {
+    FILE *source = fopen("/dev/urandom", "rb");
+    if (!source || fread(process_key, sizeof process_key, 1, source) != 1) {
+        fprintf(stderr, "eigenscript: cannot initialize dictionary hashing\n");
+        abort();
+    }
+    fclose(source);
+}
+#endif
+
+static const uint64_t *live_key(void) {
+#if !EIGENSCRIPT_FREESTANDING
+    pthread_once(&key_once, init_process_key);
+#endif
+    return process_key;
+}
+
+void dict_hash_snapshot(uint64_t key[2]) {
+    const uint64_t *live = live_key();
+    pthread_mutex_lock(&key_mutex);
+    memcpy(key, has_replay_key ? replay_key : live, sizeof process_key);
+    pthread_mutex_unlock(&key_mutex);
+}
+
+void dict_hash_replay(const uint64_t key[2]) {
+    pthread_mutex_lock(&key_mutex);
+    has_replay_key = key != NULL;
+    if (key) memcpy(replay_key, key, sizeof replay_key);
+    pthread_mutex_unlock(&key_mutex);
+}
+
+static inline uint64_t sip_rotate(uint64_t x, int bits) {
+    return (x << bits) | (x >> (64 - bits));
+}
+
+static inline void sip_round(uint64_t *a, uint64_t *b, uint64_t *c, uint64_t *d) {
+    *a += *b; *b = sip_rotate(*b, 13) ^ *a; *a = sip_rotate(*a, 32);
+    *c += *d; *d = sip_rotate(*d, 16) ^ *c;
+    *a += *d; *d = sip_rotate(*d, 21) ^ *a;
+    *c += *b; *b = sip_rotate(*b, 17) ^ *c; *c = sip_rotate(*c, 32);
+}
+
+/* SipHash-1-3 over exactly the bytes compared by strcmp. Only the bucket
+ * index uses this result. Iteration, rendering and caches use dense slots. */
+static uint32_t bucket_hash(const char *name, const uint64_t key[2]) {
+    uint64_t a = key[0] ^ UINT64_C(0x736f6d6570736575);
+    uint64_t b = key[1] ^ UINT64_C(0x646f72616e646f6d);
+    uint64_t c = key[0] ^ UINT64_C(0x6c7967656e657261);
+    uint64_t d = key[1] ^ UINT64_C(0x7465646279746573);
+    uint64_t word = 0, len = 0;
+    for (; *name; name++) {
+        word |= (uint64_t)eigs_char_byte(*name) << (8 * (len & 7));
+        if ((++len & 7) == 0) {
+            d ^= word; sip_round(&a, &b, &c, &d); a ^= word;
+            word = 0;
+        }
+    }
+    word |= len << 56;
+    d ^= word; sip_round(&a, &b, &c, &d); a ^= word;
+    c ^= 0xff;
+    for (int i = 0; i < 3; i++) sip_round(&a, &b, &c, &d);
+    uint32_t h = EIGS_NARROW(uint32_t, (a ^ b ^ c ^ d) & UINT32_MAX);
+    return h ? h : 1;
+}
+
 static Value *make_dict_sized(int capacity, size_t size) {
     if (capacity < 0) capacity = 0;
     /* Charged at birth like make_list — JSON objects of <=8 keys were fully
@@ -3416,6 +3493,7 @@ static Value *make_dict_sized(int capacity, size_t size) {
         capacity = capacity ? 8 : 0;
     Value *v = xcalloc(1, size);
     v->type = VAL_DICT;
+    dict_hash_snapshot(v->data.dict.bucket_key);
     v->data.dict.owner = value_owner();
     v->data.dict.keys = capacity ? xcalloc(capacity, sizeof(char*)) : NULL;
     *dict_values_storage_ref(v) = capacity ? xcalloc(capacity, sizeof(EigsSlot)) : NULL;
@@ -3789,6 +3867,7 @@ static EigsSlot module_ns_project(Value *d, Env *e, const char *key, uint32_t h,
      * before installing anything in this thread's private mirror. */
     if (ei >= 0) s = binding_for_reader(s);
     env_shared_lock(e);
+    h = bucket_hash(key, d->data.dict.bucket_key);
     int di = env_hash_find(&d->data.dict.hash, key, h, d->data.dict.keys);
     if (ei < 0) {
         EigsSlot miss = (di >= 0) ? dict_value_slot(d, di) : slot_null();
@@ -3897,7 +3976,7 @@ static pthread_mutex_t g_shared_key_mutex = PTHREAD_MUTEX_INITIALIZER;
  * thread has not stored yet. Lookups outside this function need no lock —
  * entries are never unlinked and `name` never changes after insertion. */
 static const char *shared_intern_key(const char *name) {
-    uint32_t h = env_hash_name(name);
+    uint32_t h = bucket_hash(name, live_key());
     int bucket = h & (ENV_NAME_INTERN_BUCKETS - 1);
     pthread_mutex_lock(&g_shared_key_mutex);
     for (EnvNameIntern *it = g_shared_key_interns[bucket]; it; it = it->next) {
@@ -3918,7 +3997,7 @@ static const char *shared_intern_key(const char *name) {
 
 int dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
     if (!dict || dict->type != VAL_DICT) return 0;
-    if (h == 0) h = env_hash_name(key);
+    h = bucket_hash(key, dict->data.dict.bucket_key);
     if (dict->data.dict.capacity == 0) {
         const int initial_cap = 8;
         if (!sandbox_charge(EIGS_NARROW(size_t, initial_cap) *
@@ -3992,7 +4071,7 @@ int dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
     dict_value_set_owned(dict, insert_at, val);
     dict->data.dict.count++;
     if (dict->data.dict.count * 10 > (dict->data.dict.hash.mask + 1) * 7)
-        env_hash_rebuild(&dict->data.dict.hash, dict->data.dict.keys, dict->data.dict.used);
+        env_hash_rebuild(&dict->data.dict.hash, dict->data.dict.keys, dict->data.dict.used, dict->data.dict.bucket_key);
     else
         env_hash_insert(&dict->data.dict.hash, h, insert_at);
     return 1;
@@ -4003,8 +4082,8 @@ int dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
  * consistent. Everything else is the raw store. */
 int dict_set_hashed(Value *dict, const char *key, uint32_t h, Value *val) {
     if (!dict || dict->type != VAL_DICT) return 0;
-    if (h == 0) h = env_hash_name(key);
     if (__builtin_expect(dict->module_ns != 0, 0)) {
+        if (h == 0) h = env_hash_name(key);
         Env *me = eigs_module_ns_env(dict);
         if (me && module_ns_public(key))
             /* env_set_local_hashed bumps the binding's assign_counts, so
@@ -4032,7 +4111,7 @@ int dict_set_hashed(Value *dict, const char *key, uint32_t h, Value *val) {
 }
 
 int dict_set(Value *dict, const char *key, Value *val) {
-    return dict_set_hashed(dict, key, env_hash_name(key), val);
+    return dict_set_hashed(dict, key, 0, val);
 }
 
 /* Adopting setter: dict_set increfs internally, so passing a freshly
@@ -4217,8 +4296,8 @@ void value_adopt_copy(Value *v) {
 EigsSlot dict_get_hashed_slot(Value *dict, const char *key, uint32_t h, int *found) {
     *found = 0;
     if (!dict || dict->type != VAL_DICT) return slot_null();
-    if (h == 0) h = env_hash_name(key);
     if (__builtin_expect(dict->module_ns != 0, 0)) {
+        if (h == 0) h = env_hash_name(key);
         Env *me = eigs_module_ns_env(dict);
         if (me && module_ns_public(key))
             return module_ns_project(dict, me, key, h, found);
@@ -4228,6 +4307,7 @@ EigsSlot dict_get_hashed_slot(Value *dict, const char *key, uint32_t h, int *fou
              * writing any public field reallocs the same keys[]/vals[] this
              * probe walks. Same lock, same reason. */
             env_shared_lock(me);
+            h = bucket_hash(key, dict->data.dict.bucket_key);
             int pidx = env_hash_find(&dict->data.dict.hash, key, h,
                                      dict->data.dict.keys);
             EigsSlot pv = (pidx >= 0) ? dict_value_slot(dict, pidx) : slot_null();
@@ -4237,6 +4317,7 @@ EigsSlot dict_get_hashed_slot(Value *dict, const char *key, uint32_t h, int *fou
         }
     }
     if (dict->data.dict.count == 0) return slot_null();
+    h = bucket_hash(key, dict->data.dict.bucket_key);
     int idx = env_hash_find(&dict->data.dict.hash, key, h, dict->data.dict.keys);
     if (idx < 0) return slot_null();
     *found = 1;
@@ -4246,6 +4327,7 @@ EigsSlot dict_get_hashed_slot(Value *dict, const char *key, uint32_t h, int *fou
 int env_hash_find_dict(Value *dict, const char *key, uint32_t h) {
     if (!dict || dict->type != VAL_DICT) return -1;
     if (dict->data.dict.count == 0) return -1;
+    h = bucket_hash(key, dict->data.dict.bucket_key);
     return env_hash_find(&dict->data.dict.hash, key, h, dict->data.dict.keys);
 }
 
@@ -4258,7 +4340,7 @@ int dict_has(Value *dict, const char *key) {
 void dict_remove(Value *dict, const char *key) {
     if (!dict || dict->type != VAL_DICT) return;
     if (dict->data.dict.count == 0) return;
-    uint32_t h = env_hash_name(key);
+    uint32_t h = bucket_hash(key, dict->data.dict.bucket_key);
     int idx = env_hash_remove(&dict->data.dict.hash, key, h, dict->data.dict.keys);
     if (idx < 0) return;
     /* keys are interned — do not free */
@@ -4286,7 +4368,7 @@ static void dict_compact(Value *dict) {
         dst++;
     }
     dict->data.dict.used = dst;
-    env_hash_rebuild(&dict->data.dict.hash, dict->data.dict.keys, dst);
+    env_hash_rebuild(&dict->data.dict.hash, dict->data.dict.keys, dst, dict->data.dict.bucket_key);
 }
 
 int list_reserve_one(Value *list) {
@@ -4843,7 +4925,7 @@ void env_hash_insert(EnvHash *ht, uint32_t h, int idx) {
     ht->generations[slot] = gen;
 }
 
-static void env_hash_rebuild(EnvHash *ht, char **names, int count) {
+static void env_hash_rebuild(EnvHash *ht, char **names, int count, const uint64_t *key) {
     /* Size from the live entry count, never by blindly doubling the old
      * capacity. Every grow-path caller rebuilds at >70% load, so 2x-count
      * lands on the same doubling as before — but dict_remove rebuilds to
@@ -4863,7 +4945,7 @@ static void env_hash_rebuild(EnvHash *ht, char **names, int count) {
          * hash) with later SET_NAME_LOCAL appends (named, in the hash). The
          * rebuild must reinsert only the named entries — feeding env_hash_name
          * a NULL pointer crashes in strlen. */
-        if (names[i]) env_hash_insert(ht, env_hash_name(names[i]), i);
+        if (names[i]) env_hash_insert(ht, key ? bucket_hash(names[i], key) : env_hash_name(names[i]), i);
     }
 }
 
@@ -5193,7 +5275,7 @@ uint32_t env_intern_scope_begin(void) {
  * layout; free_value releases the detached entries when that dictionary dies. */
 char *env_intern_scope_promote(Value *owner, char *name) {
     if (!owner || !name) return name;
-    uint32_t h = env_hash_name(name);
+    uint32_t h = bucket_hash(name, live_key());
     int bucket = h & (ENV_NAME_INTERN_BUCKETS - 1);
     for (EnvNameIntern **link = &g_env_name_interns[bucket]; *link;
          link = &(*link)->next) {
@@ -5240,7 +5322,7 @@ char *env_intern_scope_promote(Value *owner, char *name) {
  * host/global/channel entries are untouched. */
 void env_intern_scope_retain(const char *name) {
     if (!name) return;
-    uint32_t h = env_hash_name(name);
+    uint32_t h = bucket_hash(name, live_key());
     int bucket = h & (ENV_NAME_INTERN_BUCKETS - 1);
     for (EnvNameIntern *it = g_env_name_interns[bucket]; it; it = it->next) {
         if (it->name == name) {
@@ -5308,7 +5390,8 @@ void env_intern_release_all_values(EigsState *st) {
     }
 }
 
-static char *env_intern_name_hashed(const char *name, uint32_t h) {
+char *env_intern_name(const char *name) {
+    uint32_t h = bucket_hash(name, live_key());
     int bucket = h & (ENV_NAME_INTERN_BUCKETS - 1);
     for (EnvNameIntern *it = g_env_name_interns[bucket]; it; it = it->next) {
         /* A nested sandbox must not borrow an outer run's temporary node:
@@ -5329,10 +5412,6 @@ static char *env_intern_name_hashed(const char *name, uint32_t h) {
     it->next = g_env_name_interns[bucket];
     g_env_name_interns[bucket] = it;
     return it->name;
-}
-
-char *env_intern_name(const char *name) {
-    return env_intern_name_hashed(name, env_hash_name(name));
 }
 
 /* #1674 round 2: ONE process-wide monotonic env-birth counter. Every fresh
@@ -5513,7 +5592,7 @@ void env_set_local_hashed(Env *env, const char *name, uint32_t h, Value *val) {
      * cannot cycle — the trap the #1035 deadlock came from. */
     env->names[env->count] = __builtin_expect(g_vm_multithreaded, 0)
                              ? (char *)shared_intern_key(name)
-                             : env_intern_name_hashed(name, h);
+                             : env_intern_name(name);
     if (!g_vm_multithreaded)
         env_retain_intern_table(env, eigs_current->intern_tbl);
     val_incref(val);
@@ -5526,7 +5605,7 @@ void env_set_local_hashed(Env *env, const char *name, uint32_t h, Value *val) {
     /* Insert into hash; rebuild if load factor > 70% */
     if (env->count * 10 > (env->hash.mask + 1) * 7) {
         if (env_mt_shared(env)) env_hash_rebuild_retire(env);   /* #607 */
-        else env_hash_rebuild(&env->hash, env->names, env->count);
+        else env_hash_rebuild(&env->hash, env->names, env->count, NULL);
     } else
         env_hash_insert(&env->hash, h, env->count - 1);
     env_shared_unlock(env);
@@ -5637,7 +5716,7 @@ void env_set_local_pre_interned_slot(Env *env, const char *interned,
     env->binding_version++;
     if (env->count * 10 > (env->hash.mask + 1) * 7) {
         if (env_mt_shared(env)) env_hash_rebuild_retire(env);   /* #607 */
-        else env_hash_rebuild(&env->hash, env->names, env->count);
+        else env_hash_rebuild(&env->hash, env->names, env->count, NULL);
     } else
         env_hash_insert(&env->hash, h, env->count - 1);
     env_shared_unlock(env);
@@ -5675,7 +5754,7 @@ void env_bind_fresh_param_slot(Env *env, const char *interned,
     env->count++;
     env->binding_version++;
     if (env->count * 10 > (env->hash.mask + 1) * 7)
-        env_hash_rebuild(&env->hash, env->names, env->count);
+        env_hash_rebuild(&env->hash, env->names, env->count, NULL);
     else
         env_hash_insert(&env->hash, h, env->count - 1);
 }
