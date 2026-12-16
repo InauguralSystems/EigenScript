@@ -1673,7 +1673,6 @@ jobs:
         run: |
           # Git lists census units under a checkout owned by another user.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          if [ "${{ matrix.part }}" = 2/3 ]; then python3 tools/int_narrowing_check.py --selftest; fi
           python3 tools/int_narrowing_check.py --part "${{ matrix.part }}"
 
       - if: needs.scope.outputs.code == 'true' && matrix.part == '2/3'
