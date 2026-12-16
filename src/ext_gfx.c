@@ -3226,11 +3226,12 @@ static void audio_noise_record(Value *samples) {
  * record raises instead: half a list cannot be finished from a live stream. */
 static int audio_noise_take(Value **out) {
     Value *all;
-    if (!trace_replay_take("audio_noise", &all)) return 0;
+    if (!trace_replay_list_chunk("audio_noise", &all, AUDIO_NOISE_TAPE_CHUNK, NULL)) return 0;
     int last = all->type == VAL_LIST ? all->data.list.count : 0;
     while (last >= AUDIO_NOISE_TAPE_CHUNK) {
         Value *more;
-        if (!trace_replay_take("audio_noise", &more)) {
+        int start = all->data.list.count;
+        if (!trace_replay_list_chunk("audio_noise", &more, AUDIO_NOISE_TAPE_CHUNK, all)) {
             rt_error(EK_IO, 0, "audio_noise: a recorded sample record is not replayable");
             more = make_null();
         }
@@ -3239,9 +3240,7 @@ static int audio_noise_take(Value **out) {
             *out = more;
             return 1;
         }
-        last = more->data.list.count;
-        for (int i = 0; i < last; i++)
-            list_append_slot(all, list_slot(more, i));
+        last = all->data.list.count - start;
         val_decref(more);
     }
     *out = all;

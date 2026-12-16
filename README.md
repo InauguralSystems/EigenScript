@@ -309,6 +309,10 @@ allocations, excluding tape bookkeeping such as N-record encoding. See [Core lim
 coverage, how to catch a `limit` error, and the 64 KiB recovery room a
 handler gets to release values (they are collected before the next refusal).
 
+With `EIGS_REPLAY_STRICT=1`, file replay exits 3 and identifies the first
+unread stream declaration (`B`), result (`N`) or continuation (`C`) when
+the run ends early. Lenient replay permits a shorter run.
+
 ## The Language
 
 A skipped branch creates no binding. At module scope and inside functions,

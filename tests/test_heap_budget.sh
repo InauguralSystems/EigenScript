@@ -2,6 +2,17 @@
 set -eu
 cd "$(dirname "$0")/.."
 bin=${1:-src/eigenscript}
+source tests/lsan_classify.sh
+# Standalone harnesses have no suite leak ledger. Reject all sanitizer
+# reports, including recoverable ones alongside the expected status.
+expect_refusal() {
+    local diagnostics
+    diagnostics=$(cat "$d/out" "$d/err")
+    if [ "$1" != 3 ] || [ "$(lsan_classify_name "$diagnostics")" != none ]; then
+        printf '%s\n' "$diagnostics" >&2
+        exit 1
+    fi
+}
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 cat > "$d/grow.eigs" <<'EIGS'
@@ -66,7 +77,7 @@ EIGS_REPLAY="$d/run.tape" EIGS_REPLAY_STRICT=0 "$bin" "$d/missing.eigs" > "$d/ou
 grep -Fxq io "$d/out"
 rc=0
 EIGS_REPLAY="$d/run.tape" EIGS_REPLAY_STRICT=1 "$bin" "$d/missing.eigs" > "$d/out" 2> "$d/err" || rc=$?
-test "$rc" = 3
+expect_refusal "$rc"
 grep -Fq 'no matching recorded N value' "$d/err"
 
 # Sample often enough to cross within one encoder buffer of the limit,
@@ -106,17 +117,41 @@ grep -Fxq 'nothing read' "$d/out"
 unread() {
     rc=0
     EIGS_REPLAY="$1" EIGS_REPLAY_STRICT=1 "$bin" "$d/none.eigs" > "$d/out" 2> "$d/err" || rc=$?
-    test "$rc" = 3
-    grep -F "unread $2" "$d/err"
+    expect_refusal "$rc"
+    grep -F "$2" "$d/err"
 }
-unread "$d/one" "N 0 read_text"
+unread "$d/one" "unread N 0 read_text"
+# The complete continuation chain belongs to the first unread N.
+unread "$d/large.tape" "unread N 0 read_text"
 EIGS_TRACE="$d/empty" "$bin" "$d/none.eigs" > "$d/out"
 EIGS_REPLAY="$d/empty" EIGS_REPLAY_STRICT=1 "$bin" "$d/none.eigs" > "$d/out"
-for extra in 'B 1 99 1 0 child 0 1' 'C 0 tail'; do
-    sed '$d' "$d/empty" > "$d/extra"
-    printf '%s\nE\n' "$extra" >> "$d/extra"
-    unread "$d/extra" "$extra"
-done
+sed '$d' "$d/empty" > "$d/extra"
+printf 'B 1 99 1 0 child 0 1\nE\n' >> "$d/extra"
+unread "$d/extra" "unread B 1"
+# A standalone continuation is already rejected during framing preflight.
+sed '$d' "$d/empty" > "$d/extra"
+printf 'C 0 tail\nE\n' >> "$d/extra"
+unread "$d/extra" "C 0 tail"
+
+# Scanning for the root read queues the sibling outcome. The declaration
+# precedes that outcome and must be identified first.
+awk '/^N / {print "B 1 99 1 0 child 0 1"; print "N 1 random=0.5"} {print}' "$d/one" > "$d/ahead"
+rc=0
+EIGS_REPLAY="$d/ahead" EIGS_REPLAY_STRICT=1 "$bin" "$d/once.eigs" > "$d/out" 2> "$d/err" || rc=$?
+expect_refusal "$rc"
+grep -Fq "unread B 1" "$d/err"
+
+cat > "$d/cap.eigs" <<EIGS
+try:
+    print of (read_text of ["$d/mid.txt", 4])
+catch e:
+    print of e.kind
+EIGS
+EIGS_TRACE="$d/cap" "$bin" "$d/cap.eigs" > "$d/out"
+grep -Fxq io "$d/out"
+EIGS_REPLAY_STRICT=1 EIGS_REPLAY="$d/cap" EIGS_TRACE="$d/copy" "$bin" "$d/cap.eigs" > "$d/out"
+grep -Fxq io "$d/out"
+test "$(grep -c '^N 0 read_text=65536$' "$d/copy")" = 1
 
 # Reuse the same append cadence with a byte list. Crossing on the same
 # read is insufficient: compare both the caught error and the append count.
@@ -131,5 +166,23 @@ for mib in 8 16 32; do
     EIGS_REPLAY_STRICT=1 EIGS_REPLAY="$d/bytes.tape" "$bin" "$d/bytes.eigs" > "$d/replay"
     diff -u "$d/record" "$d/replay"
     rm "$d/bytes.tape"
+done
+# Nonseekable readers must hold the same tracked input at conversion.
+# In particular, a failed list build must not record only its short prefix.
+export EIGS_MAX_HEAP=9500000
+for reader in read_bytes read_bytes_buf; do
+    cat > "$d/stream.eigs" <<EIGS
+try:
+    x is $reader of "/dev/stdin"
+    print of (len of x)
+catch e:
+    print of e.kind
+EIGS
+    dd if=/dev/zero bs=65536 count=16 2>"$d/dd.log" |
+        EIGS_TRACE="$d/stream.tape" "$bin" "$d/stream.eigs" > "$d/record"
+    grep -Eq '^(1048576|limit)$' "$d/record"
+    grep -q "^N 0 $reader=@" "$d/stream.tape"
+    EIGS_REPLAY_STRICT=1 EIGS_REPLAY="$d/stream.tape" "$bin" "$d/stream.eigs" > "$d/replay"
+    diff -u "$d/record" "$d/replay"
 done
 echo "PASS: heap budget"

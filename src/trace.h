@@ -329,6 +329,7 @@ extern __thread unsigned trace_host_depth;
 int trace_replay_host(const char *fn, struct Value **out);
 void trace_host_raise(const char *fn);
 void trace_nondet_value(const char *fn, struct Value *v);
+void trace_nondet_byte_list(const unsigned char *bytes, size_t len);
 /* Borrowed for the synchronous write. Recorder metadata never needs a
  * runtime list, string or boxed integer. */
 void trace_nondet_string(const char *fn, const char *text);
@@ -447,6 +448,9 @@ extern int g_replay_enabled_storage;
 #define g_replay_enabled __atomic_load_n(&g_replay_enabled_storage, __ATOMIC_ACQUIRE)
 #define replay_enabled_store(v) __atomic_store_n(&g_replay_enabled_storage, (v), __ATOMIC_RELEASE)
 int trace_replay_take(const char *fn, struct Value **out);
+/* Append one recorded list to a borrowed prefix. The caller owns *out
+ * even when it aliases prefix. A short chunk terminates the logical list. */
+int trace_replay_list_chunk(const char *fn, struct Value **out, int chunk, struct Value *prefix);
 /* Legacy diagnostic query: whether the caller has the replay opener's exact
  * attachment lifetime. Other callers may take using host/causal bindings. */
 int trace_replay_off_owner_thread(void);

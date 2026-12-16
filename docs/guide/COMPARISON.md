@@ -15,6 +15,10 @@ releases return their capacity, and the handler gets 64 KiB of room past
 the limit. Tape bookkeeping, including the buffer for large recorded values, does not count toward the cap.
 An actual allocator failure still terminates the process.
 
+With `EIGS_REPLAY_STRICT=1`, file replay exits 3 and identifies the first
+unread stream declaration (`B`), result (`N`) or continuation (`C`) when
+the run ends early. Lenient replay permits a shorter run.
+
 Non-finite float text uses `inf`, `-inf`, and unsigned `nan` in `print`,
 `str`, f-strings, and fixed-decimal number formatting. These are output
 words, not JSON literals: JSON decoding of `1e400` (including a nested

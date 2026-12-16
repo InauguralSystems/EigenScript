@@ -980,6 +980,17 @@ static int replay_reader_size(const char *fn, Value *v, long long *out) {
 }
 
 /* read_text of "path" → file contents as string; I/O failure raises EK_IO. */
+/* A refused list allocation can leave a partial result. The tape must
+ * carry the full input so replay attempts the original allocation. */
+static Value *finish_byte_list(unsigned char *buf, size_t nread) {
+    Value *result = make_list(EIGS_NARROW(int, nread));
+    for (size_t i = 0; i < nread; i++)
+        list_append_owned(result, make_int(buf[i]));
+    if (__builtin_expect(g_trace_enabled, 0)) trace_nondet_byte_list(buf, nread);
+    free(buf);
+    return result;
+}
+
 /* read_bytes of path — read binary file, return list of byte values (0-255) */
 Value* builtin_read_bytes(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "read_bytes");
@@ -1027,11 +1038,10 @@ Value* builtin_read_bytes(Value *arg) {
             reader_cap_raise("read_bytes", path->data.str, EIGS_NARROW(long long, nread), cap, 1);
             return make_null();
         }
-        Value *result = make_list(EIGS_NARROW(int, nread));
-        for (size_t i = 0; i < nread; i++)
-            list_append_owned(result, make_int(buf[i]));
-        free(buf);
-        TRACE_NONDET_RECORD("read_bytes", result);
+        /* Stream growth uses raw scratch. At conversion hold exactly the
+         * same tracked input as a regular file and its replay. */
+        if (nread && eigs_heap_capped()) buf = xrealloc(buf, nread);
+        return finish_byte_list(buf, nread);
     }
     if ((long long)len > cap) {
         fclose(f);
@@ -1042,11 +1052,7 @@ Value* builtin_read_bytes(Value *arg) {
     if (!buf) { fclose(f); TRACE_NONDET_RECORD("read_bytes", make_null()); }
     size_t nread = fread(buf, 1, len, f);
     fclose(f);
-    Value *result = make_list(EIGS_NARROW(int, nread));
-    for (size_t i = 0; i < nread; i++)
-        list_append_owned(result, make_int(buf[i]));
-    free(buf);
-    TRACE_NONDET_RECORD("read_bytes", result);
+    return finish_byte_list(buf, nread);
 }
 
 /* read_bytes_buf of path — read binary file, return VAL_BUFFER of byte values.
@@ -1077,9 +1083,9 @@ Value* builtin_read_bytes_buf(Value *arg) {
     ARG_GUARD(*guard, "read_bytes_buf", guard, make_null());
 
     /* Tape boundary. Success records the VAL_BUFFER; unopenable file
-     * records an impossible-success error list. A regular-file over-cap
-     * raise records its known size as a VAL_INT; an unseekable stream records
-     * its non-exact error message. Both replay without live filesystem I/O. */
+     * records an impossible-success error list. Over-cap reads record the
+     * known size or the stream's first excess byte count as a VAL_INT.
+     * Replay serves this verdict without live filesystem I/O. */
     if (__builtin_expect(g_replay_enabled, 0)) {
         Value *tv = NULL;
         if (file_io_replay("read_bytes_buf", &tv)) {
@@ -1121,6 +1127,8 @@ Value* builtin_read_bytes_buf(Value *arg) {
                              EIGS_NARROW(long long, nread), cap, 1);
             return make_null();
         }
+        /* Match the tracked conversion input used for seekable reads. */
+        if (nread && eigs_heap_capped()) buf = xrealloc(buf, nread);
         Value *v = xcalloc(1, sizeof(Value));
         v->type = VAL_BUFFER;
         v->data.buffer.owner = value_owner();
