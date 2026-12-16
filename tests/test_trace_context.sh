@@ -46,3 +46,9 @@ passes=$(grep -c '^PASS:' "$out" || true)
 if grep -q '^FAIL:' "$out"; then
     exit 1
 fi
+
+rc=0
+trace_tmo "$ROOT/build/$variant/test_trace_context" --strict-advance > "$out" 2>&1 || rc=$?
+cat "$out"
+[[ "$rc" -eq 3 && "$(lsan_classify_name "$(cat "$out")")" == none ]] || exit 1
+grep -Fxq 'trace: strict replay divergence: unread B 1' "$out"

@@ -2874,6 +2874,13 @@ static Value *parse_value_p(const char **p, int raised, TapeBuild build, Value *
 
     if (c == '"') {
         const char *q = *p + 1;
+        /* A listing can contain thousands of short names. Avoid scanning
+         * and allocating the remaining tape for every unescaped string. */
+        size_t plain = strcspn(q, "\\\"");
+        if (q[plain] == '"') {
+            *p = q + plain + 1;
+            return make_str_len(q, plain);
+        }
         size_t cap = strlen(q) + 1;
         char *buf = malloc(cap);
         if (!buf) return NULL;
@@ -3300,6 +3307,15 @@ static int replay_list_width_locked(ReplayContext *ctx, ReplayPending *hit, int 
     return total;
 }
 
+/* Growth can drop a list element or a nested dictionary entry after
+ * raising. These producers have no independent copy of the full input.
+ * Byte lists and sample generators encode their original inputs instead. */
+static int records_container_limit(const char *fn) {
+    return fn && (!strcmp(fn, "ls") || !strcmp(fn, "args") ||
+                  !strcmp(fn, "gfx_read") || !strcmp(fn, "http_request_header") ||
+                  !strcmp(fn, "http_fetch"));
+}
+
 static int replay_take(const char *fn, Value **out, int host, int chunk, Value *prefix, int *taken);
 
 int trace_replay_take(const char *fn, Value **out) {
@@ -3396,13 +3412,16 @@ static int replay_take(const char *fn, Value **out, int host, int chunk, Value *
         goto refused;
     }
     if (raised) {
-        if (!host || !replay_expected_kinds(fn) || !v || v->type != VAL_LIST ||
+        if ((!host && !records_container_limit(fn)) || !replay_expected_kinds(fn) ||
+            !v || v->type != VAL_LIST ||
             v->data.list.count != 5 || !list_get_int(v, 3, &origin) ||
             origin < 0 || origin > INT_MAX || list_elem_type(v, 4) != VAL_STR ||
             val_str_has_nul(list_get_ref(v, 4)) || list_elem_type(v, 0) != VAL_STR ||
             list_elem_type(v, 1) != VAL_STR || val_str_has_nul(list_get_ref(v, 0)) ||
             val_str_has_nul(list_get_ref(v, 1)) ||
-            !err_kind_from_name(list_get_ref(v, 0)->data.str, &kind)) {
+            !err_kind_from_name(list_get_ref(v, 0)->data.str, &kind) ||
+            (!host && (kind != EK_LIMIT || list_elem_type(v, 2) != VAL_NULL ||
+                       strcmp(list_get_ref(v, 1)->data.str, "heap cap exceeded")))) {
             replay_malformed_value(ctx, hit->value);
             goto refused;
         }
@@ -3458,6 +3477,10 @@ static int replay_take(const char *fn, Value **out, int host, int chunk, Value *
     if (raised) {
         /* Error reporting and frame capture must run outside the tape lock.
          * A callback that threw a value already owns its catch payload. */
+        if (!host) {
+            eigs_current->heap_pending = 0;
+            eigs_heap_arm_recovery();
+        }
         int line = EIGS_NARROW(int, origin);
         rt_error(kind, line, "%s", list_get_ref(v, 1)->data.str);
         /* The public diagnostic can include a nested source location or
@@ -4041,6 +4064,13 @@ static void trace_outcome(const char *fn, const TapeField *fields,
 }
 
 void trace_nondet_value(const char *fn, Value *v) {
+    /* The pending error wins over the retained prefix, even when the
+     * outer dictionary looks complete. Never reclassify a host result. */
+    if (!trace_host_depth && eigs_current && g_has_error && g_error_kind == EK_LIMIT &&
+        records_container_limit(fn) && !strcmp(g_error_raw, "heap cap exceeded")) {
+        trace_host_raise(fn);
+        return;
+    }
     TapeField field = {.type = TF_VALUE, .value = v};
     trace_outcome(fn, &field, 1, 0, 0);
 }

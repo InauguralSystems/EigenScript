@@ -883,7 +883,10 @@ Format **v15** records a registered host callback that raises as
 distinguishes a raise from any returned value. The list uses the usual
 value encoding and continuation framing. The payload is the saved catch
 value when present and `null` otherwise. The original line and formatted
-host diagnostic survive nested calls. Only raised payloads admit opaque
+host diagnostic survive nested calls. The same raise encoding carries
+a heap limit error from `ls`, `args`, `gfx_read`, `http_request_header` or
+`http_fetch` when container construction fails. Replay raises the error
+without publishing the partially built container. Only raised payloads admit opaque
 placeholders. `<fn>` and `<builtin>` raise a value error on invocation.
 `<bytes>` and `<text>` restore empty byte buffers and text builders. In both recording
 and replay, cycle back-edges, weak references and runtime handles become
