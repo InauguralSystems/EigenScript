@@ -82,12 +82,12 @@ def main():
         verify(); directory=out/('source-'+label); directory.mkdir()
         generated=source
         if label=='duplicate-count':
-            generated=once(generated,'            u.internal[ci]++;','            if (u.internal[ci] == 0) u.internal[ci]++;')
-        skip='        if (!u.has_node_children[n]) continue;'
-        guard='0 && !u.has_node_children[n]' if label=='skip-disabled' else '!u.has_node_children[n]'
+            generated=once(generated,'            u->internal[ci]++;','            if (u->internal[ci] == 0) u->internal[ci]++;')
+        skip='        if (!u->has_node_children[n]) continue;'
+        guard='0 && !u->has_node_children[n]' if label=='skip-disabled' else '!u->has_node_children[n]'
         generated=once(generated,skip,'        if ('+guard+') { traversal_skips++; continue; }')
         generated=once(generated,'    /* 3. Roots: refcount > internal + collector pins.',
-                       '    traversal_discovered(&u);\n    /* 3. Roots: refcount > internal + collector pins.')
+                       '    traversal_discovered(u);\n    /* 3. Roots: refcount > internal + collector pins.')
         marker='    if (eigs_env_flag("EIGS_GC_DEBUG"))\n        fprintf(stderr, "[gc] universe'
         generated=once(generated,marker,'    traversal_collected(u.count, garbage);\n'+marker)
         (directory/'gc_traversal_runtime.c').write_text(generated)
