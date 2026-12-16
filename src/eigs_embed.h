@@ -158,6 +158,7 @@ int         eigs_last_error_line(void);
 /* Bind `val` into the global env under `name`. The store retains its own
  * reference; the caller's ref on `val` is left untouched (release it if
  * the value was freshly constructed).
+ * set_global refuses a foreign container before updating either binding.
  * Both set_global and register_function return 0 on success or -1 on
  * failure. A NULL argument leaves a type_mismatch error naming the
  * function and argument. Valid arguments before runtime initialization
@@ -199,13 +200,17 @@ EigsValue     *eigs_value_new_dict(int capacity);
 void           eigs_value_retain(EigsValue *v);
 void           eigs_value_release(EigsValue *v);
 
+/* On a spawn worker, inspecting another thread's container leaves a
+ * value error. Type returns EIGS_TYPE_NULL, numeric and boolean queries
+ * return zero and string queries return NULL. Retain/release only manage
+ * references and do not confer access to the container. */
 EigsValueType  eigs_value_type(EigsValue *v);
 double         eigs_value_as_num(EigsValue *v);     /* wrong type: sentinel + error; bool sentinel is NaN */
 /* Like lua_tointegerx: exact int64 from int or integral float. Numeric
- * refusal returns 0 with *ok=0 and sets no error; a non-number also sets a
+ * refusal returns 0 with *ok=0 and sets no error; an accessible non-number also sets a
  * type error. ok may be NULL. Existing pending errors are never cleared. */
 int64_t        eigs_value_as_int(EigsValue *v, int *ok);
-int            eigs_value_is_int(EigsValue *v);    /* kind only, like lua_isinteger */
+int            eigs_value_is_int(EigsValue *v);    /* like lua_isinteger for accessible values */
 int            eigs_value_as_bool(EigsValue *v);    /* wrong type: 0 + error */
 const char    *eigs_value_as_string_len(EigsValue *v, size_t *len);
 const char    *eigs_value_as_string(EigsValue *v);  /* Borrowed. NULL for non-strings or strings containing NUL. */
@@ -348,6 +353,8 @@ int  eigs_set_replay_tape(const char *bytes, size_t len, int strict);
  * values; a successful advance preserves continuing lifetime correspondence.
  * This is an explicit host action: ordinary TAKE never crosses V. */
 int  eigs_replay_advance_session(void);
+/* Recording a foreign container raises an owner error. A take of that
+ * recorded raise returns 1 with a counted null and the error pending. */
 int  eigs_replay_take(const char *name, EigsValue **out);   /* 1 = served */
 void eigs_trace_record_nondet(const char *name, EigsValue *v);
 /* #1637: declare, when registering a host nondet function, the kinds its

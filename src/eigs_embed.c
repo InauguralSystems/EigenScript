@@ -383,8 +383,17 @@ static int embed_binding_valid(const char *api, const char *name,
     return !embed_refuse_reserved(api, name);
 }
 
+/* A host can keep a pointer across spawn. Check before publishing it
+ * or reading its payload. Unattached callers have no error channel. */
+static int embed_foreign(const EigsValue *v) {
+    if (!eigs_current || !v || !value_foreign(v)) return 0;
+    value_require_owner(v);
+    return 1;
+}
+
 int eigs_set_global(const char *name, EigsValue *val) {
     if (!embed_binding_valid("eigs_set_global", name, val ? NULL : "value")) return -1;
+    if (embed_foreign(val)) return -1;
     /* env_set_local incref's its argument — caller's ref is undisturbed,
      * matching the documented contract. */
     env_set_local(g_global_env, name, val);
@@ -399,9 +408,15 @@ int eigs_set_global(const char *name, EigsValue *val) {
 EigsValue *eigs_get_global(const char *name) {
     if (!name || !eigs_current || !g_global_env) return NULL;
     if (embed_refuse_reserved("eigs_get_global", name)) return NULL;
-    /* A binding read like any other: env_get_counted applies the owner
-     * check (#3052), so another thread's container raises here. */
-    return env_get_counted(g_global_env, name);
+    /* A refused binding read boxes the VM null sentinel. The host API
+     * promises C NULL on failure, distinct from a successful script null. */
+    int pending = g_has_error;
+    Value *v = env_get_counted(g_global_env, name);
+    if (!pending && g_has_error) {
+        val_decref(v);
+        return NULL;
+    }
+    return v;
 }
 
 /* ---- Values ------------------------------------------------------- */
@@ -436,6 +451,7 @@ void eigs_value_retain(EigsValue *v)  { if (v) val_incref(v); }
 void eigs_value_release(EigsValue *v) { if (v) val_decref(v); }
 
 EigsValueType eigs_value_type(EigsValue *v) {
+    if (embed_foreign(v)) return EIGS_TYPE_NULL;
     if (!v) return EIGS_TYPE_NULL;
     switch (v->type) {
         case VAL_FLOAT:     return EIGS_TYPE_NUM;
@@ -471,17 +487,8 @@ static void embed_value_error(ErrKind kind, const char *fmt, ...) {
     rt_error(kind, 0, "%s", msg);
 }
 
-/* #3109: on an attached thread, a container is used only by the thread that
- * owns it. A spawn worker that runs a host callback reaches this with
- * pointers the host kept from other threads. Unattached threads keep the
- * sentinel-only contract (no error channel there). */
-static int embed_foreign(const EigsValue *v) {
-    if (!eigs_current || !v || !value_foreign(v)) return 0;
-    value_require_owner(v);
-    return 1;
-}
-
 int eigs_value_as_bool(EigsValue *v) {
+    if (embed_foreign(v)) return 0;
     if (!v || v->type != VAL_BOOL) {
         embed_value_error(EK_TYPE, "eigs_value_as_bool: expected a bool");
         return 0;
@@ -494,6 +501,7 @@ int eigs_value_as_bool(EigsValue *v) {
  * plausible false-as-zero. Other non-numbers keep the documented 0.0. Hosts
  * test eigs_value_type first, or read a bool with eigs_value_as_bool. */
 double eigs_value_as_num(EigsValue *v) {
+    if (embed_foreign(v)) return 0.0;
     /* Phase 2 (Q3): an int is a number, converted like lua_tonumber. R2.4
      * canonicalizes a float only as it crosses this double boundary, without
      * mutating the runtime Value. Anything else reports through #1932's
@@ -507,6 +515,7 @@ double eigs_value_as_num(EigsValue *v) {
 
 int64_t eigs_value_as_int(EigsValue *v, int *ok) {
     if (ok) *ok = 0;
+    if (embed_foreign(v)) return 0;
     if (v && v->type == VAL_INT) {
         if (ok) *ok = 1;
         return VAL_I64_RAW(v);
@@ -527,15 +536,21 @@ int64_t eigs_value_as_int(EigsValue *v, int *ok) {
 }
 
 int eigs_value_is_int(EigsValue *v) {
+    if (embed_foreign(v)) return 0;
     return v && v->type == VAL_INT;
 }
 
 const char *eigs_value_as_string_len(EigsValue *v, size_t *len) {
+    if (embed_foreign(v)) {
+        if (len) *len = 0;
+        return NULL;
+    }
     if (len) *len = v && v->type == VAL_STR ? val_str_len(v) : 0;
     return v && v->type == VAL_STR ? v->data.str : NULL;
 }
 
 const char *eigs_value_as_string(EigsValue *v) {
+    if (embed_foreign(v)) return NULL;
     if (val_str_has_nul(v)) return NULL;
     return (v && v->type == VAL_STR) ? v->data.str : NULL;
 }
@@ -754,13 +769,18 @@ int eigs_replay_advance_session(void) {
 
 int eigs_replay_take(const char *name, EigsValue **out) {
     if (!out) return 0;
-    return trace_replay_take(name, (Value **)out);
+    return trace_replay_host(name, (Value **)out);
 }
 
 void eigs_trace_record_nondet(const char *name, EigsValue *v) {
     EmbedFenv fenv;
     embed_fenv_enter(&fenv);
-    if (g_trace_enabled) trace_nondet_value(name, (Value *)v);
+    if (embed_foreign(v)) {
+        /* A taped callback records its own pending error on return. */
+        if (g_trace_enabled && !trace_host_depth) trace_host_raise(name);
+    } else if (g_trace_enabled) {
+        trace_nondet_value(name, (Value *)v);
+    }
     embed_fenv_leave(&fenv);
 }
 
