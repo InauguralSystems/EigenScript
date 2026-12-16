@@ -207,10 +207,10 @@ void           eigs_value_release(EigsValue *v);
 EigsValueType  eigs_value_type(EigsValue *v);
 double         eigs_value_as_num(EigsValue *v);     /* wrong type: sentinel + error; bool sentinel is NaN */
 /* Like lua_tointegerx: exact int64 from int or integral float. Numeric
- * refusal returns 0 with *ok=0 and sets no error; a non-number also sets a
+ * refusal returns 0 with *ok=0 and sets no error; an accessible non-number also sets a
  * type error. ok may be NULL. Existing pending errors are never cleared. */
 int64_t        eigs_value_as_int(EigsValue *v, int *ok);
-int            eigs_value_is_int(EigsValue *v);    /* kind only, like lua_isinteger */
+int            eigs_value_is_int(EigsValue *v);    /* stored kind for accessible values */
 int            eigs_value_as_bool(EigsValue *v);    /* wrong type: 0 + error */
 const char    *eigs_value_as_string_len(EigsValue *v, size_t *len);
 const char    *eigs_value_as_string(EigsValue *v);  /* Borrowed. NULL for non-strings or strings containing NUL. */

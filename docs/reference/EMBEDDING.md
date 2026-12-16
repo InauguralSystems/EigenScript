@@ -434,7 +434,7 @@ Inspection:
 EigsValueType eigs_value_type(EigsValue *v);   /* EIGS_TYPE_NUM, _STR, _LIST, _DICT, _NULL, _FN, _BUFFER, _OTHER, _BOOL */
 double        eigs_value_as_num(EigsValue *v);     /* wrong type: sentinel + error; bool sentinel is NaN */
 int64_t       eigs_value_as_int(EigsValue *v, int *ok); /* ok may be NULL */
-int           eigs_value_is_int(EigsValue *v);     /* int kind only; pure predicate */
+int           eigs_value_is_int(EigsValue *v);     /* stored int kind on an accessible value */
 int           eigs_value_as_bool(EigsValue *v);    /* wrong type: 0 + error */
 const char   *eigs_value_as_string_len(EigsValue *v, size_t *len);
 const char   *eigs_value_as_string(EigsValue *v);  /* NULL if wrong type; borrowed pointer */
@@ -468,14 +468,18 @@ Use `eigs_value_as_int` for an exact integer result, like `lua_tointegerx`:
 | fractional or out-of-range number, including `1.5` and float 2^63 | 0 | 0 | none |
 | non-number, including `NULL` | 0 | 0 | `type_mismatch` |
 
+These conversion rules assume the calling thread can access the value.
+For a foreign container the owner error takes precedence over conversion
+errors (see [Host-held pointers and threads](#host-held-pointers-and-threads)).
+
 The success pointer may be `NULL`. The accessor never clears a pending
 error, and a numeric refusal does not replace it. `eigs_value_is_int`, like
 `lua_isinteger`, tests the stored kind: it returns false for `3.0`, and
-returns false without setting an error for any non-number. All four numeric
+returns false without setting an error for any accessible non-number. All four numeric
 operations leave ownership unchanged; each constructed value still needs
 `eigs_value_release`.
 
-The numeric, boolean, list-length, and buffer accessors leave a pending
+The numeric and boolean conversions, list-length and buffer accessors leave a pending
 `type_mismatch` error when `v` has the wrong type (including `NULL`); buffer
 `get` and `set` leave `index_range` for a negative or past-the-end index. Their
 read sentinels include NaN when a bool is read as a number. Use
