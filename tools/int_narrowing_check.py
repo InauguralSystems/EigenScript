@@ -28,6 +28,7 @@ pair one site at a time and require the exact physical site to be reported.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -105,12 +106,13 @@ def explicit_casts(tree, unit, types, source_root):
             yield str(path), loc["_line"], loc["col"], f"{src} -> {dst}"
 
 
-def check(units, flags_for, clang=None, source_root=ROOT / "src"):
+def check(units, flags_for, clang=None, source_root=ROOT / "src", overlay=None):
     """Return (units compiled, diagnostics, failures)."""
     clang = clang or os.environ.get("CLANG", "clang")
     compiled, diags, failures = 0, [], []
     with tempfile.TemporaryDirectory() as scratch:
-        overlay = lsp_overlay(units, Path(scratch))
+        if overlay is None:
+            overlay = lsp_overlay(units, Path(scratch))
         for unit in units:
             flags = tuple(flags_for(unit))
             cmd = [clang, *flags, *overlay, *FLAGS, "-fsyntax-only",
@@ -158,6 +160,46 @@ def report(profile, compiled, diags, failures):
         print(f"clang failed for {unit}:\n{err}", file=sys.stderr)
     print(f"int-narrowing: profile={profile} units={compiled} diagnostics={len(diags)}", flush=True)
     return 1 if diags or failures or compiled == 0 else 0
+
+
+def rel8_selftest(cc, directory):
+    # Compile the actual definitions in isolation, including on hosts where
+    # the x86 emitter is disabled. Refuse a missing or ambiguous definition.
+    jit = (ROOT / "src/jit.c").read_text()
+    probe = directory / "rel8.c"
+    exe = directory / "rel8"
+    source = '#include "int_narrow.h"\n'
+    for name in ("patch_forward_rel8", "patch_rel8_to"):
+        body, = re.findall(r"^static void " + name + r"\(.*?^\}", jit, re.M | re.S)
+        source += body + "\n"
+    probe.write_text(source + """
+int main(int argc, char **argv) {
+    uint8_t buf[130] = {42};
+    if (argc != 3) return 2;
+    int aborted = 0, span = atoi(argv[2]);
+    if (*argv[1] == 'f')
+        patch_forward_rel8(buf, buf + 1 + span);
+    else
+        patch_rel8_to(buf, buf + 1 + span, &aborted);
+    return span == 127 ? (aborted || buf[0] != 127)
+                       : (aborted != 1 || buf[0] != 42);
+}
+""")
+    subprocess.run([cc, *HOME_FLAGS, "-I", str(ROOT / "src"), str(probe), "-o", str(exe)],
+                   check=True)
+    bad = 0
+    for kind in ("forward", "to"):
+        for span in (127, 128):
+            p = subprocess.run([str(exe), kind, str(span)], cwd=directory,
+                               capture_output=True, text=True)
+            if kind == "forward" and span == 128:
+                ok = (p.returncode == -signal.SIGABRT and "rel8.c:" in p.stderr
+                      and "int8_t from" in p.stderr and "does not fit" in p.stderr)
+            else:
+                ok = p.returncode == 0
+            print(f"{'PASS' if ok else 'FAIL'}: rel8 {kind} {span}")
+            bad += not ok
+    return bad
 
 
 def selftest():
@@ -238,8 +280,86 @@ def selftest():
                 ok = got == want
                 print(f"{'PASS' if ok else 'FAIL'}: EIGS_NARROW({t}, {x}): {got}, want {want}")
                 bad += not ok
+        bad += rel8_selftest(cc, Path(d))
     print(f"int-narrowing selftest: {'all passed' if not bad else f'{bad} failed'}")
     return 1 if bad else 0
+
+
+def recipe_rows(variants):
+    """Ask make to expand real commands, even when objects are up to date."""
+    hooks = re.findall(r"^([\w.-]+-hooks):", (ROOT / "Makefile").read_text(), re.M)
+    if not hooks:
+        sys.exit("no test hook targets")
+    for name, targets in [("aux", ["lsp", "dap"]),
+                          *((t.removesuffix("-hooks").removesuffix("-test"), [t])
+                            for t in sorted(set(hooks)))]:
+        commands = subprocess.check_output(
+            ["make", "--no-print-directory", "-Bn", "CC=narrow-cc", *targets],
+            cwd=ROOT, text=True)
+        groups = {}
+        for line in commands.replace("\\\n", " ").splitlines():
+            if not line.startswith("narrow-cc "):
+                continue
+            argv = shlex.split(line)[1:]
+            sources = [s for s in argv if s.startswith("src/") and s.endswith(".c")]
+            if not sources:
+                continue  # link only
+            out = argv.index("-o")
+            del argv[out:out + 2]
+            flags = tuple(a for a in argv if not a.endswith(".c") and
+                          a not in ("-c", "-MMD", "-MP") and not a.startswith(("-l", "-Wl,", "-pie")))
+            groups.setdefault(flags, set()).update(sources)
+        if not groups:
+            sys.exit(f"no runtime compile commands for {targets}")
+        # A hook binary can also link ordinary variant objects.
+        extra = [(flags, sources) for flags, sources in groups.items()
+                 if not sources <= variants.get(flags, set())]
+        if not extra and name != "aux":
+            sys.exit(f"no distinct compile commands for {targets}")
+        for i, (flags, sources) in enumerate(extra or groups.items()):
+            label = name if not i else f"{name}-{i}"
+            yield f"{label}|{' '.join(sorted(sources))}|{shlex.join(flags)}"
+
+
+# These switches are not independent runtime build profiles.
+EXCLUDED = {
+    "EIGS_ASAN_POOL_POISON": "derived from the compiler's address sanitizer feature",
+    "EIGS_BORROW_GUARD": "derived from the compiler's address sanitizer feature",
+    "EIGS_JIT_ENABLED": "derived from architecture, freestanding and JIT_FORCE_OFF",
+    "EIGS_SLOT_CHECKS": "derived from sanitizer and slot checking flags",
+    "EIGENSCRIPT_EIGSSLOT_UNION_DEFINED": "shared typedef guard",
+    "EIGENSCRIPT_EXT_AUTH": "default definition only, no conditional implementation",
+    "EIGS_MINI_STANDARD_NAMES": "consumer libc aliases, standalone census uses prefixed names",
+    "EIGS_TEST_FORCE_PORTABLE_GEOM": "portable geometry test override only",
+}
+
+
+def check_defines(rows):
+    # Inspect both sides independently. Include project switches even before
+    # a recipe uses them, and non-project names supplied by build scripts.
+    build = subprocess.run(["git", "grep", "-h", "-e", "-D", "--", "*Makefile*",
+                            "*.mk", "*.sh", "*.py", "*.yml", "*.yaml", "*.cmake"],
+                           cwd=ROOT, text=True, capture_output=True, check=True)
+    supplied = set(re.findall(r"-D\s*([a-zA-Z_]\w*)", build.stdout))
+    gates = set()
+    for path in (ROOT / "src").rglob("*"):
+        if path.suffix not in (".h", ".c", ".inc"):
+            continue
+        source = path.read_text().replace("\\\n", "")
+        source = re.sub(r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S)
+        for expr in re.findall(r"^\s*#\s*(?:if|elif)(?:n?def)?\b(.*)", source, re.M):
+            for symbol in re.findall(r"\b[A-Za-z_]\w*", expr):
+                if symbol in supplied or (symbol.startswith(("EIGS_", "EIGENSCRIPT_"))
+                                          and not symbol.endswith("_H")):
+                    gates.add(symbol)
+    mapped = set()
+    for name, units, flags in rows:
+        for unit in units:
+            args = flags if flags is not None else census.flags_for(unit)
+            mapped.update(re.findall(r"(?:^|\s)-D\s*(\w+)", " ".join(args)))
+    missing = gates - mapped - EXCLUDED.keys()
+    if missing:
+        sys.exit("unmapped narrowing defines: " + ", ".join(sorted(missing)))
 
 
 def profiles():
@@ -248,6 +368,14 @@ def profiles():
     rows = census.make_value("narrowing-profiles").splitlines()
     if not rows:
         sys.exit("no Makefile profiles")
+    variants = {}
+    for row in rows:
+        _, sources, flags = row.split("|")
+        variants.setdefault(tuple(shlex.split(flags)), set()).update(sources.split())
+    rows.extend(recipe_rows(variants))
+    rows.append(subprocess.check_output(
+        ["bash", "tools/freestanding_check.sh", "--print-runtime-profile"],
+        cwd=ROOT, text=True).strip())
     # Minimal Debian Clang installs omit compiler-rt headers. Search the
     # build compiler's ASan interface only after Clang's own system headers.
     gcc = shutil.which("gcc")
@@ -267,26 +395,80 @@ def profiles():
                for arg in args if arg.startswith("-fsanitize=")):
             args.extend(fallback)
         yield name, units, args
+        if name == "release":
+            yield "measure-stack", units, [*args, "-DEIGS_MEASURE_STACK"]
+            yield "jit-off", units, [*args, "-DEIGENSCRIPT_JIT_FORCE_OFF=1"]
     if remaining:
         yield "standalone", sorted(remaining), None
 
 
-def check_profile(profile):
-    name, units, flags = profile
-    return name, *check(units, census.flags_for if flags is None else lambda _: flags)
+def check_unit(job):
+    """Share clean AST verdicts only within one unit and compiler mode.
+
+    Keep line markers and all non-define flags. Always parse the original
+    source so diagnostics retain physical macro and header locations.
+    """
+    unit, variants = job
+    clang = os.environ.get("CLANG", "clang")
+    clean = set()
+    results = []
+    with tempfile.TemporaryDirectory() as scratch:
+        overlay = lsp_overlay([unit], Path(scratch))
+        for name, flags in variants:
+            mode = tuple(f for f in flags if not f.startswith("-D"))
+            p = subprocess.run([clang, *flags, *overlay, *FLAGS, "-E", str(unit)],
+                               cwd=ROOT, capture_output=True)
+            key = mode, hashlib.sha256(p.stdout).digest()
+            if not p.returncode and not p.stderr and key in clean:
+                result = (1, [], [])
+            else:
+                result = check([unit], lambda _: flags, clang, overlay=overlay)
+                if not p.returncode and not p.stderr and result == (1, [], []):
+                    clean.add(key)
+            results.append((name, *result))
+    return results
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--selftest", action="store_true")
+    parser.add_argument("--part", default="1/1", help="unit shard i/n (default all)")
     args = parser.parse_args()
     if args.selftest:
         return selftest()
-    # Bound concurrent JSON ASTs even on large CI hosts.
-    status = 0
+    part, count = map(int, args.part.split("/"))
+    if not 1 <= part <= count:
+        parser.error("expected 1 <= i <= n")
+    rows = list(profiles())
+    check_defines(rows)
+    jobs = {}
+    for name, units, flags in rows:
+        for unit in units:
+            jobs.setdefault(unit, []).append((name, flags or census.flags_for(unit)))
+
+    # Assign all profiles of a unit together. Balance estimated parse work
+    # deterministically so independent runners partition the same list.
+    shards = [[] for _ in range(count)]
+    loads = [0] * count
+    weights = {u: u.stat().st_size * len(v) for u, v in jobs.items()}
+    for unit in sorted(jobs, key=lambda u: (-weights[u], str(u))):
+        index = loads.index(min(loads))
+        shards[index].append((unit, jobs[unit]))
+        loads[index] += weights[unit]
+    selected = shards[part - 1]
+    if not selected:
+        sys.exit("empty narrowing shard")
+    totals = {}
     with ProcessPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
-        for result in pool.map(check_profile, profiles()):
-            status |= report(*result)
+        for results in pool.map(check_unit, selected):
+            for name, compiled, diags, failures in results:
+                total = totals.setdefault(name, [0, [], []])
+                total[0] += compiled
+                total[1].extend(diags)
+                total[2].extend(failures)
+    status = 0
+    for name, result in totals.items():
+        status |= report(name, *result)
     return status
 
 

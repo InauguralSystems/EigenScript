@@ -1668,20 +1668,17 @@ jobs:
         name: Build server-db variant (http+net+gfx+db)
         run: make server-db
 
-      # These checks read the same sources and flags on all three runners.
-      # Keep them together on one part so they share the Git setup.
-      - if: needs.scope.outputs.code == 'true' && matrix.part == '2/3'
-        name: Check float-to-integer conversion census
+      - if: needs.scope.outputs.code == 'true'
+        name: Refuse implicit and explicit integer narrowing
         run: |
-          # The job's container runs as another user than the checkout's owner;
-          # the census lists src/freestanding/*.c with git (#2650).
+          # Git lists census units under a checkout owned by another user.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          python3 tools/float_int_census.py --check
+          if [ "${{ matrix.part }}" = 2/3 ]; then python3 tools/int_narrowing_check.py --selftest; fi
+          python3 tools/int_narrowing_check.py --part "${{ matrix.part }}"
 
       - if: needs.scope.outputs.code == 'true' && matrix.part == '2/3'
-        name: Refuse implicit and explicit integer narrowing
-        # Check the census units under each applicable Makefile profile.
-        run: python3 tools/int_narrowing_check.py
+        name: Check float-to-integer conversion census
+        run: python3 tools/float_int_census.py --check
 
       - if: needs.scope.outputs.code == 'true'
         name: Run full suite against server-db with live DATABASE_URL

@@ -188,7 +188,7 @@ int eigs_stderr_write(const char *s, size_t len, int newline) {
     errno = saved_errno;
 #else
     for (size_t i = 0; i < len; i++)
-        if (putc((unsigned char)s[i], stderr) == EOF) return -1;
+        if (putc(eigs_char_byte(s[i]), stderr) == EOF) return -1;
     rc = (newline && putc('\n', stderr) == EOF) || fflush(stderr) == EOF ? -1 : 0;
 #endif
     return rc;

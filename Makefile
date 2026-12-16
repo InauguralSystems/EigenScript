@@ -791,9 +791,6 @@ fsync-test-hooks: build/test/eigenscript_fsync_hooks
 .PHONY: print-narrowing-profiles
 print-narrowing-profiles:
 	$(foreach V,$(VARIANTS),$(info $(V)|$(SRC_V_$(V))|$(FLAGS_$(V))))
-	$(info aux|$(sort $(LSP_SOURCES) $(DAP_SOURCES))|$(AUX_FLAGS))
-	$(info underarity|$(addprefix $(SRC_DIR)/,$(addsuffix .c,$(UNDERARITY_HOOKS_TU)))|$(UNDERARITY_FLAGS))
-	$(info fsync|$(SOURCES)|$(FSYNC_FLAGS))
 	@:
 
 # #1763: always sanitize the standalone helper oracle, even in release and
