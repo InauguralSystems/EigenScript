@@ -1988,7 +1988,7 @@ static uint8_t *emit_decref_tail_rdi(uint8_t *w, int *bail, int with_hook) {
     w = emit_jle_rel8(w, &jle_p);
     uint8_t *jle_after = w;
     /* A surviving function can lose the last external reference to
-     * a closure cycle. The hook invalidates weak reads without pinning it. */
+     * a closure cycle. Report the drop without pinning the function. */
     uint8_t *fn_p;
     w = emit_cmpl_imm32_disp32_rdi(w, EIGS_NARROW(int32_t, offsetof(Value, type)),
                                    EIGS_NARROW(uint32_t, VAL_FN));

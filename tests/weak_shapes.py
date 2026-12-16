@@ -23,14 +23,21 @@ extra is []
 
 def shapes():
     rng = random.Random(SEED)
+    # Each container kind visits every position, including both endpoints.
+    positions = {kind: rng.sample(range(51), 51) for kind in ("list", "dict")}
+
+    def noise():
+        return [rng.randint(1, 1000) for _ in range(rng.randint(0, 20))]
+
     for large in (False, True):
         for owner in OWNERS:
             for use in USES:
                 for _ in range(7):
-                    def noise():
-                        return [rng.randint(1, 1000) for _ in range(rng.randint(0, 20))]
-                    yield (large, owner, use, rng.randint(0, 50), rng.randint(1, 6),
-                           noise(), noise())
+                    index = depth = 0
+                    if owner in positions:
+                        index = positions[owner].pop() if positions[owner] else rng.randint(0, 50)
+                        depth = rng.randint(1, 6)
+                    yield large, owner, use, index, depth, noise(), noise()
 
 
 def loop(use, value, n):
@@ -126,6 +133,16 @@ loop while i < 100000:
             result = subprocess.run([sys.argv[1], str(path)], text=True,
                                     env=dict(os.environ, EIGS_GC_DEBUG="1"),
                                     capture_output=True, timeout=120)
+            # Recovering sanitizers can exit successfully. Inspect both
+            # streams before extracting timings or discarding setup lines.
+            classifier = Path(__file__).with_name("lsan_classify.sh")
+            verdict = subprocess.run(
+                ["sh", "-c", '. "$1" || exit 1; lsan_classify "$(cat)"; test "$?" -eq 2',
+                 "weak-shapes", str(classifier)],
+                input=result.stdout + "\n" + result.stderr, text=True)
+            if verdict.returncode:
+                raise SystemExit(f"seed={SEED} batch starting at {first}:\n"
+                                 + result.stdout + result.stderr)
             lines = iter(result.stderr.splitlines())
             times = iter(result.stdout.splitlines())
             for i in batch:

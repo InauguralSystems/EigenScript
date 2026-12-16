@@ -2072,8 +2072,8 @@ int buffer_index_at(const Value *buffer, int64_t index, int64_t *out, const char
 
 /* #307: Bacon-Rajan possible-root hook. A LIST/DICT that lost a ref but stayed
  * alive may now be the root of a garbage value cycle; buffer it for the next
- * cycle collection. Functions invalidate the weak-read shortcut too,
- * but their captured environments already seed the collector.
+ * cycle collection. Function drops also enter weak-read validation.
+ * Their captured environments already seed the full collector.
  * Out-of-line (keeps val_decref/slot_decref lean) and gated
  * inside on GC-enabled / not-collecting / single-threaded. */
 void gc_note_possible_root(Value *v);

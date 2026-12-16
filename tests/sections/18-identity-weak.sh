@@ -36,10 +36,12 @@ EIGS
     printf 'null\n' > "$dir/expected"
     for EIGS_JIT_OFF in 0 1; do
         export EIGS_JIT_OFF
-        ./eigenscript "$dir/store.eigs" > "$dir/plain" || exit 1
-        ./eigenscript --trace "$dir/tape" "$dir/store.eigs" > "$dir/record" || exit 1
+        EIGS_GC_DEBUG=1 ./eigenscript "$dir/store.eigs" > "$dir/plain" 2> "$dir/gc-plain" || exit 1
+        EIGS_GC_DEBUG=1 ./eigenscript --trace "$dir/tape" "$dir/store.eigs" > "$dir/record" 2> "$dir/gc-record" || exit 1
         grep -Eq '^A [0-9]+ u=<dict:1>$' "$dir/tape" || exit 1
-        EIGS_REPLAY="$dir/tape" EIGS_REPLAY_STRICT=1 ./eigenscript "$dir/store.eigs" > "$dir/replay" || exit 1
+        EIGS_GC_DEBUG=1 EIGS_REPLAY="$dir/tape" EIGS_REPLAY_STRICT=1 ./eigenscript "$dir/store.eigs" > "$dir/replay" 2> "$dir/gc-replay" || exit 1
+        diff -u "$dir/gc-plain" "$dir/gc-record" || exit 1
+        diff -u "$dir/gc-plain" "$dir/gc-replay" || exit 1
         for mode in plain record replay; do
             diff -u "$dir/expected" "$dir/$mode" || exit 1
         done
@@ -153,8 +155,10 @@ identity_events() (
         EIGS_GC_DEBUG=1 ./eigenscript "$prog" > "$dir/plain" 2> "$dir/gc" || exit 1
         grep -q '^\[gc\] universe ' "$dir/base" || exit 1
         diff -u "$dir/base" "$dir/gc" || exit 1
-        ./eigenscript --trace "$dir/tape" "$prog" > "$dir/record" || exit 1
-        EIGS_REPLAY="$dir/tape" EIGS_REPLAY_STRICT=1 ./eigenscript "$prog" > "$dir/replay" || exit 1
+        EIGS_GC_DEBUG=1 ./eigenscript --trace "$dir/tape" "$prog" > "$dir/record" 2> "$dir/gc-record" || exit 1
+        EIGS_GC_DEBUG=1 EIGS_REPLAY="$dir/tape" EIGS_REPLAY_STRICT=1 ./eigenscript "$prog" > "$dir/replay" 2> "$dir/gc-replay" || exit 1
+        diff -u "$dir/gc" "$dir/gc-record" || exit 1
+        diff -u "$dir/gc" "$dir/gc-replay" || exit 1
         for mode in once plain record replay; do
             diff -u "$dir/expected" "$dir/$mode" || exit 1
         done

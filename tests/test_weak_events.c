@@ -79,6 +79,32 @@ int main(void) {
     assert(!gc_weak_live_baseline());
     expect_clean();
 
+    /* Borrowed seeds cannot outlive the object they describe. Check
+     * invalidation before any traversal could dereference freed storage. */
+    Env *short_env = env_new(g_global_env);
+    env_incref(short_env);
+    env_decref(short_env);
+    assert(state->weak_pending && state->weak_gc_clean);
+    env_decref(short_env);
+    assert(!state->weak_gc_clean);
+    expect_clean();
+
+    EigsChunk *short_chunk = chunk_new("short");
+    chunk_incref(short_chunk);
+    chunk_decref(short_chunk);
+    assert(state->weak_pending && state->weak_gc_clean);
+    chunk_decref(short_chunk);
+    assert(!state->weak_gc_clean);
+    expect_clean();
+
+    Value *short_fn = make_fn("short", NULL, 0, env);
+    val_incref(short_fn);
+    val_decref(short_fn);
+    assert(state->weak_pending && state->weak_gc_clean);
+    val_decref(short_fn);
+    assert(!state->weak_gc_clean);
+    expect_clean();
+
     chunk->jit_state = 2;
     chunk->jit_code = (void *)inspect_entry;
     vm_callframe_init(&g_vm.frames[g_vm.frame_count++], chunk, env, NULL, 0, 0);

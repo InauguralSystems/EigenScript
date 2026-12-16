@@ -845,8 +845,8 @@ static __attribute__((noinline)) EigsSlot generic_equality(EigsOperator op,
         }
         return slot_from_bool(op == EIGS_OP_EQ ? cmp == 0 : cmp != 0);
     }
-    /* Borrow heap operands directly. An extra retain/release here would
-     * consume the weak promotion match before the stack drops its slot. */
+    /* The stack owns heap operands through the comparison. Only boxes
+     * materialized for immediate operands need a matching release. */
     Value *av = slot_is_heap(a) ? slot_as_ptr(a) : slot_to_value(a);
     Value *bv = slot_is_heap(b) ? slot_as_ptr(b) : slot_to_value(b);
     int eq = values_equal_op(av, bv, op == EIGS_OP_EQ ? "==" : "!=");
