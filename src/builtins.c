@@ -5689,6 +5689,7 @@ unsigned handle_table_live_kinds(EigsState *st) {
 }
 
 Value* builtin_channel_closed(Value *arg) {
+    ARG_GUARD(!arg || arg->type != VAL_DICT, "channel_closed", "a channel", make_bool(1));
     Channel *ch = resolve_channel(arg, "channel_closed", 1);
     if (!ch) return make_bool(1);   /* a reclaimed channel counts as closed */
     /* Read ch->closed under the mutex: close_channel writes it while holding
