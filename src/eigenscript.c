@@ -3562,6 +3562,13 @@ static Value *resource_dict(HandleType kind, int id, uint32_t gen, int capacity)
     return mark_handle(d, kind);
 }
 
+/* Only the identity captured at creation authorizes a lookup. */
+int channel_identity_matches(const Value *v, int id, uint32_t gen) {
+    if (!has_handle_tag(v, HANDLE_CHANNEL) || v->type != VAL_DICT) return 0;
+    const ResourceHandle *h = (const ResourceHandle *)v;
+    return h->id == id && h->gen == gen;
+}
+
 Value *make_resource_handle(HandleType kind, int id, uint32_t gen) {
     Value *d = resource_dict(kind, id, gen, 8);
     switch (kind) {

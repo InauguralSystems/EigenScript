@@ -365,10 +365,9 @@ path that makes task-slot recycling reachable.
 are gated by a live test row. **Channels never release a slot**:
 `close_channel` only flips a flag, and the table entry is reclaimed at the exit
 drain, so a genuine channel recycle is unreachable from EigenScript today. The
-generation is still checked for channels, because the handle VALUE is an
-ordinary dict a program can copy, edit or build by hand — a forged or stripped
-`_channel_gen` is the reachable shape of the same condition, and that is what
-`tests/handles_channel_stale.eigs` presents.
+generation and slot must match the private identity of the tagged channel.
+Editing the visible fields cannot redirect it. A rebuilt dictionary raises
+`type_mismatch` before lookup in every channel operation.
 
 **A refusal says WHICH failure it is, in one vocabulary.** Every kind routes
 through one formatter (`handle_raise_unresolved`), so the four answers read the
@@ -633,9 +632,15 @@ discards `http_respond` state; an error re-raised by `thread_join` and caught by
 the route is observed, so the route may answer normally. Explicit `exit` keeps
 its precedence over a retained worker error (#2622).
 
-**Why the line is `detached`.** A task id is a plain number: a program can
-rebuild one by arithmetic and still join through it, so the runtime can never
-know that a joinable task won't be joined. It holds the error and lets main
+An uncaught main error stops scheduling immediately. The CLI exits 1 and
+an embedding host receives the error. No remaining worker runs, even on
+the next evaluation.
+
+**Why the line is `detached`.** A saved task handle can still be
+joined. Arithmetic loses the tag and every task operation rejects a plain
+number with `type_mismatch`, including zero. Save main's `task_self` to
+send to it. Until detach, the scheduler cannot rule out a later join.
+It holds the error and lets main
 carry on. `task_detach` is the one point where the runtime knows no join can
 ever see the failure, so from there on an uncaught error has nowhere to go but
 the end of the run. A task whose error a `task_join` already delivered — or one

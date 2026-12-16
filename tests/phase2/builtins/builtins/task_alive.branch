@@ -1,4 +1,5 @@
-["id-fraction", "value"]
+["id-fraction", "type_mismatch"]
+["id-integral", "type_mismatch"]
 true
 [42, false]
 rc=0

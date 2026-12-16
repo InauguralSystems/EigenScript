@@ -388,15 +388,11 @@ agreed).
   to float (Q2).
 - `chr`, `dispatch`: "already exactness-checked" (§6 notes), so no change:
   `closed_in` main (A2).
-- Handles (`channel_closed close_channel send recv try_recv recv_timeout
-  thread_join task_alive task_kill task_detach task_send`): a handle's
-  id and gen are integer-valued. A forged handle whose id is `id + 0.5` raises
-  `value`; today the `(int)` cast resolves it to the real channel or thread,
-  and a fractional task id reads as "unknown" (`false`/`null`/`0`). `id + 0.0`
-  converts and reaches the real object. `task_detach`'s 1/0 result is an int
-  (C1). For `recv`, vary the fields on a tagged channel. A reconstructed
-  dictionary raises `type_mismatch` before the numeric checks. `task_join`
-  accepts only tagged tasks, so both arithmetic probes raise `type_mismatch`.
+- Channel operations check the tag first. Vary the fields on a tagged
+  channel to exercise numeric conversion. Fractional fields raise `value`,
+  and integral fields must still match the original resource. Thread handles
+  retain their numeric field checks. All task operations require a tagged
+  handle, so both arithmetic probes raise `type_mismatch`.
 - `recv_timeout`, `exec_capture`, `usleep` (Q7 magnitude): `1e300` cannot be
   held by the C type, so it raises `value`. Today `recv_timeout` caps it at one
   year, `exec_capture` casts it to `time_t` (undefined; the deadline passed at

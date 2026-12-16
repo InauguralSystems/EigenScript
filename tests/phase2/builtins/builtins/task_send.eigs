@@ -1,4 +1,4 @@
-# R1.6 behaviour-table probe: task_send (int-requiring; task handle); phase2-exercises: {"int-requiring":["fractional","integral-float-success"],"integral-float-success":{"stdout-line":2}}
+# A task handle is tagged. Both fractional and integral arithmetic lose the tag.
 define nt(x) as:
     try:
         return num_type of x
@@ -12,5 +12,9 @@ try:
     print of ["fraction-answer", task_send of [t + 0.5, "lost"]]
 catch e:
     print of ["id-fraction", e.kind]
-print of (task_send of [t + 0.0, "hello"])
+try:
+    task_send of [t + 0.0, "lost"]
+catch e:
+    print of ["id-integral", e.kind]
+print of (task_send of [t, "hello"])
 print of (task_join of t)

@@ -1480,6 +1480,7 @@ extern __thread EigsThread *eigs_current;
 static inline uint32_t value_owner(void) {
     return eigs_current ? eigs_current->worker_id : 0;
 }
+int channel_identity_matches(const Value *v, int id, uint32_t gen);
 Value *make_resource_handle(HandleType kind, int id, uint32_t gen);
 int value_foreign(const Value *v);
 /* A new local view of a foreign resource or namespace, or a value error. */

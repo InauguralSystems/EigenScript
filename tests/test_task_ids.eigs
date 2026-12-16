@@ -44,8 +44,7 @@ try:
     assert_true of [false, "arithmetic loses the task tag"]
 catch e:
     assert_eq of [e.kind, "type_mismatch", "integral float is data"]
-# A handle past 2^32 that shares a live task's slot is stale, never that task:
-# the builtin seam must hand the whole int64 to the unpack (#2598 review).
+# Arithmetic that retains the slot still loses the tag.
 target is task_spawn of worker
 try:
     task_join of (4294967296 + target)
@@ -56,6 +55,81 @@ try:
     task_alive of (4294967296 + target)
     assert_true of [false, "an aliased handle must not answer for the live task"]
 catch e:
-    assert_eq of [e.kind, "value", "aliased handle is stale for task_alive"]
+    assert_eq of [e.kind, "type_mismatch", "aliased number cannot query task state"]
 assert_eq of [task_join of target, target, "the live task still joins by its own id"]
+
+# A rebuilt value must fail before lookup or any mailbox or channel effect.
+left_ch is channel of 2
+right_ch is channel of 2
+send of [left_ch, 41]
+send of [right_ch, 99]
+fake_ch is {"_channel_id": left_ch._channel_id, "_channel_gen": left_ch._channel_gen}
+try:
+    task_alive of (target + 0)
+    assert_true of [false, "task_alive accepted rebuilt data"]
+catch e:
+    assert_eq of [e.kind, "type_mismatch", "task_alive checks the tag"]
+try:
+    task_detach of (target + 0)
+    assert_true of [false, "task_detach accepted rebuilt data"]
+catch e:
+    assert_eq of [e.kind, "type_mismatch", "task_detach checks the tag"]
+try:
+    task_join of (target + 0)
+    assert_true of [false, "task_join accepted rebuilt data"]
+catch e:
+    assert_eq of [e.kind, "type_mismatch", "task_join checks the tag"]
+try:
+    task_kill of (target + 0)
+    assert_true of [false, "task_kill accepted rebuilt data"]
+catch e:
+    assert_eq of [e.kind, "type_mismatch", "task_kill checks the tag"]
+try:
+    task_send of [(target + 0), 1]
+    assert_true of [false, "task_send accepted rebuilt data"]
+catch e:
+    assert_eq of [e.kind, "type_mismatch", "task_send checks the tag"]
+try:
+    recv of fake_ch
+    assert_true of [false, "recv accepted rebuilt data"]
+catch e:
+    assert_eq of [e.kind, "type_mismatch", "recv checks the tag"]
+try:
+    try_recv of fake_ch
+    assert_true of [false, "try_recv accepted rebuilt data"]
+catch e:
+    assert_eq of [e.kind, "type_mismatch", "try_recv checks the tag"]
+try:
+    send of [fake_ch, 1]
+    assert_true of [false, "send accepted rebuilt data"]
+catch e:
+    assert_eq of [e.kind, "type_mismatch", "send checks the tag"]
+try:
+    recv_timeout of [fake_ch, 1]
+    assert_true of [false, "recv_timeout accepted rebuilt data"]
+catch e:
+    assert_eq of [e.kind, "type_mismatch", "recv_timeout checks the tag"]
+try:
+    close_channel of fake_ch
+    assert_true of [false, "close_channel accepted rebuilt data"]
+catch e:
+    assert_eq of [e.kind, "type_mismatch", "close_channel checks the tag"]
+try:
+    channel_closed of fake_ch
+    assert_true of [false, "channel_closed accepted rebuilt data"]
+catch e:
+    assert_eq of [e.kind, "type_mismatch", "channel_closed checks the tag"]
+try:
+    recv of 3
+    assert_true of [false, "recv accepted a number"]
+catch e:
+    assert_eq of [e.kind, "type_mismatch", "recv rejects numbers"]
+left_ch["_channel_id"] is right_ch._channel_id
+left_ch["_channel_gen"] is right_ch._channel_gen
+try:
+    try_recv of left_ch
+    assert_true of [false, "channel fields redirected a handle"]
+catch e:
+    assert_eq of [e.kind, "value", "identity mismatch"]
+assert_eq of [(try_recv of right_ch)[1], 99, "other channel untouched"]
 test_summary of null

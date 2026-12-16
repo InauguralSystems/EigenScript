@@ -874,14 +874,12 @@ and replay, cycle back-edges, weak references and runtime handles become
 `null`. The runtime tags channel, thread and store dictionaries and numeric
 task and socket handles when it creates them. Matching keys or numbers in
 user data do not confer a handle type.
-`task_join` requires a tagged task handle from `task_spawn` or `task_self`.
-`recv` requires a tagged channel handle from `channel`. Arithmetic on a task
-ID or rebuilding a channel dictionary loses the tag. Passing that data to
-these operations raises `type_mismatch` before lookup in every mode.
-These substitutions affect the catch value only. Replay consumes one input,
-raises at the callback site without invoking the host, and leaves the
-next input for the next call. Only successful returns are checked against
-the declared return kinds. Re-record older tapes. Version 14 could expose stale resource IDs.
+All task and channel operations require tagged handles from `task_spawn`,
+`task_self` or `channel`. Arithmetic results, literal zero and rebuilt
+dictionaries raise `type_mismatch` before lookup. To address main, save
+its `task_self` result. Editing a channel's visible ID or generation cannot
+redirect the handle. An uncaught error in main stops the evaluation without
+running outstanding cooperative tasks.
 
 Assignment records still summarize containers by size. Replay rebuilds
 frames and explicit causes from execution, so a reader needs replay to

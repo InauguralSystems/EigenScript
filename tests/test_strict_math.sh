@@ -156,7 +156,7 @@ run "SM17 strict leaves valid args alone" 1 0 "1"                          'prin
 # RETURN VALUES, not fail-soft guards, so strict must NOT make them raise.
 # A sed over `return make_float(0)` would have broken both.
 run "SM18 strict: try_parse(bad) still answers false" 1 0 "false"  'print of (try_parse of "!!!")'
-run "SM19 strict: unknown task id still not alive" 1 0 "false" 'print of (task_alive of 99999)'
+run "SM19 strict: main has no worker slot" 1 0 "false" 'print of (task_alive of (task_self of null))'
 
 # --- #971 Phase B: the ELEMENT-type guards -----------------------------------
 # Phase A converted the outer ARITY guards and left the inner element-type

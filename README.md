@@ -1225,10 +1225,12 @@ cycle back-edges, weak references and runtime handles in the caught payload
 with `null`. This includes channel, thread and store handles, task IDs and
 socket handles. Ordinary numbers and dictionaries with handle-like keys
 remain data. Without tracing, the catch receives the original payload.
-`task_join` requires a tagged task handle from `task_spawn` or `task_self`.
-`recv` requires a tagged channel handle from `channel`. Arithmetic on a task
-ID or rebuilding a channel dictionary loses the tag. Passing that data to
-these operations raises `type_mismatch` before lookup in every mode.
+All task and channel operations require tagged handles from `task_spawn`,
+`task_self` or `channel`. Arithmetic results, literal zero and rebuilt
+dictionaries raise `type_mismatch` before lookup. To address main, save
+its `task_self` result. Editing a channel's visible ID or generation cannot
+redirect the handle. An uncaught error in main stops the evaluation without
+running outstanding cooperative tasks.
 
 Embedded trace replay uses stable host-provided stream keys and parent-local
 spawn occurrences to match workers. Tape associations carry state grouping;

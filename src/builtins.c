@@ -5337,18 +5337,15 @@ static void wake_channels_for_exit(EigsState *st) {
     pthread_mutex_unlock(&st->handle_mutex);
 }
 
-/* #1146 (2): same generation check as thread handles. `close_channel` only
- * flips a flag — no channel slot is released before the exit drain — so a
- * REAL channel recycle is unreachable from EigenScript today. The check is
- * here because the table is SHARED (the next release site added would
- * otherwise inherit silent-wrong behaviour), and because a handle whose
- * `_channel_gen` is forged or stripped is reachable right now and must be
- * refused rather than served. `out_id` is set even on failure so the refusal
- * can name the slot. */
+/* Check the visible pair against the private identity even when it
+ * names another live channel. */
 static Channel* get_channel_why(Value *v, int *why, int *out_id, const char *who) {
     *why = HANDLE_CLAIM_BADVALUE;
     *out_id = 0;
-    if (!v || v->type != VAL_DICT) return NULL;
+    if (!has_handle_tag(v, HANDLE_CHANNEL)) {
+        rt_error(EK_TYPE, 0, "%s: expected a tagged channel handle from channel", who);
+        return NULL;
+    }
     EIGS_VIEW(view_v_channel_id);
     Value *cv = dict_get_view(v, "_channel_id", &view_v_channel_id);
     if (!cv || !val_is_number(cv)) return NULL;
@@ -5358,14 +5355,11 @@ static Channel* get_channel_why(Value *v, int *why, int *out_id, const char *who
     int64_t gen = 0;
     if (gv && val_is_number(gv)) eigs_int_arg_range(gv, 0, UINT32_MAX, &gen, who);
     if (g_has_error) return NULL;
+    if (!channel_identity_matches(v, *out_id, EIGS_NARROW(uint32_t, gen))) {
+        *why = HANDLE_CLAIM_STALE;
+        return NULL;
+    }
     return (Channel*)handle_lookup(*out_id, EIGS_NARROW(uint32_t, gen), HANDLE_CHANNEL, why);
-}
-
-/* Non-raising form. ONE caller by design: `channel_closed`, whose documented
- * ANSWER for an unknown/reclaimed channel is 1 (#971 Phase D), not an error. */
-static Channel* get_channel(Value *v) {
-    int why = 0, id = 0;
-    return get_channel_why(v, &why, &id, "channel_closed");
 }
 
 /* ROUND 2 (#1146 G2/G3): resolve or RAISE, in the shared wording. Every
@@ -5551,12 +5545,6 @@ static Value *channel_receive_locked(Channel *ch, int wait_result) {
 }
 
 Value* builtin_recv(Value *arg) {
-    /* Check provenance before lookup or replay policy. A dictionary
-     * reconstructed from visible fields is ordinary data on the tape. */
-    if (arg && arg->type == VAL_DICT && !has_handle_tag(arg, HANDLE_CHANNEL)) {
-        rt_error(EK_TYPE, 0, "recv: expected a tagged channel handle from channel");
-        return make_null();
-    }
     Channel *ch = channel_arg(arg, "recv");
     if (!ch) return make_null();
     if (replay_blocks("recv", "subprocess/concurrency")) return make_null();
@@ -5685,14 +5673,10 @@ unsigned handle_table_live_kinds(EigsState *st) {
 }
 
 Value* builtin_channel_closed(Value *arg) {
-    /* #971 Phase D: get_channel folds "not a channel handle" into "no such
-     * channel". The second is the documented answer (a reclaimed channel is
-     * closed); the first is a type mistake reading as closed. Split. */
-    EIGS_VIEW(view_arg_channel_id);
-    int not_a_handle = !arg || arg->type != VAL_DICT || !dict_get_view(arg, "_channel_id", &view_arg_channel_id);
-    ARG_GUARD(not_a_handle, "channel_closed", "a channel", make_bool(1));
-    Channel *ch = get_channel(arg);
-    if (!ch) return make_bool(1);   /* an unknown/reclaimed channel is closed */
+    ARG_GUARD(!arg || arg->type != VAL_DICT, "channel_closed", "a channel", make_bool(1));
+    int why = 0, id = 0;
+    Channel *ch = get_channel_why(arg, &why, &id, "channel_closed");
+    if (!ch) return make_bool(1);   /* a reclaimed channel counts as closed */
     /* Read ch->closed under the mutex: close_channel writes it while holding
      * the lock, so a bare read here is a data race (caught by the #401 TSan
      * gate — it fired in CI where two workers polled channel_closed against a
@@ -5815,6 +5799,14 @@ Value* builtin_task_spawn(Value *arg) {
     return mark_handle(make_int(task_handle_pack(id, tgen)), HANDLE_TASK);
 }
 
+/* Check before scheduler shortcuts, including task_send to main. The
+ * number zero and the tagged result of task_self compare equal. */
+static int require_task_handle(Value *v, const char *who) {
+    if (has_handle_tag(v, HANDLE_TASK)) return 1;
+    rt_error(EK_TYPE, 0, "%s: expected a tagged task handle from task_spawn or task_self", who);
+    return 0;
+}
+
 /* Resolve an EigenScript-visible packed task id to the scheduler's raw slot.
  * Empty/invalid ids retain the historical "unknown task" result.  A live
  * slot owned by another generation is different: it is the observable ABA
@@ -5877,10 +5869,7 @@ Value* builtin_task_yield(Value *arg) {
  * a gone task, or joining without a scheduler, returns null. Same nesting restriction as task_yield. */
 Value* builtin_task_join(Value *arg) {
     ARG_GUARD(!arg || !val_is_number(arg), "task_join", "a task id number", make_null());
-    if (!has_handle_tag(arg, HANDLE_TASK)) {
-        rt_error(EK_TYPE, 0, "task_join: expected a tagged task handle from task_spawn or task_self");
-        return make_null();
-    }
+    if (!require_task_handle(arg, "task_join")) return make_null();
     if (!g_task_sched) return make_null();
     int target = 0;
     Task *t = task_handle_resolve(arg, "task_join", &target);
@@ -5930,6 +5919,7 @@ Value* builtin_task_send(Value *arg) {
      * EIGS_STRICT state; 0 is left for the drops: no scheduler (below), and
      * a finished or unknown task (the header). */
     ARG_GUARD(!idv || !val_is_number(idv), "task_send", "a task id (number)", make_bool(0));
+    if (!require_task_handle(idv, "task_send")) return make_bool(0);
     /* no scheduler means there is no task to deliver to, which is
      * the dead-letter drop this function's contract documents ("0 if
      * dropped") — split out of the arity guard above, which is a mistake. */
@@ -5966,6 +5956,7 @@ Value* builtin_task_recv(Value *arg) {
  * dead. Returns 1 if killed, 0 for a bad/self/finished target. */
 Value* builtin_task_kill(Value *arg) {
     ARG_GUARD(!arg || !val_is_number(arg), "task_kill", "a task id (number)", make_bool(0));
+    if (!require_task_handle(arg, "task_kill")) return make_bool(0);
     /* no scheduler means no such target; 0 is the documented
      * "bad/self/finished target" answer, split from the type guard above. */
     (void)eigs_int_arg(arg, "task_kill");
@@ -5979,6 +5970,7 @@ Value* builtin_task_kill(Value *arg) {
  * (DONE, DEAD, or an unknown id). */
 Value* builtin_task_alive(Value *arg) {
     ARG_GUARD(!arg || !val_is_number(arg), "task_alive", "a task id (number)", make_bool(0));
+    if (!require_task_handle(arg, "task_alive")) return make_bool(0);
     Task *t = task_handle_resolve(arg, "task_alive", NULL);
     /* an unknown id is NOT alive; 0 is this function's documented
      * answer. Four lines above, an identical `return make_bool(0)` is a type
@@ -6057,6 +6049,7 @@ Value* builtin_task_detach(Value *arg) {
         rt_error(EK_TYPE, 0, "task_detach requires a task id (a number)");
         return make_null();
     }
+    if (!require_task_handle(arg, "task_detach")) return make_null();
     int target = 0;
     if (!task_handle_resolve(arg, "task_detach", &target)) return make_int(0);
     int detached = task_do_detach(target);

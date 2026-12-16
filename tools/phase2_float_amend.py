@@ -315,6 +315,15 @@ def apply_task_handle_amendment(root, frozen):
     require(amendments_for(root, [path]).get(path, [])[:2] == [sha(frozen[path]), '#3097'],
             path + ': tagged task amendment required')
 
+    for name in ("task_alive", "task_detach", "task_kill", "task_send"):
+        path = BAR + name + ".branch"
+        before = b'["id-fraction", "value"]\n'
+        require(frozen[path].startswith(before), path + ": unexpected task baseline")
+        frozen[path] = (b'["id-fraction", "type_mismatch"]\n["id-integral", "type_mismatch"]\n'
+                        + frozen[path][len(before):])
+        require(amendments_for(root, [path]).get(path, [])[:2] == [sha(frozen[path]), "#3113"],
+                path + ": tagged task amendment required")
+
 
 def derive(root, observations, output):
     """Compare every gate transcript, against current bytes and the D2 anchor.
