@@ -33,7 +33,7 @@ done
 # the getter into the JIT, and their default-tier rows assert that it
 # compiled, so they cannot pass on the interpreter alone. "jit" is the row a
 # JIT that embeds the constant's pointer fails (see the fixture's header).
-for ac_case in "short:1" "short:0" "heated:1" "heated:0" "jit:1" "jit:0"; do
+for ac_case in "short:1" "short:0" "heated:1" "heated:0" "jit:1" "jit:0" "rebind:1" "rebind:0"; do
     ac_mode=${ac_case%%:*}; ac_off=${ac_case#*:}
     TOTAL=$((TOTAL + 1))
     if [ "$ac_off" = 1 ]; then
@@ -44,7 +44,9 @@ for ac_case in "short:1" "short:0" "heated:1" "heated:0" "jit:1" "jit:0"; do
         AC_RC=$?
     fi
     ac_jit_ok=1
+    # Only where the JIT exists (x86-64) and is not switched off for the lane.
     if [ "$ac_mode" != short ] && [ "$ac_off" = 0 ] &&
+       [ "$JIT_BACKEND" != jit-backend=none ] && [ -z "${EIGS_JIT_OFF:-}" ] &&
        ! grep -Eq '^\[jit\] scanned=[0-9]+ compiled=[1-9]' <<< "$AC_OUT"; then
         ac_jit_ok=0
     fi

@@ -9,6 +9,9 @@
 #           the join the main thread calls it 3000 times, long enough for
 #           the JIT to compile it. Every call must raise: an embedded
 #           constant pointer would skip the check once compiled.
+#   rebind  the after-join window for a BINDING read: a worker rebinds a
+#           global to its own list, then main reads it 3000 times through
+#           a function the JIT compiles. Every read must raise.
 mode is "short"
 if (len of (args of null)) > 0:
     mode is (args of null)[0]
@@ -29,6 +32,24 @@ if mode == "jit":
             raised is raised + 1
             last is e
     assert of [raised == 3000, "every call raised, compiled or not"]
+    throw of last
+if mode == "rebind":
+    shared is [1]
+    define rebind_shared() as:
+        shared is [7, 8]
+        return 0
+    done is thread_join of (spawn of rebind_shared)
+    define read_shared() as:
+        return shared
+    raised is 0
+    last is null
+    for i in range of 3000:
+        try:
+            got is read_shared of null
+        catch e:
+            raised is raised + 1
+            last is e
+    assert of [raised == 3000, "every binding read raised, compiled or not"]
     throw of last
 L is [0]
 code is [0,0,0, 40]

@@ -746,8 +746,9 @@ keeps does not change that. If a script calls a host function from a
 
 - A result that is another thread's container raises `value` ("list belongs
   to owner thread 0, accessed by thread 1") in the worker instead of reaching
-  it. This holds for the live and the recorded form; a recording keeps the
-  raise, so replay raises too. A resource handle or module namespace
+  it. This holds for the live and the recorded form; the recorded form
+  checks before the result reaches the tape, so the tape never holds the
+  other thread's container. A resource handle or module namespace
   returns as the worker's own view, as a binding read gives.
 - `eigs_value_list_len`, `_list_get`, `_list_append`, `_dict_get`,
   `_dict_set`, `_buffer_len`, `_buffer_get` and `_buffer_set` refuse another
