@@ -7,6 +7,31 @@ WERROR_FLAGS_FILE="$(dirname "$0")/werror_flags.txt"
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Anchor the population to the Makefile's source lists, as amalgamate does.
+SRC=$(make --no-print-directory print-SOURCES |
+      tr ' ' '\n' | sed -n 's#^src/\(.*\)\.c$#\1#p')
+HOSTED_SRC=$SRC
+CLI_ONLY=$(make --no-print-directory print-CLI_ONLY |
+      tr ' ' '\n' | sed -n 's#^src/\(.*\)\.c$#\1#p')
+for u in $CLI_ONLY; do SRC=$(printf '%s\n' $SRC | grep -vx "$u"); done
+if [ -z "$SRC" ]; then
+    echo "FAIL: derived an EMPTY source list from the Makefile" >&2
+    exit 1
+fi
+
+runtime_flags=(-ffreestanding -fno-stack-protector -U_FORTIFY_SOURCE
+    -Werror=implicit-function-declaration $WERROR_FLAGS
+    -DEIGENSCRIPT_FREESTANDING=1
+    -DEIGENSCRIPT_EXT_HTTP=0 -DEIGENSCRIPT_EXT_DB=0)
+if [[ ${1:-} == --print-runtime-profile ]]; then
+    printf 'freestanding|'
+    printf 'src/%s.c ' $SRC
+    printf '|-O2'
+    printf ' %q' "${runtime_flags[@]}"
+    printf '\n'
+    exit 0
+fi
+
 ROOT_BUILD=$(mktemp -d)
 trap 'rm -rf "$ROOT_BUILD"' EXIT
 
@@ -88,18 +113,6 @@ elif [ "$rng_rc" -ne 1 ]; then
 fi
 echo "OK hosted RNG: the words rand and srand appear in none of the $RNG_EXAMINED tracked hosted C source/header file(s)"
 
-# Anchor the population to the Makefile's source lists, as amalgamate does.
-SRC=$(make --no-print-directory print-SOURCES |
-      tr ' ' '\n' | sed -n 's#^src/\(.*\)\.c$#\1#p')
-HOSTED_SRC=$SRC
-CLI_ONLY=$(make --no-print-directory print-CLI_ONLY |
-      tr ' ' '\n' | sed -n 's#^src/\(.*\)\.c$#\1#p')
-for u in $CLI_ONLY; do SRC=$(printf '%s\n' $SRC | grep -vx "$u"); done
-if [ -z "$SRC" ]; then
-    echo "FAIL: derived an EMPTY source list from the Makefile" >&2
-    exit 1
-fi
-
 command -v nm >/dev/null 2>&1 || {
     echo "FAIL: hosted RNG object check requires nm" >&2
     exit 1
@@ -142,10 +155,7 @@ run_row() {
     mkdir "$BUILD"
     echo "freestanding row: $label ($cc $opt)"
     for f in $SRC; do
-        "$cc" "$opt" -ffreestanding -fno-stack-protector -U_FORTIFY_SOURCE \
-            -Werror=implicit-function-declaration $WERROR_FLAGS \
-            -DEIGENSCRIPT_FREESTANDING=1 \
-            -DEIGENSCRIPT_EXT_HTTP=0 -DEIGENSCRIPT_EXT_DB=0 \
+        "$cc" "$opt" "${runtime_flags[@]}" \
             -c "src/$f.c" -o "$BUILD/$f.o"
     done
     "$cc" "$opt" -ffreestanding -fno-builtin -fno-stack-protector -U_FORTIFY_SOURCE \

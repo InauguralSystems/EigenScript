@@ -126,7 +126,7 @@ void dict_remove(Value *dict, const char *key);
 static int stdout_bytes(const char *s, size_t len) {
 #if EIGENSCRIPT_FREESTANDING
     for (size_t i = 0; i < len; i++)
-        if (putc((unsigned char)s[i], stdout) == EOF) return -1;
+        if (putc(eigs_char_byte(s[i]), stdout) == EOF) return -1;
     return 0;
 #else
     return fwrite(s, 1, len, stdout) == len ? 0 : -1;

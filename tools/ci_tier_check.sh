@@ -243,11 +243,16 @@ for jid in ("extensions-http", "database-worker"):
         if step.get("env", {}).get("WEIGHTS_FILE") != "tests/server_section_weights.txt":
             V("suite-shards", f"ci.yml:{jid}: all parts must use the release server weights")
     if jid == "database-worker":
-        for command in ("python3 tools/float_int_census.py --check", "python3 tools/int_narrowing_check.py"):
+        code = "needs.scope.outputs.code == 'true'"
+        commands = {
+            "python3 tools/float_int_census.py --check": code + " && matrix.part == '2/3'",
+            'python3 tools/int_narrowing_check.py --part "${{ matrix.part }}"': code,
+        }
+        for command, condition in commands.items():
             owners = [st.get("if") for st in worker.get("steps", [])
                       for line in st.get("run", "").splitlines() if line.strip() == command]
-            if owners != ["needs.scope.outputs.code == 'true' && matrix.part == '2/3'"]:
-                V("suite-shards", f"ci.yml:{jid}: part 2/3 must own {command} exactly once")
+            if owners != [condition]:
+                V("suite-shards", f"ci.yml:{jid}: expected {command} exactly once under {condition}")
     for st in worker.get("steps", []):
         condition = str(st.get("if", ""))
         if "matrix.part" in condition and condition not in {
