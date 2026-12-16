@@ -12,6 +12,9 @@
 #           an HTTP build. The 64 KiB header cap allows about 3,900 names, so
 #           this row uses 3,900 keys rather than 20,000.
 #
+# Also: with the EIGS_TEST_HOOKS CLI, an entropy failure exits 1 with a
+# message instead of calling abort().
+#
 # Restoring the unseeded hash on any of these paths makes its row take
 # hundreds of times longer (quadratic insertion), far past 3x.
 set -u
@@ -126,6 +129,28 @@ check_row "dict 20000 keys" dict 20000 "$WORK/random.txt" "$WORK/collide.txt"
 check_row "json object 20000 keys" json 20000 "$WORK/random.txt" "$WORK/collide.txt"
 # The module namespace also holds its own binding x.
 check_row "module namespace 20000 keys" module 20001 "$WORK/random.txt" "$WORK/collide.txt"
+
+# The entropy-failure seam exists only in the make-built EIGS_TEST_HOOKS CLI
+# (tests/fsync_test_hook.c): the CLI must refuse with a message and exit 1,
+# not abort (SIGABRT would be 134).
+HOOK_EIGS="${HOOK_EIGS:-$SRC_DIR/../build/test/eigenscript_fsync_hooks}"
+if [ -x "$HOOK_EIGS" ]; then
+    printf 'print of "ran"\n' > "$WORK/ran.eigs"
+    ENT_OUT=$(EIGS_TEST_ENTROPY=fail "$HOOK_EIGS" "$WORK/ran.eigs" 2>&1); ENT_RC=$?
+    if [ "$ENT_RC" = 1 ] && grep -q 'cannot initialize hashing' <<< "$ENT_OUT" && ! grep -qx ran <<< "$ENT_OUT"; then
+        ok "entropy failure: the CLI exits 1 with a message instead of aborting"
+    else
+        fail "entropy failure exit" "rc=$ENT_RC out=$ENT_OUT"
+    fi
+    ENT_OUT=$("$HOOK_EIGS" "$WORK/ran.eigs" 2>&1); ENT_RC=$?
+    if [ "$ENT_RC" = 0 ] && [ "$ENT_OUT" = ran ]; then
+        ok "entropy seam control: the hook binary runs without EIGS_TEST_ENTROPY"
+    else
+        fail "entropy seam control" "rc=$ENT_RC out=$ENT_OUT"
+    fi
+else
+    echo "  SKIP: entropy failure exit (needs the make-built EIGS_TEST_HOOKS binary)"
+fi
 
 # HTTP rows run only where http_fetch exists and a local peer can start.
 printf 'try:\n    http_fetch of null\ncatch problem:\n    print of problem.message\n' > "$WORK/probe.eigs"
