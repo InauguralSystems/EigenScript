@@ -107,6 +107,9 @@ void chunk_decref(EigsChunk *chunk) {
     env_decref(chunk->env_cache);
     free(chunk->lines);
     free(chunk->cols);
+    for (int i = 0; i < chunk->member_call_count; i++)
+        free(chunk->member_calls[i].name);
+    free(chunk->member_calls);
     srcbuf_decref(chunk->src);
     for (int i = 0; i < chunk->fn_count; i++)
         chunk_decref(chunk->functions[i]);   /* release creator refs */

@@ -765,37 +765,13 @@ static Env *e003_scope_push(E003 *e, int mode) {
     return prev;
 }
 
-/* Edit-distance-1 near-miss against every name visible from `scope`
- * (walking the parent chain). Returns the first hit or NULL. Distance 1
- * only — one substitution, insertion, or deletion — so a suggestion is
- * near-certain to be the intended name and the message stays quiet
- * otherwise. */
-static int e003_dist1(const char *a, const char *b) {
-    size_t la = strlen(a), lb = strlen(b);
-    if (la == lb) {                       /* one substitution */
-        int diff = 0;
-        for (size_t i = 0; i < la; i++)
-            if (a[i] != b[i] && ++diff > 1) return 0;
-        return diff == 1;
-    }
-    if (la + 1 == lb) { const char *t = a; a = b; b = t; la = lb; lb = la - 1; }
-    else if (la != lb + 1) return 0;
-    /* a is longer by one: one deletion from a yields b */
-    size_t i = 0, j = 0; int skipped = 0;
-    while (i < la && j < lb) {
-        if (a[i] == b[j]) { i++; j++; continue; }
-        if (skipped) return 0;
-        skipped = 1; i++;
-    }
-    return 1;
-}
-
+/* Prefer the nearest scope and keep short, noisy guesses out. */
 static const char *e003_suggest(Env *scope, const char *name) {
     if (strlen(name) < 3) return NULL;   /* 1-2 char typos suggest noise */
     for (Env *s = scope; s; s = s->parent)
         for (int i = 0; i < s->count; i++)
             if (s->names[i] && !eigs_name_is_reserved(s->names[i]) &&
-                e003_dist1(name, s->names[i]))
+                eigs_name_one_edit(name, s->names[i], 0))
                 return s->names[i];
     return NULL;
 }

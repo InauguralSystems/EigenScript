@@ -230,6 +230,11 @@ EigsSrcBuf *srcbuf_new(const char *text, const char *file);
 void        srcbuf_incref(EigsSrcBuf *sb);
 void        srcbuf_decref(EigsSrcBuf *sb);
 
+typedef struct {
+    int resume_offset;
+    char *name;
+} EigsMemberCall;
+
 typedef struct EigsChunk {
     /* Lifetime: 1 creator ref (compile_ast caller, or the parent chunk's
      * functions[] slot for nested chunks) + 1 per live VAL_FN pointing at
@@ -280,6 +285,10 @@ typedef struct EigsChunk {
                                  * unknown). Same length/cap as lines[].
                                  * Compile-time only data, read on the
                                  * cold error path — never in dispatch. */
+    /* Sparse diagnostic data. A null value has no record of which
+     * field produced it once the arguments have been evaluated. */
+    EigsMemberCall *member_calls;
+    int member_call_count, member_call_cap;
     int      cur_col;           /* compile-time cursor: column stamped into
                                  * cols[] by chunk_emit; maintained by
                                  * compile_node's save/set/restore. */

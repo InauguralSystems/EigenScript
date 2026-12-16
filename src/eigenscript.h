@@ -142,6 +142,17 @@ static inline int eigs_name_is_reserved(const char *name) {
     return name && strchr(name, '#') != NULL;
 }
 
+/* Compare the suffixes after the first difference. The linter uses
+ * ordinary edit distance, while module hints also count an adjacent swap. */
+static inline int eigs_name_one_edit(const char *a, const char *b, int swaps) {
+    while (*a && *a == *b) { a++; b++; }
+    if (!*a) return *b && !b[1];
+    if (!*b) return !a[1];
+    if (!strcmp(a + 1, b + 1) || !strcmp(a + 1, b) || !strcmp(a, b + 1))
+        return 1;
+    return swaps && a[0] == b[1] && a[1] == b[0] && !strcmp(a + 2, b + 2);
+}
+
 /* ---- Language limits ---- */
 
 /* Token storage grows on demand in lexer.c and has no fixed token count. */

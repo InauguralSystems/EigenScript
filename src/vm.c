@@ -3572,8 +3572,21 @@ vm_budget_dispatch:
             DISPATCH();
         }
 
-        /* Not callable */
-        rt_error(EK_TYPE, current_line, "cannot call %s", val_type_name(fn_val->type));
+        /* Only a failed call needs the source name. JIT calls on a
+         * non-callable bail back to this same instruction. */
+        const char *callee = NULL;
+        if (fn_val->type == VAL_NULL) {
+            for (int i = 0; i < chunk->member_call_count; i++) {
+                if (chunk->member_calls[i].resume_offset == ip - chunk->code) {
+                    callee = chunk->member_calls[i].name;
+                    break;
+                }
+            }
+        }
+        if (callee)
+            rt_error(EK_TYPE, current_line, "cannot call null (%s)", callee);
+        else
+            rt_error(EK_TYPE, current_line, "cannot call %s", val_type_name(fn_val->type));
         for (int i = 0; i < argc; i++) val_decref(vm_pop());
         val_decref(vm_pop());
         vm_push(make_null());
