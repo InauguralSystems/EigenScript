@@ -1,0 +1,1 @@
+- Speed up integer-to-string conversion, including dictionary keys built with `str of`.

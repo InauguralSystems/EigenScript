@@ -4837,6 +4837,29 @@ static int values_equal_impl(Value *a, Value *b, int depth, const char *op) {
 int values_equal(Value *a, Value *b) { return values_equal_impl(a, b, 0, "=="); }
 int values_equal_op(Value *a, Value *b, const char *op) { return values_equal_impl(a, b, 0, op); }
 
+/* Exact decimal int64 text. Return the full length even when the caller
+ * requests only a prefix, as snprintf does. */
+int eigs_int_text(char *buf, size_t nbuf, int64_t i) {
+    char digits[20];  /* sign and up to 19 digits */
+    char *end = digits + sizeof digits;
+    char *p = end;
+    /* Avoid signed negation of INT64_MIN. */
+    uint64_t magnitude = i < 0 ? EIGS_NARROW(uint64_t, -(i + 1)) + 1
+                               : EIGS_NARROW(uint64_t, i);
+    do {
+        *--p = EIGS_NARROW(char, '0' + magnitude % 10);
+        magnitude /= 10;
+    } while (magnitude);
+    if (i < 0) *--p = '-';
+    size_t len = EIGS_NARROW(size_t, end - p);
+    if (nbuf) {
+        size_t copied = len < nbuf ? len : nbuf - 1;
+        memcpy(buf, p, copied);
+        buf[copied] = '\0';
+    }
+    return EIGS_NARROW(int, len);
+}
+
 /* THE number->text rule, in one place (#875).
  *
  * SPEC.md#numeric-guarantees promises `num of (str of x) == x`. That held for
@@ -4850,15 +4873,6 @@ int values_equal_op(Value *a, Value *b, const char *op) { return values_equal_im
  *
  * Every producer of number text now calls this, so a fourth copy cannot
  * appear with a fourth rule. Writes at most 32 bytes. */
-/* #1758 R1.2a: THE int->text rule: exact decimal digits, every int64. */
-int eigs_int_text(char *buf, size_t nbuf, int64_t i) {
-    /* Keep libc's vectorized format scan away from a page boundary. A string
-     * literal can be suffix-merged at a page edge when unrelated code changes;
-     * this distinct, 64-byte-aligned array keeps integer formatting stable. */
-    _Alignas(64) static const char format[] = "%lld";
-    return snprintf(buf, nbuf, format, (long long)i);
-}
-
 void eigs_num_text(char *buf, size_t nbuf, double n) {
     if (nbuf == 0) return;
     if (isnan(n)) { snprintf(buf, nbuf, "nan"); return; }
