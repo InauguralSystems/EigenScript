@@ -243,6 +243,39 @@ limit makes that witness refuse spawns before the handle table fills, and
 can create an observer differential even on the baseline runtime. Compare
 the baseline under the same limits before attributing such a row to the GC.
 
+### Cost of a weak read without a root witness
+
+The operand stack, observer history, a C callback and a parked call
+environment reachable only through a chunk can each hold the last
+strong reference. If no searchable root reaches the target, a failed
+search does **not** prove death. The read pays for these steps.
+
+* Following an old witness takes at most its stored length in edge
+  lookups. On a search attempt, add the root slots and the graph
+  scanned by breadth-first search. After a miss the runtime skips
+  1, 2, 4, …, up to 4,096 subsequent searches for that identity.
+  Every skipped search still goes through the baseline check.
+* With a clean baseline, no drops or a valid single-candidate count
+  cost O(1). Otherwise the baseline walks the forward closure of
+  the pending drops and pinned candidates. It does a bounded number
+  of passes over each node and its slots, including duplicate edges
+  and slots that contain scalars.
+* If that proof fails or the baseline is dirty, add at most one
+  full collection, seeded by the captured environments and candidate
+  buffer. This can revisit the same graph. Releasing pins and
+  destroying unreachable objects can add work of their own.
+
+For a single read let N count distinct nodes across these walks and S
+count root, seed and outgoing slots inspected. With constant-time
+edge access and expected constant-time pointer-table probes, the
+graph work is O(1 + witness length + N + S), with O(N + 1) temporary
+graph storage. Linear probing can inspect O(N + 1) entries per lookup
+under collisions, so a conservative graph-work bound replaces N + S
+with (N + S)(N + 1). Charge any nonconstant side-table lookups and
+destructor work separately. Even with ordinary hashing, one drop can
+reach the whole heap. Backoff gives no constant per-read bound on
+this fallback.
+
 ### Maintainer invariants (violations are UAF or silent leaks)
 
 - **Every owning edge into an `Env` must go through
