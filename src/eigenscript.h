@@ -569,7 +569,7 @@ struct Value {
          * can be registered under different names and replay policies. */
         struct { BuiltinFn builtin; char *tape_name; /* owned by the registered builtin, NULL for live calls */ };
         /* count is live entries; used includes order-array tombstones. */
-        struct { char **keys; EigsSlot *vals; int count; int used; int capacity; uint32_t owner; EnvHash hash; EnvInternRef *intern_refs; uint64_t bucket_key[2]; } dict;
+        struct { char **keys; EigsSlot *vals; int count; int used; int capacity; uint32_t owner; EnvHash hash; EnvInternRef *intern_refs; } dict;
         struct { uint8_t *data; int count; uint32_t owner; } bytes;
         struct { double *data; int count; int rows, cols; uint32_t owner; } buffer;  /* rows==0 => unshaped 1-D (count is length); rows>0 => 2-D, rows*cols==count */
         struct { char *data; size_t len; size_t cap; int parts; uint32_t owner; } text_builder;

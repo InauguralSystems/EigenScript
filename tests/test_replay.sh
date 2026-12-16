@@ -460,7 +460,7 @@ refuse_case "missing dictionary seed" "$TMPDIR/no-key.tape" "dictionary seed"
 sed '1s/ [^ ]*$/ invalid/' "$TMPDIR/v.tape" > "$TMPDIR/bad-key.tape"
 refuse_case "invalid dictionary seed" "$TMPDIR/bad-key.tape" "dictionary seed"
 # Only dict storage and tape plumbing may name private hash state.
-if grep -En 'bucket_key|bucket_hash|dict_hash_(snapshot|replay|parse)|process_key|replay_key' \
+if grep -En 'bucket_key|bucket_hash|dict_probe_hash|dict_hash_(snapshot|replay|parse)|process_key|replay_key' \
     "$SRC_DIR"/*.[ch] | grep -Ev '/(eigenscript\.[ch]|dict_hash\.h|trace\.c|tape_read\.c):'; then
     fail "private dictionary hash state escaped"
 else
