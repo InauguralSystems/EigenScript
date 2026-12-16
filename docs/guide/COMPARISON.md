@@ -201,6 +201,9 @@ receiving C type raise `value` before indexing or effects.
 receives return `[ok, value]`, including `[true, null]` for a sent null.
 Use copied spawn arguments, messages or join results to transfer mutable
 containers. Access from a different thread raises a `value` error.
+A captured resource handle exposes its resource fields in a fresh worker
+view. Reading a missing field on that view raises `value`, even if the
+owner added the field to its own dictionary.
 
 `recv_timeout` rounds milliseconds half away from zero and raises beyond the
 C long range, with no one-year cap. `usleep` rounds microseconds and raises

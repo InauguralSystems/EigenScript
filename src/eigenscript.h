@@ -2352,10 +2352,12 @@ void eigs_module_ns_attach(Value *dict, Env *env);
 Env *eigs_module_ns_env(Value *dict);
 /* Language reads raise on absence. Presence probes still use dict_get. */
 #define EIGS_MODULE_MEMBER_ERRORS 1
+/* Called on language lookup misses for tagged resource dictionaries. */
+void resource_member_error(const Value *dict, const char *key, int line);
 void eigs_module_member_error(Value *dict, const char *key, int line);
 Env *eigs_module_ns_detach(Value *dict);
 void eigs_module_ns_sync(Value *dict);
-void eigs_module_ns_sync_keys(Value *dict);   /* names only (#3109) */
+void eigs_module_ns_sync_keys(Value *dict);   /* mask foreign containers */
 /* Raw (non-routed) dict store — writes the dict's own slot without going
  * through a module namespace's env. The namespace projection uses it. */
 int dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val);

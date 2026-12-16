@@ -300,7 +300,7 @@ static Value *vm_slot_query_lock(Env *e, int idx) {
         /* A namespace can be rebound by a worker. Synchronize only the
          * reader's projection, never the dictionary the worker owns. */
         Value *view = value_foreign(v) ? value_reader_view(v) : NULL;
-        if (v->module_ns) eigs_module_ns_sync(view ? view : v);
+        if (v->module_ns) eigs_module_ns_sync_keys(view ? view : v);
         env_dump_lock(e);
         if (idx < e->count && slot_is_ptr(e->values[idx]) &&
             slot_as_ptr(e->values[idx]) == v) {

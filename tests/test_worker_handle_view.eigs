@@ -1,0 +1,15 @@
+holder is channel of 1
+holder.payload is [1]
+define read_field() as:
+    try:
+        return holder.payload
+    catch e:
+        return [e.kind, e.message]
+define read_identity() as:
+    return [holder._channel_id, holder._channel_gen]
+result is thread_join of (spawn of read_field)
+assert of [result == ["value", "channel handle field 'payload' is unavailable in this thread"], "captured field"]
+identity is thread_join of (spawn of read_identity)
+assert of [identity == [holder._channel_id, holder._channel_gen], "channel identity"]
+assert of [holder.payload == [1], "owner field"]
+print of "worker handle: PASS"
