@@ -6,6 +6,8 @@ define opcode_slot_plain(seed) as:
     return slot_plain
 
 define opcode_slot_nested(seed) as:
+    # A branch updating an existing local must keep its frame slot.
+    local slot_nested is null
     for item in [seed]:
         if item > 0:
             if seed > 0:

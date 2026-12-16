@@ -504,8 +504,8 @@ int vm_park_call_env(EigsChunk *chunk, Env *env) {
         slot_decref(env->values[i]);
 #ifdef EIGS_SLOT_CHECKS
         /* #2754: a parameter slot reads as the parked tag until the next call
-         * binds it; a body local stays null, which is what an unassigned
-         * local reads. */
+         * binds it; body slots are cleared to release their old values
+         * and must never carry the parameter tag. */
         if (i < chunk->param_count) env->values[i].u = SLOT_PARKED_PARAM_BITS;
         else env->values[i] = slot_null();
 #else

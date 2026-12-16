@@ -87,13 +87,8 @@ typedef struct Compiler {
     NameSet          *observed;      /* borrowed unit demand, NULL for dynamic readers */
     NameSet           captured;     /* names captured by nested closures (slow path) */
     NameSet           interrogated; /* names used in `who/when is x` (slow path for assign_counts) */
-    NameSet           env_bound;    /* #633: names a listcomp var / `catch` name binds into the
-                                     * env by name (OP_SET_NAME_LOCAL) in this scope. A same-named
-                                     * plain `x is ...` must NOT slot-promote, or the slot and the
-                                     * env binding diverge and a slot read returns a stale value. */
-    NameSet           fn_env_bound; /* a comprehension variable or a catch name of this function.
-                                     * Collected, and since #2474 read by nothing: it no longer
-                                     * decides where an ordinary write lands. */
+    NameSet           env_bound;    /* Names that must stay by name across all assignments,
+                                     * including bindings first made on a conditional path. */
     /* #1074: names bound by an ACTIVE loop env in this function (a `for`
      * binder on the LOOP_ENV_FRESH/persist path, i.e. interrogated or
      * shadowing an outer/module name). A body write of such a name must
@@ -1577,90 +1572,90 @@ static void scan_for_interrogated(ASTNode *node, NameSet *out) {
  * the function, module, and unobserved-block prepasses. */
 typedef void (*ScopeNodeVisitor)(ASTNode *, NameSet *, int);
 
-static void walk_scope_ast(ASTNode *node, NameSet *out, int in_loop_env,
+static void walk_scope_ast(ASTNode *node, NameSet *out, int in_branch,
                            ScopeNodeVisitor visit);
 static void walk_scope_block(ASTNode **nodes, int count, NameSet *out,
-                             int in_loop_env, ScopeNodeVisitor visit) {
+                             int in_branch, ScopeNodeVisitor visit) {
     for (int i = 0; i < count; i++)
-        walk_scope_ast(nodes[i], out, in_loop_env, visit);
+        walk_scope_ast(nodes[i], out, in_branch, visit);
 }
 
-static void walk_scope_ast(ASTNode *node, NameSet *out, int in_loop_env,
+static void walk_scope_ast(ASTNode *node, NameSet *out, int in_branch,
                            ScopeNodeVisitor visit) {
     if (!node) return;
-    visit(node, out, in_loop_env);
+    visit(node, out, in_branch);
     switch (node->type) {
     case AST_ASSIGN:
-        walk_scope_ast(node->data.assign.expr, out, in_loop_env, visit); break;
+        walk_scope_ast(node->data.assign.expr, out, in_branch, visit); break;
     case AST_BINOP:
-        walk_scope_ast(node->data.binop.left, out, in_loop_env, visit);
-        walk_scope_ast(node->data.binop.right, out, in_loop_env, visit); break;
+        walk_scope_ast(node->data.binop.left, out, in_branch, visit);
+        walk_scope_ast(node->data.binop.right, out, in_branch, visit); break;
     case AST_UNARY:
-        walk_scope_ast(node->data.unary.operand, out, in_loop_env, visit); break;
+        walk_scope_ast(node->data.unary.operand, out, in_branch, visit); break;
     case AST_RELATION:
-        walk_scope_ast(node->data.relation.left, out, in_loop_env, visit);
-        walk_scope_ast(node->data.relation.right, out, in_loop_env, visit); break;
+        walk_scope_ast(node->data.relation.left, out, in_branch, visit);
+        walk_scope_ast(node->data.relation.right, out, in_branch, visit); break;
     case AST_IF:
         for (;;) {
-            walk_scope_ast(node->data.cond.cond, out, in_loop_env, visit);
-            walk_scope_block(node->data.cond.if_body, node->data.cond.if_count, out, in_loop_env, visit);
+            walk_scope_ast(node->data.cond.cond, out, in_branch, visit);
+            walk_scope_block(node->data.cond.if_body, node->data.cond.if_count, out, 1, visit);
             if (!next_arm(node)) break;
             node = node->data.cond.else_body[0];
         }
-        walk_scope_block(node->data.cond.else_body, node->data.cond.else_count, out, in_loop_env, visit); break;
+        walk_scope_block(node->data.cond.else_body, node->data.cond.else_count, out, 1, visit); break;
     case AST_LOOP:
-        walk_scope_ast(node->data.loop.cond, out, in_loop_env, visit);
-        walk_scope_block(node->data.loop.body, node->data.loop.body_count, out, in_loop_env, visit); break;
+        walk_scope_ast(node->data.loop.cond, out, in_branch, visit);
+        walk_scope_block(node->data.loop.body, node->data.loop.body_count, out, in_branch, visit); break;
     case AST_RETURN:
-        walk_scope_ast(node->data.ret.expr, out, in_loop_env, visit); break;
+        walk_scope_ast(node->data.ret.expr, out, in_branch, visit); break;
     case AST_BLOCK: case AST_UNOBSERVED:
-        walk_scope_block(node->data.block.stmts, node->data.block.count, out, in_loop_env, visit); break;
+        walk_scope_block(node->data.block.stmts, node->data.block.count, out, in_branch, visit); break;
     case AST_LIST:
-        walk_scope_block(node->data.list.elems, node->data.list.count, out, in_loop_env, visit); break;
+        walk_scope_block(node->data.list.elems, node->data.list.count, out, in_branch, visit); break;
     case AST_INDEX:
-        walk_scope_ast(node->data.index.target, out, in_loop_env, visit);
-        walk_scope_ast(node->data.index.index, out, in_loop_env, visit); break;
+        walk_scope_ast(node->data.index.target, out, in_branch, visit);
+        walk_scope_ast(node->data.index.index, out, in_branch, visit); break;
     case AST_LISTCOMP:
-        walk_scope_ast(node->data.listcomp.expr, out, in_loop_env, visit);
-        walk_scope_ast(node->data.listcomp.iter, out, in_loop_env, visit);
-        walk_scope_ast(node->data.listcomp.filter, out, in_loop_env, visit); break;
+        walk_scope_ast(node->data.listcomp.expr, out, in_branch, visit);
+        walk_scope_ast(node->data.listcomp.iter, out, in_branch, visit);
+        walk_scope_ast(node->data.listcomp.filter, out, in_branch, visit); break;
     case AST_FOR:
-        walk_scope_ast(node->data.forloop.iter, out, in_loop_env, visit);
-        walk_scope_block(node->data.forloop.body, node->data.forloop.body_count, out, 1, visit); break;
+        walk_scope_ast(node->data.forloop.iter, out, in_branch, visit);
+        walk_scope_block(node->data.forloop.body, node->data.forloop.body_count, out, in_branch, visit); break;
     case AST_INTERROGATE:
-        walk_scope_ast(node->data.interrogate.expr, out, in_loop_env, visit);
-        walk_scope_ast(node->data.interrogate.at_expr, out, in_loop_env, visit);
-        walk_scope_ast(node->data.interrogate.when_expr, out, in_loop_env, visit); break;
+        walk_scope_ast(node->data.interrogate.expr, out, in_branch, visit);
+        walk_scope_ast(node->data.interrogate.at_expr, out, in_branch, visit);
+        walk_scope_ast(node->data.interrogate.when_expr, out, in_branch, visit); break;
     case AST_TRY:
-        walk_scope_block(node->data.trycatch.try_body, node->data.trycatch.try_count, out, in_loop_env, visit);
-        walk_scope_block(node->data.trycatch.catch_body, node->data.trycatch.catch_count, out, in_loop_env, visit); break;
+        walk_scope_block(node->data.trycatch.try_body, node->data.trycatch.try_count, out, in_branch, visit);
+        walk_scope_block(node->data.trycatch.catch_body, node->data.trycatch.catch_count, out, in_branch, visit); break;
     case AST_DICT:
-        walk_scope_block(node->data.dict.keys, node->data.dict.count, out, in_loop_env, visit);
-        walk_scope_block(node->data.dict.vals, node->data.dict.count, out, in_loop_env, visit); break;
+        walk_scope_block(node->data.dict.keys, node->data.dict.count, out, in_branch, visit);
+        walk_scope_block(node->data.dict.vals, node->data.dict.count, out, in_branch, visit); break;
     case AST_DOT:
-        walk_scope_ast(node->data.dot.target, out, in_loop_env, visit); break;
+        walk_scope_ast(node->data.dot.target, out, in_branch, visit); break;
     case AST_DOT_ASSIGN:
-        walk_scope_ast(node->data.dot_assign.target, out, in_loop_env, visit);
-        walk_scope_ast(node->data.dot_assign.expr, out, in_loop_env, visit); break;
+        walk_scope_ast(node->data.dot_assign.target, out, in_branch, visit);
+        walk_scope_ast(node->data.dot_assign.expr, out, in_branch, visit); break;
     case AST_INDEX_ASSIGN:
-        walk_scope_ast(node->data.index_assign.target, out, in_loop_env, visit);
-        walk_scope_ast(node->data.index_assign.index, out, in_loop_env, visit);
-        walk_scope_ast(node->data.index_assign.expr, out, in_loop_env, visit); break;
+        walk_scope_ast(node->data.index_assign.target, out, in_branch, visit);
+        walk_scope_ast(node->data.index_assign.index, out, in_branch, visit);
+        walk_scope_ast(node->data.index_assign.expr, out, in_branch, visit); break;
     case AST_MATCH:
-        walk_scope_ast(node->data.match.expr, out, in_loop_env, visit);
+        walk_scope_ast(node->data.match.expr, out, in_branch, visit);
         for (int i = 0; i < node->data.match.case_count; i++) {
-            walk_scope_ast(node->data.match.patterns[i], out, in_loop_env, visit);
-            walk_scope_block(node->data.match.bodies[i], node->data.match.body_counts[i], out, in_loop_env, visit);
+            walk_scope_ast(node->data.match.patterns[i], out, in_branch, visit);
+            walk_scope_block(node->data.match.bodies[i], node->data.match.body_counts[i], out, in_branch, visit);
         }
         break;
     case AST_LIST_PATTERN_ASSIGN:
-        walk_scope_ast(node->data.list_pattern_assign.expr, out, in_loop_env, visit); break;
+        walk_scope_ast(node->data.list_pattern_assign.expr, out, in_branch, visit); break;
     case AST_SLICE:
-        walk_scope_ast(node->data.slice.target, out, in_loop_env, visit);
-        walk_scope_ast(node->data.slice.start, out, in_loop_env, visit);
-        walk_scope_ast(node->data.slice.end, out, in_loop_env, visit); break;
+        walk_scope_ast(node->data.slice.target, out, in_branch, visit);
+        walk_scope_ast(node->data.slice.start, out, in_branch, visit);
+        walk_scope_ast(node->data.slice.end, out, in_branch, visit); break;
     case AST_PROGRAM:
-        walk_scope_block(node->data.program.stmts, node->data.program.count, out, in_loop_env, visit); break;
+        walk_scope_block(node->data.program.stmts, node->data.program.count, out, in_branch, visit); break;
     /* Function/lambda bodies are new scopes.  The remaining nodes have no AST
      * expression children (predicate carries only parser metadata). */
     case AST_FUNC: case AST_LAMBDA: case AST_NUM: case AST_STR: case AST_IDENT:
@@ -1676,8 +1671,8 @@ static void walk_scope_ast(ASTNode *node, NameSet *out, int in_loop_env,
  * one. Do not guess at a call graph: if a block can make any call, keep the
  * whole block on the name path. Function/lambda bodies are new scopes and the
  * shared walk deliberately stops before their bodies. */
-static void note_call_node(ASTNode *node, NameSet *calls, int in_loop_env) {
-    (void)in_loop_env;
+static void note_call_node(ASTNode *node, NameSet *calls, int in_branch) {
+    (void)in_branch;
     /* The walker's out-parameter is a NameSet, so record into a real one
      * rather than punning an int through it; one entry answers the question. */
     if (node->type == AST_RELATION && calls->count == 0)
@@ -1692,65 +1687,52 @@ static int ast_can_call(ASTNode *node) {
     return can_call;
 }
 
-enum { BINDER_NO_SLOT = 1, BINDER_FUNCTION_LOCAL = 2 };
+typedef struct {
+    NameSet *no_slot;
+    NameSet *bound_before;
+} ByNameSets;
 
-/* The single predicate/enumeration for binders whose emitters write an
- * environment by name.  The property bits keep the two questions separate:
- * every binder forbids a same-named slot; BINDER_FUNCTION_LOCAL marks a
- * comprehension variable and a catch name, which until #2474 made an ordinary
- * write to the same name function-local and now decide nothing. */
-static int by_name_binder(ASTNode *node, int in_loop_env, const char **name) {
-    *name = NULL;
-    switch (node->type) {
-    case AST_FOR: *name = node->data.forloop.var; return BINDER_NO_SLOT;
-    case AST_TRY: *name = node->data.trycatch.err_name; return BINDER_NO_SLOT | BINDER_FUNCTION_LOCAL;
-    case AST_FUNC: *name = node->data.func.name; return BINDER_NO_SLOT;
-    case AST_LISTCOMP: *name = node->data.listcomp.var; return BINDER_NO_SLOT | BINDER_FUNCTION_LOCAL;
-    case AST_IMPORT: *name = node->data.import.module_name; return BINDER_NO_SLOT;
-    case AST_LOOP:
-        /* This node has two VM/compiler-private binders; the collector adds
-         * them directly after using this return value as their classification. */
-        return BINDER_NO_SLOT;
-    case AST_ASSIGN:
-        /* A local declaration in a for body is not itself a by-name binder.
-         * The emitter routes it through an active loop environment when one
-         * exists; otherwise it remains an ordinary function slot. */
-        (void)in_loop_env;
-        return 0;
-    default: return 0;
-    }
+/* A reserved slot starts as null, indistinguishable from an executed
+ * assignment of null. Only a store may create a conditional binding.
+ * An earlier unconditional assignment already established the binding,
+ * so a branch updating it can keep using its slot. */
+static void note_branch_target(ByNameSets *sets, const char *name) {
+    if (!sets->bound_before || !name_set_has(sets->bound_before, name))
+        name_set_add(sets->no_slot, name);
 }
 
-typedef struct { NameSet *no_slot; NameSet *function_local; } ByNameSets;
+/* One set of slot exclusions for functions and unobserved module blocks.
+ * Lexical binders constrain storage without changing the target scope of
+ * an ordinary assignment. The walk stops at nested function boundaries. */
 static void collect_by_name_binder_node(ASTNode *node, NameSet *opaque,
-                                        int in_loop_env) {
+                                        int in_branch) {
     ByNameSets *sets = (ByNameSets *)opaque;
-    const char *name;
-    int properties = by_name_binder(node, in_loop_env, &name);
-    if (properties & BINDER_NO_SLOT) {
-        if (node->type == AST_LOOP) {
-            name_set_add(sets->no_slot, "__loop_exit__");
-            name_set_add(sets->no_slot, "__loop_iterations__");
-        } else {
-            name_set_add(sets->no_slot, name);
-        }
+    NameSet *out = sets->no_slot;
+    switch (node->type) {
+    case AST_FOR: name_set_add(out, node->data.forloop.var); break;
+    case AST_TRY: name_set_add(out, node->data.trycatch.err_name); break;
+    case AST_FUNC: name_set_add(out, node->data.func.name); break;
+    case AST_LISTCOMP: name_set_add(out, node->data.listcomp.var); break;
+    case AST_IMPORT: name_set_add(out, node->data.import.module_name); break;
+    case AST_LOOP:
+        name_set_add(out, "__loop_exit__");
+        name_set_add(out, "__loop_iterations__");
+        break;
+    case AST_ASSIGN:
+        if (in_branch) note_branch_target(sets, node->data.assign.name);
+        break;
+    case AST_LIST_PATTERN_ASSIGN:
+        if (in_branch)
+            for (int i = 0; i < node->data.list_pattern_assign.name_count; i++)
+                note_branch_target(sets, node->data.list_pattern_assign.names[i]);
+        break;
+    default: break;
     }
-    if ((properties & BINDER_FUNCTION_LOCAL) && sets->function_local)
-        name_set_add(sets->function_local, name);
 }
 
-/* #633: collect names that a listcomp variable or a `catch` error-name binds
- * into the env *by name* (OP_SET_NAME_LOCAL — see AST_LISTCOMP / AST_TRY) in
- * THIS scope. A plain `x is ...` of the same name must not slot-promote in
- * emit_assign_for_tos, or the assignment writes a frame slot while the
- * comprehension/catch writes the env by name — the two bindings diverge and a
- * slot read returns a stale value that later (even dead) code flips. This is
- * the mirror of collect_module_names_walk keeping forloop.var off the slot
- * path. Stops at nested function/lambda boundaries — those introduce their own
- * scope — by not recursing into AST_FUNC / AST_LAMBDA. */
 static void scan_for_env_bound(ASTNode *node, NameSet *no_slot,
-                               NameSet *function_local) {
-    ByNameSets sets = { no_slot, function_local };
+                               NameSet *bound_before) {
+    ByNameSets sets = { no_slot, bound_before };
     walk_scope_ast(node, (NameSet *)&sets, 0, collect_by_name_binder_node);
 }
 
@@ -1759,10 +1741,10 @@ static void scan_for_env_bound(ASTNode *node, NameSet *no_slot,
  * Used to decide whether an assignment inside a function is updating a global
  * (slow name path) vs creating a fresh local (fast slot path). An
  * `unobserved:` block also takes its slot candidates from it, minus
- * collect_by_name_binders (#1883); this set keeps every name. */
+ * the slot exclusions from scan_for_env_bound; this set keeps every name. */
 static void collect_module_name_node(ASTNode *node, NameSet *out,
-                                     int in_loop_env) {
-    (void)in_loop_env;
+                                     int in_branch) {
+    (void)in_branch;
     /* Preserve the established module-name inventory.  A function definition
      * is module-visible; lexical catch/comprehension binders are merely
      * no-slot storage constraints and must not change a nested function's
@@ -1777,28 +1759,6 @@ static void collect_module_name_node(ASTNode *node, NameSet *out,
 }
 static void collect_module_names_walk(ASTNode *node, NameSet *out) {
     walk_scope_ast(node, out, 0, collect_module_name_node);
-}
-
-/* #1883: the names this scope binds BY NAME. An `unobserved:` block reserves
- * its module slots before it compiles its body, so every read of a promoted
- * name in the block is GET_LOCAL; a binder that writes the env by name, or
- * binds in a `for` loop's env, then splits the name and the reads see null or
- * another scope's value. The binders, from the OP_SET_NAME_LOCAL emitters and
- * the VM's own env writes: a `for` binder (in its loop env), a `catch`
- * binder, a defined function's name, a comprehension binder, an `import`ed
- * module name, `loop while`'s __loop_exit__ (compiler) and
- * __loop_iterations__ (VM), and `local x is ...` while a `for` loop env is
- * the current env (in_loop_env; anywhere else at module scope `local` binds
- * in the env the slot stands for). A block walks its whole unit from the root
- * and subtracts the set from its candidates, even when a name is also plainly
- * assigned; the module-name set above keeps every name. Stops at function and
- * lambda bodies: their binders write their own frame, and the escape analysis
- * keeps the names they read off the slot path. (Function bodies use
- * scan_for_env_bound, #633: a function picks slot or name per assignment in
- * compile order.) */
-static void collect_by_name_binders(ASTNode *node, NameSet *out, int in_loop_env) {
-    ByNameSets sets = { out, NULL };
-    walk_scope_ast(node, (NameSet *)&sets, in_loop_env, collect_by_name_binder_node);
 }
 
 /* #459: does this compilation unit bind `dispatch` anywhere — module scope,
@@ -2900,12 +2860,21 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
 
         /* Escape analysis: find names captured by nested closures + names that
          * are interrogated (who/when is x). These stay on the slow name path. */
+        NameSet bound_before = {0};
         for (int i = 0; i < node->data.func.body_count; i++) {
             scan_for_captures(node->data.func.body[i], &fn_compiler.captured);
             scan_for_interrogated(node->data.func.body[i], &fn_compiler.interrogated);
             scan_for_env_bound(node->data.func.body[i], &fn_compiler.env_bound,
-                               &fn_compiler.fn_env_bound);
+                               &bound_before);
+            /* Only direct body statements dominate every later statement
+             * reached in this call. A skipped arm cannot establish a slot. */
+            ASTNode *stmt = node->data.func.body[i];
+            if (stmt->type == AST_ASSIGN)
+                name_set_add(&bound_before, stmt->data.assign.name);
+            else if (stmt->type == AST_LIST_PATTERN_ASSIGN)
+                collect_stmt_bind(stmt, &bound_before);
         }
+        name_set_free(&bound_before);
         /* Function's own params are never "captured by themselves" */
         for (int i = 0; i < node->data.func.param_count; i++)
             name_set_remove(&fn_compiler.captured, node->data.func.params[i]);
@@ -2971,7 +2940,6 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
         name_set_free(&fn_compiler.captured);
         name_set_free(&fn_compiler.interrogated);
         name_set_free(&fn_compiler.env_bound);
-        name_set_free(&fn_compiler.fn_env_bound);
         free(fn_compiler.locals);
 
         chunk_scan_leaf_accessor(fn_chunk);  /* #366 */
@@ -3008,8 +2976,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
 
         scan_for_captures(node->data.lambda.body, &fn_compiler.captured);
         scan_for_interrogated(node->data.lambda.body, &fn_compiler.interrogated);
-        scan_for_env_bound(node->data.lambda.body, &fn_compiler.env_bound,
-                           &fn_compiler.fn_env_bound);
+        scan_for_env_bound(node->data.lambda.body, &fn_compiler.env_bound, NULL);
         for (int i = 0; i < node->data.lambda.param_count; i++) {
             name_set_remove(&fn_compiler.captured, node->data.lambda.params[i]);
         }
@@ -3041,7 +3008,6 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
         name_set_free(&fn_compiler.captured);
         name_set_free(&fn_compiler.interrogated);
         name_set_free(&fn_compiler.env_bound);
-        name_set_free(&fn_compiler.fn_env_bound);
         free(fn_compiler.locals);
 
         chunk_scan_leaf_accessor(fn_chunk);  /* #366 */
@@ -3624,7 +3590,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
              * outside it (an import, a `loop while`, a comprehension whose
              * expression never reads its binder) writes the same module
              * binding, and is no reference `outside` records. */
-            collect_by_name_binders(c->root_ast, &by_name, 0);
+            scan_for_env_bound(c->root_ast, &by_name, NULL);
 
             for (int i = 0; i < assigned.count; i++) {
                 const char *nm = assigned.names[i];

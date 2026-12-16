@@ -334,7 +334,7 @@ POPULATION = {
     "README.md":                 (21, 19, 2, 0, 0),
     "docs/llms.txt":             (26, 23, 2, 1, 0),
     "docs/guide/tutorial.md": (3, 3, 0, 0, 0),
-    "docs/reference/SPEC.md":              (107, 102, 2, 3, 0),
+    "docs/reference/SPEC.md":              (108, 103, 2, 3, 0),
     "docs/guide/COMPARISON.md":        (32, 31, 1, 0, 0),
     "docs/reference/CONCURRENCY.md":       (  9,    9,     0,      0,      0),   # #1879: +1 paired (thread handle crosses a channel)
     "docs/reference/STDLIB.md":            (156,    6,   150,      0,      0),
