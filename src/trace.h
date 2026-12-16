@@ -325,7 +325,7 @@ struct Value;
 /* A taped callback is one input. Its synchronous nested calls execute
  * live during capture and cannot consume or emit independent inputs. */
 extern __thread unsigned trace_host_depth;
-/* Only a registered host callback can consume a raised outcome. */
+/* Registered callbacks and explicit host takes can consume a raised outcome. */
 int trace_replay_host(const char *fn, struct Value **out);
 void trace_host_raise(const char *fn);
 void trace_nondet_value(const char *fn, struct Value *v);

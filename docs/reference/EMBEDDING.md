@@ -779,6 +779,18 @@ keeps does not change that. If a script calls a host function from a
   thread's container with the same error and their failure sentinel. So do
   `eigs_value_list_append` and `eigs_value_dict_set` for an item or value that is another
   thread's container.
+- `eigs_set_global` returns `-1` with the owner error before changing
+  either the global or module-visible binding.
+- `eigs_trace_record_nondet` raises the owner error even with the sink
+  off. While recording, the tape holds the raise in place of the value.
+  Declare the name's return kind as usual. `eigs_replay_take` serves the
+  raise with status `1`, a counted null and the error pending. Inside a
+  recorded callback the outer call alone records its outcome.
+- `eigs_value_type` returns `EIGS_TYPE_NULL` with the owner error.
+  `eigs_value_is_int` and the numeric and boolean conversions return
+  zero, and both string queries return `NULL`, with the same error.
+  Output lengths and success flags are zero. `eigs_value_retain` and
+  `eigs_value_release` manage references without granting access.
 - `eigs_get_global` reads a binding like a script does, so a worker gets
   `NULL` and the owner error for another thread's container.
 

@@ -740,7 +740,120 @@ static void *unattached_buffer_probe(void *arg) {
  * that worker (live or recorded registration), mutate it through the
  * accessors, or read it with eigs_get_global: each raises the owner error,
  * while the owner thread keeps full use of the same pointer. */
-static EigsValue *g_conf_held;
+static EigsValue *g_conf_held, *conf_dict, *conf_buffer;
+
+/* Each operation starts with a clear error channel. Even a sentinel that
+ * is also a valid result must be accompanied by the precise owner error. */
+static EigsValue *conf_access(EigsValue *arg) {
+    (void)arg;
+    EigsValue *list = eigs_value_new_list(1);
+    EigsValue *dict = eigs_value_new_dict(1);
+    EigsValue *one = eigs_value_new_int(1);
+    EigsValue *item;
+    int ok = 1;
+    size_t len = 1;
+#define OWNER_ROW(kind, expr) do {                                         \
+        CHECK((expr), #expr " sentinel");                                 \
+        CHECK(eigs_last_error_kind() &&                                    \
+              !strcmp(eigs_last_error_kind(), "value") &&                  \
+              eigs_last_error_message() &&                                \
+              strstr(eigs_last_error_message(), kind " belongs to owner thread 0"), \
+              #expr " owner error");                                       \
+        eigs_clear_error();                                                \
+    } while (0)
+    OWNER_ROW("list", eigs_value_type(g_conf_held) == EIGS_TYPE_NULL);
+    OWNER_ROW("list", !eigs_value_is_int(g_conf_held));
+    OWNER_ROW("list", eigs_value_as_int(g_conf_held, &ok) == 0 && !ok);
+    OWNER_ROW("list", eigs_value_as_num(g_conf_held) == 0.0);
+    OWNER_ROW("list", !eigs_value_as_bool(g_conf_held));
+    OWNER_ROW("list", !eigs_value_as_string(g_conf_held));
+    OWNER_ROW("list", !eigs_value_as_string_len(g_conf_held, &len) && !len);
+    OWNER_ROW("list", eigs_value_list_len(g_conf_held) == 0);
+    OWNER_ROW("list", (item = eigs_value_list_get(g_conf_held, 0)) == NULL);
+    eigs_value_release(item);
+    OWNER_ROW("list", eigs_value_list_append(g_conf_held, one) == -1);
+    OWNER_ROW("list", eigs_value_list_append(list, g_conf_held) == -1);
+    OWNER_ROW("dict", (item = eigs_value_dict_get(conf_dict, "k")) == NULL);
+    eigs_value_release(item);
+    OWNER_ROW("dict", eigs_value_dict_set(conf_dict, "k", one) == -1);
+    OWNER_ROW("list", eigs_value_dict_set(dict, "k", g_conf_held) == -1);
+    OWNER_ROW("buffer", eigs_value_buffer_len(conf_buffer) == 0);
+    OWNER_ROW("buffer", eigs_value_buffer_get(conf_buffer, 0) == 0.0);
+    OWNER_ROW("buffer", eigs_value_buffer_set(conf_buffer, 0, 1.0) == -1);
+    OWNER_ROW("list", eigs_set_global("conf_target", g_conf_held) == -1);
+    OWNER_ROW("list", (item = eigs_get_global("conf_list")) == NULL);
+    eigs_value_release(item);
+    OWNER_ROW("list", (eigs_trace_record_nondet("probe_rec", g_conf_held), 1));
+#undef OWNER_ROW
+    eigs_value_release(one);
+    eigs_value_release(dict);
+    eigs_value_release(list);
+    return eigs_value_new_null();
+}
+
+static int conf_replaying;
+static EigsValue *conf_record(EigsValue *arg) {
+    (void)arg;
+    EigsValue *out = NULL;
+    if (conf_replaying) {
+        CHECK(eigs_replay_take("probe_rec", &out) && out &&
+              eigs_value_type(out) == EIGS_TYPE_NULL, "served recorded raise");
+        return out;
+    }
+    eigs_trace_record_nondet("probe_rec", g_conf_held);
+    return eigs_value_new_null();
+}
+
+static void conf_test_access(void) {
+    conf_dict = eigs_value_new_dict(1);
+    conf_buffer = eigs_value_new_buffer(1);
+    EigsValue *seed = eigs_value_new_int(7);
+    CHECK(!eigs_value_dict_set(conf_dict, "k", seed) &&
+          !eigs_value_buffer_set(conf_buffer, 0, 7.0) &&
+          !eigs_set_global("conf_target", seed), "seed owner containers");
+    eigs_value_release(seed);
+    eigs_register_function_live("conf_access", conf_access);
+    eigs_register_function_live("conf_record", conf_record);
+    eigs_value_release(eigs_eval_string("thread_join of (spawn of [conf_access, null])"));
+    CHECK(!eigs_has_error(), "worker checked foreign handles");
+    EigsValue *v = eigs_get_global("conf_target");
+    CHECK(v && eigs_value_as_num(v) == 7.0, "worker left binding intact");
+    eigs_value_release(v);
+    v = eigs_value_dict_get(conf_dict, "k");
+    CHECK(v && eigs_value_as_num(v) == 7.0 &&
+          eigs_value_buffer_get(conf_buffer, 0) == 7.0, "owner data intact");
+    eigs_value_release(v);
+    eigs_value_release(conf_dict);
+    eigs_value_release(conf_buffer);
+    conf_dict = conf_buffer = NULL;
+
+    CHECK(eigs_trace_declare_kind("probe_rec", EIGS_KIND(EIGS_TYPE_LIST)),
+          "declare explicit host input");
+    g_tape_len = 0;
+    for (int replay = 0; replay < 2; replay++) {
+        conf_replaying = replay;
+        if (replay)
+            CHECK(eigs_set_replay_tape(g_tape, g_tape_len, 1), "install owner raise");
+        else
+            eigs_set_trace_sink(tape_sink, NULL);
+        v = eigs_eval_string(
+            "define conf_probe(x) as:\n"
+            "    try:\n"
+            "        conf_record of x\n"
+            "        return \"NO-ERROR\"\n"
+            "    catch e:\n"
+            "        return e.kind + \": \" + e.message\n"
+            "thread_join of (spawn of [conf_probe, null])\n");
+        if (!replay) eigs_set_trace_sink(NULL, NULL);
+        const char *msg = v ? eigs_value_as_string(v) : NULL;
+        CHECK(msg && strstr(msg, "value: list belongs to owner thread 0"),
+              replay ? "replayed owner error" : "recorded owner error");
+        eigs_value_release(v);
+    }
+    CHECK(eigs_set_replay_tape(NULL, 0, 0), "clear owner tape");
+    g_tape_len = 0;
+}
+
 static EigsValue *conf_get(EigsValue *arg) {
     (void)arg;
     eigs_value_retain(g_conf_held);
@@ -762,6 +875,7 @@ static void test_host_confinement(void) {
     eigs_value_release(eigs_eval_string("conf_list is [0]\n"));
     g_conf_held = eigs_get_global("conf_list");
     CHECK(g_conf_held != NULL, "#3109 owner reads its global");
+    conf_test_access();
     eigs_register_function_live("conf_get", conf_get);
     eigs_register_function("conf_get_rec", conf_get);
     eigs_register_function_live("conf_append", conf_append);
