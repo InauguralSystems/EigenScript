@@ -114,5 +114,114 @@ if [ "$rc" -ne 0 ] || [ "$out" != $'limit\nworker 1000' ]; then
     fail=1
 fi
 
+# A retained chain keeps the live graph close to the limit. Check the
+# actual high-water mark, including collector tables, and require every
+# round to finish. Leave space for the larger source in the variants.
+rounds=${HEAP_ROUNDS:-200}
+block=$(printf '%*s' 8192 '' | tr ' ' k)
+for shape in retry keep nested handler; do
+    nodes=25000
+    [ "$shape" = retry ] && nodes=25542
+    [ "$shape" = keep ] && nodes=24000
+    {
+        cat <<EIGS
+base is []
+i is 0
+loop while i < $nodes:
+    base is [base, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
+    i is i + 1
+EIGS
+        [ "$shape" = keep ] && echo 'keep is []'
+        cat <<EIGS
+r is 0
+loop while r < $rounds:
+    try:
+EIGS
+        indent=''
+        case "$shape" in
+            keep|nested|handler) echo '        try:'; indent='    ' ;;
+        esac
+        cat <<EIGS
+${indent}        tmp is []
+${indent}        loop while 1 < 2:
+${indent}            tmp is [tmp, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" + (str of r)]
+EIGS
+        if [ -n "$indent" ]; then
+            echo '        catch inner:'
+            echo '            tmp is null'
+            if [ "$shape" = keep ]; then
+                # Retain across catches until the enclosing try has to
+                # reclaim the chain. Rebasing on live lets it grow forever.
+                echo "            keep is [keep, \"$block\" + (str of r)]"
+            elif [ "$shape" = handler ]; then
+                echo '            loop while 1 < 2:'
+                echo '                tmp is [tmp, "again" + (str of r)]'
+            else
+                echo '            r is r + 1'
+            fi
+        fi
+        if [ "$shape" = keep ]; then
+            echo '    catch e:'
+            echo '        keep is []'
+            echo '    r is r + 1'
+            echo 'print of r'
+        else
+            cat <<'EIGS'
+    catch e:
+        tmp is null
+        r is r + 1
+print of r
+EIGS
+        fi
+    } > "$d/retry.eigs"
+    out=$(EIGS_MAX_HEAP=4194304 EIGS_ALLOC_STATS=1 "$bin" "$d/retry.eigs" 2>&1)
+    rc=$?
+    peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
+    # Tighter than the hard stop: this graph needs under 1.5 MiB
+    # for recovery and collector workspace together.
+    if [ "$rc" -ne 0 ] || ! grep -Fxq "$rounds" <<< "$out" ||
+       [ -z "$peak" ] || [ "$peak" -gt $((4194304 + 1572864)) ]; then
+        printf 'FAIL: %s catch loop (rc=%d)\n%s\n' "$shape" "$rc" "$out"
+        fail=1
+    fi
+done
+
+# Serialize claims, keeping all eight workers alive until the last
+# claim. They cannot each take a MiB from the same four MiB budget.
+cat > "$d/share.eigs" <<'EIGS'
+ready is channel of 8
+go is channel of 8
+define share(n) as:
+    held is null
+    try:
+        held is buffer of 131072
+    catch err:
+        held is buffer of 1024
+    send of [ready, len of held]
+    recv of go
+    return len of held
+handles is []
+loop while (len of handles) < 8:
+    append of [handles, spawn of [share, 0]]
+    recv of ready
+small is 0
+large is 0
+for handle in handles:
+    send of [go, 1]
+for handle in handles:
+    size is thread_join of handle
+    if size == 1024:
+        small is small + 1
+    if size == 131072:
+        large is large + 1
+print of f"{small} {large}"
+EIGS
+out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/share.eigs" 2>&1)
+rc=$?
+if [ "$rc" -ne 0 ] || ! grep -Exq '5 3|6 2|7 1' <<< "$out"; then
+    printf 'FAIL: shared worker cap (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+
 [ "$fail" -eq 0 ] && echo "PASS: heap cap recovery"
 exit "$fail"

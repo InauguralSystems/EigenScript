@@ -5136,7 +5136,7 @@ Value* builtin_spawn(Value *arg) {
         /* #3071: once workers run, the collector cannot return what this
          * thread released after a heap cap error. Return it now, while
          * single-threaded, or the new worker starts over the cap. */
-        if (eigs_heap_capped()) (void)vm_heap_exceeds_after_collect(0, 1);
+        if (eigs_heap_capped() && g_gc_enabled && !g_in_gc) gc_collect_cycles();
         env_mark_captured_shared(eigs_current->state);
         /* Workers can release roots while single-threaded hooks are off. */
         eigs_current->state->weak_gc_clean = 0;

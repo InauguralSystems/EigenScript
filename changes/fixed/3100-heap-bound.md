@@ -1,0 +1,1 @@
+Catching repeated heap limit errors no longer increases the process heap allowance without bound. Workers share recovery space, and repeated refusals can release unused values without scanning the entire graph each time.

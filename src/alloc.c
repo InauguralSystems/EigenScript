@@ -52,6 +52,14 @@ static size_t g_alloc_stats_occupied;
 static uint64_t g_alloc_stats_cumulative;
 static uint64_t g_alloc_stats_live;
 static uint64_t heap_limit;
+/* Native work (including collection) cannot unwind at an arbitrary
+ * allocation. Bound even that transient storage before calling libc. */
+#define HEAP_HARD_ROOM (8u * 1024 * 1024)
+static uint64_t heap_reserved;
+static uint64_t heap_traffic;
+static uint64_t last_collection;
+static int collected;
+
 static uint64_t g_alloc_stats_peak;
 static char g_alloc_stats_tombstone;
 #define ALLOC_STATS_TOMB ((void *)&g_alloc_stats_tombstone)
@@ -117,16 +125,19 @@ int eigs_heap_exceeds_ex(size_t growth, int use_room) {
     return exceeded;
 }
 
-/* Called where a heap cap error is raised. The raising thread may grow
- * one room past the larger of live and the limit before it reports again.
- * A refused request raises with live still under the limit (#3070). */
+/* A new try starts at the ordinary cap. Consecutive raises while
+ * unwinding through enclosing handlers get successive slices of the
+ * same process allowance. Never use the live watermark as a new base. */
 void eigs_heap_arm_recovery(void) {
     if (!heap_limit || !eigs_current) return;
-    pthread_mutex_lock(&g_alloc_stats_lock);
-    uint64_t base = g_alloc_stats_live > heap_limit ? g_alloc_stats_live : heap_limit;
-    if (eigs_current->heap_recovery < base + EIGS_HEAP_RECOVERY_ROOM)
-        eigs_current->heap_recovery = base + EIGS_HEAP_RECOVERY_ROOM;
-    pthread_mutex_unlock(&g_alloc_stats_lock);
+    uint64_t base = eigs_current->heap_recovery;
+    /* The dispatch that first reports a crossing may already be above
+     * the limit. Leave one slice for that overshoot and one for cleanup. */
+    if (!base) base = heap_limit > UINT64_MAX - EIGS_HEAP_RECOVERY_ROOM
+        ? UINT64_MAX : heap_limit + EIGS_HEAP_RECOVERY_ROOM;
+    if (base - heap_limit >= 8 * EIGS_HEAP_RECOVERY_ROOM) return;
+    eigs_current->heap_recovery = base > UINT64_MAX - EIGS_HEAP_RECOVERY_ROOM
+        ? UINT64_MAX : base + EIGS_HEAP_RECOVERY_ROOM;
 }
 
 int eigs_heap_capped(void) {
@@ -177,13 +188,52 @@ static void alloc_stats_grow(void) {
     (free)(old);
 }
 
-static void alloc_stats_add_enabled(void *ptr, size_t size, size_t cumulative) {
+/* Full scans cost a walk of the retained graph. Charge the interval
+ * to new program allocation, never to the collector's scratch tables. */
+int eigs_heap_collection_due(void) {
+    pthread_mutex_lock(&g_alloc_stats_lock);
+    int due = !collected || heap_traffic - last_collection >= 4u * 1024 * 1024;
+    if (due) {
+        collected = 1;
+        last_collection = heap_traffic;
+    }
+    pthread_mutex_unlock(&g_alloc_stats_lock);
+    return due;
+}
+
+/* A resize transfers its old charge to reserved before dropping the
+ * table entry. Keep the larger size reserved until success or rollback,
+ * so even concurrent resizes cannot spend one another's capacity. */
+static inline int heap_reserve(size_t size, size_t old) {
+    if (!size || size <= old ||
+        !__atomic_load_n(&eigs_alloc_stats_enabled, __ATOMIC_RELAXED)) return 1;
+    pthread_once(&g_alloc_stats_once, alloc_stats_init);
+    if (!heap_limit) return 1;
+    uint64_t hard = heap_limit > UINT64_MAX - HEAP_HARD_ROOM
+        ? UINT64_MAX : heap_limit + HEAP_HARD_ROOM;
+    pthread_mutex_lock(&g_alloc_stats_lock);
+    int fits = size - old <= hard - g_alloc_stats_live - heap_reserved;
+    if (fits) heap_reserved += size - old;
+    pthread_mutex_unlock(&g_alloc_stats_lock);
+    return fits;
+}
+
+static void alloc_stats_add_enabled(void *ptr, size_t size, size_t cumulative,
+                                    size_t reserved) {
     /* Always rendezvous with initialization on this slow path.  A caller can
      * observe -1 just before another thread publishes disabled (0); reloading
      * 0 here and skipping pthread_once used to enter an uninitialized table. */
     pthread_once(&g_alloc_stats_once, alloc_stats_init);
     if (!__atomic_load_n(&eigs_alloc_stats_enabled, __ATOMIC_ACQUIRE)) return;
     pthread_mutex_lock(&g_alloc_stats_lock);
+    if (heap_limit) {
+        heap_reserved -= reserved;
+        if (!eigs_current || !g_in_gc) heap_traffic += cumulative;
+    }
+    if (!ptr) {
+        pthread_mutex_unlock(&g_alloc_stats_lock);
+        return;
+    }
     if ((g_alloc_stats_occupied + 1) * 10 >= g_alloc_stats_cap * 7)
         alloc_stats_grow();
     int found;
@@ -202,9 +252,8 @@ static void alloc_stats_add_enabled(void *ptr, size_t size, size_t cumulative) {
      * dispatch. The error itself arms the recovery room (eigs_heap_arm_recovery),
      * so the catch handler can build its diagnostic and release retained
      * values; a crossing reports again only past that room.
-     * #3070: withdraw the room only once live is a whole room under the
-     * limit. Withdrawing it at the limit let a handler that released a value
-     * and then grew raise a second error outside its try. */
+     * Between try entries, withdraw the room only a whole slice below
+     * the limit so releasing a temporary leaves space for cleanup. */
     if (heap_limit && eigs_current) {
         if (g_alloc_stats_live <= heap_limit) {
             if (heap_limit - g_alloc_stats_live >= EIGS_HEAP_RECOVERY_ROOM)
@@ -220,13 +269,13 @@ static void alloc_stats_add_enabled(void *ptr, size_t size, size_t cumulative) {
 }
 
 static inline __attribute__((always_inline))
-void alloc_stats_add(void *ptr, size_t size, size_t cumulative) {
+void alloc_stats_add(void *ptr, size_t size, size_t cumulative, size_t reserved) {
     int enabled = __atomic_load_n(&eigs_alloc_stats_enabled, __ATOMIC_RELAXED);
-    if (__builtin_expect(enabled == 0, 1) || !ptr) return;
-    alloc_stats_add_enabled(ptr, size, cumulative);
+    if (__builtin_expect(enabled == 0, 1)) return;
+    alloc_stats_add_enabled(ptr, size, cumulative, reserved);
 }
 
-static size_t alloc_stats_remove_enabled(void *ptr) {
+static size_t alloc_stats_remove_enabled(void *ptr, int resizing) {
     pthread_once(&g_alloc_stats_once, alloc_stats_init);
     if (!__atomic_load_n(&eigs_alloc_stats_enabled, __ATOMIC_ACQUIRE)) return 0;
     pthread_mutex_lock(&g_alloc_stats_lock);
@@ -238,6 +287,7 @@ static size_t alloc_stats_remove_enabled(void *ptr) {
     if (found) {
         old_size = g_alloc_stats_tab[pos].size;
         g_alloc_stats_live -= old_size;
+        if (heap_limit && resizing) heap_reserved += old_size;
         g_alloc_stats_count--;
         g_alloc_stats_tab[pos].ptr = ALLOC_STATS_TOMB;
         g_alloc_stats_tab[pos].size = 0;
@@ -246,10 +296,10 @@ static size_t alloc_stats_remove_enabled(void *ptr) {
     return old_size;
 }
 
-static inline __attribute__((always_inline)) size_t alloc_stats_remove(void *ptr) {
+static inline __attribute__((always_inline)) size_t alloc_stats_remove(void *ptr, int resizing) {
     int enabled = __atomic_load_n(&eigs_alloc_stats_enabled, __ATOMIC_RELAXED);
     if (__builtin_expect(enabled == 0, 1) || !ptr) return 0;
-    return alloc_stats_remove_enabled(ptr);
+    return alloc_stats_remove_enabled(ptr, resizing);
 }
 
 size_t safe_size_mul(size_t a, size_t b) {
@@ -273,19 +323,21 @@ static inline void charge_compile(size_t bytes) {
 
 void* xmalloc(size_t size) {
     charge_compile(size);
+    if (!heap_reserve(size, 0)) x_oom(size);
     void *p = malloc(size);
     if (!p) x_oom(size);
-    alloc_stats_add(p, size, size);
+    alloc_stats_add(p, size, size, size);
     EIGS_POISON_MEM(p, size);
     return p;
 }
 
 void* xcalloc(size_t nmemb, size_t size) {
-    void *p = calloc(nmemb, size);
     size_t total = safe_size_mul(nmemb, size);
     charge_compile(total);
+    if (!heap_reserve(total, 0)) x_oom(total);
+    void *p = calloc(nmemb, size);
     if (!p) x_oom(total);
-    alloc_stats_add(p, total, total);
+    alloc_stats_add(p, total, total, total);
     return p;
 }
 
@@ -294,10 +346,12 @@ void* xrealloc(void *p, size_t size) {
 #if defined(EIGS_POISON) && defined(__GLIBC__)
     size_t old_usable = p ? malloc_usable_size(p) : 0;
 #endif
-    size_t old_size = alloc_stats_remove(p);
+    size_t old_size = alloc_stats_remove(p, 1);
+    if (!heap_reserve(size, old_size)) x_oom(size);
     void *q = realloc(p, size);
     if (!q && size) x_oom(size);
-    alloc_stats_add(q, size, size > old_size ? size - old_size : 0);
+    alloc_stats_add(q, size, size > old_size ? size - old_size : 0,
+                    size > old_size ? size : old_size);
 #if defined(EIGS_POISON) && defined(__GLIBC__)
     /* Poison only the grown tail — the copied prefix is live data. */
     if (q && size > old_usable)
@@ -316,13 +370,18 @@ void *eigs_tape_resize(void *p, size_t size) {
  * on failure and count only positive growth on success. Removing the old
  * address before realloc prevents a concurrent reuse from losing its entry. */
 void *eigs_try_resize(void *p, size_t size) {
-    size_t old = alloc_stats_remove(p);
-    void *q = realloc(p, size);
-    if (!q && size) {
-        if (old) alloc_stats_add(p, old, 0);
+    size_t old = alloc_stats_remove(p, 1);
+    if (!heap_reserve(size, old)) {
+        if (old) alloc_stats_add(p, old, 0, old);
         return NULL;
     }
-    alloc_stats_add(q, size, size > old ? size - old : 0);
+    size_t reserved = size > old ? size : old;
+    void *q = realloc(p, size);
+    if (!q && size) {
+        alloc_stats_add(p, old, 0, reserved);
+        return NULL;
+    }
+    alloc_stats_add(q, size, size > old ? size - old : 0, reserved);
     return q;
 }
 
@@ -335,7 +394,7 @@ char* xstrdup(const char *s) {
 }
 
 void eigs_alloc_stats_free(void *p) {
-    alloc_stats_remove(p);
+    alloc_stats_remove(p, 0);
     (free)(p);
 }
 

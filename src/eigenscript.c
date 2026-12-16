@@ -6904,17 +6904,22 @@ void gc_collect_cycles(void) {
     gc_drain_value_candidates(1);
 }
 
+/* Scan backwards because retirement swaps in the tail and a destructor
+ * may append new candidates. Only the owning thread can scan its pins. */
+void gc_retire_sole_pins(void) {
+    int mt = g_vm_multithreaded;
+    GcValueRoots *roots = mt ? &eigs_current->mt_roots : &eigs_current->state->gc_roots;
+    if (!roots->culling)
+        for (int i = roots->count - 1; i >= 0; i--)
+            gc_cull_root(roots, i, mt);
+}
+
 void gc_collect_value_candidates(void) {
     /* #964, #1862: during MT the cycle collector cannot walk shared graphs.
      * Still retire this thread's sole pins at the sandbox boundary so that
-     * already released results don't keep private dictionary keys alive.
-     * Walk backwards: a removal swaps in the tail and destruction can append
-     * new roots. Neither operation disturbs the unvisited prefix. */
+     * already released results don't keep private dictionary keys alive. */
     if (g_vm_multithreaded) {
-        GcValueRoots *roots = &eigs_current->mt_roots;
-        if (!roots->culling)
-            for (int i = roots->count - 1; i >= 0; i--)
-                gc_cull_root(roots, i, 1);
+        gc_retire_sole_pins();
         return;
     }
     /* Sandbox budgets end at each invocation, so their state-wide candidate

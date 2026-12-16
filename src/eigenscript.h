@@ -1399,6 +1399,8 @@ struct EigsThread {
      * Lives here rather than inside TaskScheduler so the CASE(CALL) poll stays
      * one load off the already-hot eigs_current, with no NULL check. */
     int                  task_suspend_request;
+    /* Absolute process ceiling this thread may use until its next try. */
+    uint64_t             heap_recovery;
     /* #739: sandbox_run's caps and budget. Per-OS-thread: the save/restore in
      * builtin_sandbox_run is correct for one thread's nesting, but the
      * premise it documented — "sandbox_run is synchronous / single-threaded" —
@@ -1406,7 +1408,6 @@ struct EigsThread {
      * which ext_http does per connection. As process globals, one worker
      * entering a sandbox capped every other worker's loops and charged their
      * allocations against its budget. */
-    uint64_t             heap_recovery;
     /* Armed by sandbox_run and the fuzz harness. 0 = unarmed (no budget); when armed
      * with no explicit max_iterations the default is 1,000,000 back edges
      * for the WHOLE run (builtins.c). The comment here said "default 100M"
@@ -1876,10 +1877,11 @@ void *eigs_tape_resize(void *p, size_t size);
 void *eigs_try_resize(void *p, size_t size);
 int eigs_heap_exceeds(size_t growth);
 int eigs_heap_exceeds_ex(size_t growth, int use_room);
-/* Growth a thread may make past the heap cap after it has raised, so its
- * catch handler can run and release values (SPEC "Heap budget"). */
+/* Slice of the shared recovery allowance (SPEC "Heap budget"). */
 #define EIGS_HEAP_RECOVERY_ROOM 65536u
 void eigs_heap_arm_recovery(void);
+int eigs_heap_collection_due(void);
+void gc_retire_sole_pins(void);
 int eigs_heap_capped(void);
 int vm_heap_exceeds_after_collect(size_t bytes, int use_room);
 int vm_heap_pending_raises(void);

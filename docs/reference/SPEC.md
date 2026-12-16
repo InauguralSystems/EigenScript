@@ -164,15 +164,24 @@ still running
   The interpreter checks large growth requests at the same sites as
   `sandbox_run` and delivers other crossings at bytecode dispatch.
   A `try` can catch `limit` with message `heap cap exceeded`. Release
-  retained values in the handler. Before it refuses a request or reports a
-  crossing, the runtime runs a cycle collection and checks again, so lists
-  and dicts the handler released return their capacity; the first `spawn`
-  under a cap also collects first, because workers cannot run the collector.
-  After an error the raising thread may grow 64 KiB past the larger of the
-  limit and its live bytes, by small allocations or large requests, before
-  the cap reports again, and it keeps that room until live bytes fall
-  64 KiB under the limit. Native operations and
-  compilation can overshoot before control returns to the VM.
+  retained values in the handler. Before refusing growth, the runtime drops
+  sole pins on released values and rechecks the charge. In single-threaded
+  execution the first refusal also scans for cycles. Further refusal-driven
+  scans require another 4 MiB of process allocation outside collection.
+  The first `spawn` collects before workers start, while a full scan is safe.
+  After a cap error the raising thread checks against the limit plus
+  128 KiB. Each further raise during unwinding adds 64 KiB up to a total
+  of 512 KiB. Entering a new `try` or allocating with live bytes at least
+  64 KiB below the limit restores the ordinary limit for that thread.
+  All ceilings apply to **process** live bytes. Workers share the room
+  in allocation order. A handler has no private reservation and can itself
+  raise if other workers have used the room.
+  Native work, compilation and collection can overshoot before dispatch.
+  The hard bound on live requested bytes is **limit + 8 MiB**, including
+  all recovery space and in-flight growth. A checked allocation that
+  cannot fit even there follows the out-of-memory path (status 71),
+  because the allocator cannot safely unwind arbitrary native code.
+  Optional storage can instead decline the request.
   Capped execution disables JIT compilation. Tape bookkeeping, including N-record
   encoding and continuation buffers, is excluded from the budget. Values returned to the program by replay still count.
   Replay recomputes the check without a new tape event. With the same build,
