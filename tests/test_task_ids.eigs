@@ -131,6 +131,12 @@ try:
     assert_true of [false, "channel fields redirected a handle"]
 catch e:
     assert_eq of [e.kind, "value", "identity mismatch"]
+try:
+    channel_closed of left_ch
+    assert_true of [false, "channel_closed accepted redirected fields"]
+catch e:
+    assert_eq of [e.kind, "value", "channel_closed checks identity"]
+    assert_true of [contains of [e.message, "channel_closed: stale channel handle"], "edited channel is stale"]
 assert_eq of [(try_recv of right_ch)[1], 99, "other channel untouched"]
 # Each OS thread owns its own cooperative ready queue.
 define failing_thread() as:

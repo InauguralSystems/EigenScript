@@ -3421,8 +3421,10 @@ fire-and-forget thread's failure is never swallowed into a success exit.
 Joining re-raises the same error kind and message at the join site; catching
 that raise observes the failure and permits exit 0, matching cooperative tasks
 below (#493).
-This covers a builtin spawned directly (`spawn of [recv, 5]` raises
-"invalid channel" on the worker) as well as a function body. An error
+This covers a builtin spawned directly as well as a function body.
+For example, `spawn of [recv, 5]` raises `type_mismatch` on the worker
+with the message `recv: expected a tagged channel handle from channel`.
+An error
 `catch`-ed inside the worker recovers normally (exit 0). A worker's
 `exit of N` is instead a state-wide, uncatchable stop request: the first
 request decides the process status. VM threads observe it at loop back edges
