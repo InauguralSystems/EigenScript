@@ -560,16 +560,19 @@ struct Value {
          * and Clang document as supported when the access goes through the
          * union object, as it does everywhere here. */
         struct { char *ptr; size_t len; } strv;
-        struct { EigsSlot *items; int count; int capacity; } list;   /* #1665 arm D: slot storage, src/container.h */
+        /* Only mutable payloads carry a worker id. The dict uses the gap
+         * before its hash on LP64, preserving the sandbox charge per Value.
+         * The id changes only on adoption of an unpublished private copy. */
+        struct { EigsSlot *items; int count; int capacity; uint32_t owner; } list;   /* #1665 arm D: slot storage, src/container.h */
         struct { char *name; char **params; uint32_t *param_hashes; int param_count; ASTNode **body; int body_count; Env *closure; EnvInternTable *param_intern_tbl; } fn;
         /* Registration identity belongs to the value. The same C function
          * can be registered under different names and replay policies. */
         struct { BuiltinFn builtin; char *tape_name; /* owned by the registered builtin, NULL for live calls */ };
         /* count is live entries; used includes order-array tombstones. */
-        struct { char **keys; EigsSlot *vals; int count; int used; int capacity; EnvHash hash; EnvInternRef *intern_refs; } dict;
-        struct { uint8_t *data; int count; } bytes;
-        struct { double *data; int count; int rows, cols; } buffer;  /* rows==0 => unshaped 1-D (count is length); rows>0 => 2-D, rows*cols==count */
-        struct { char *data; size_t len; size_t cap; int parts; } text_builder;
+        struct { char **keys; EigsSlot *vals; int count; int used; int capacity; uint32_t owner; EnvHash hash; EnvInternRef *intern_refs; } dict;
+        struct { uint8_t *data; int count; uint32_t owner; } bytes;
+        struct { double *data; int count; int rows, cols; uint32_t owner; } buffer;  /* rows==0 => unshaped 1-D (count is length); rows>0 => 2-D, rows*cols==count */
+        struct { char *data; size_t len; size_t cap; int parts; uint32_t owner; } text_builder;
     } data;
     /* #262 Step E: observer state (entropy/dH/window/obs_age/dirty) lived here
      * in the value-path model; it now lives only on the per-binding Env slot
@@ -595,7 +598,8 @@ struct Value {
      * fast rejection: unrelated Value destruction never takes its mutex. */
     unsigned char intern_private;
     /* Zero for data, HandleType + 1 for runtime-issued handles. Keep
-     * provenance even after close or reuse of the registry entry. */
+     * provenance even after close or reuse of the registry entry.
+     * A tagged dictionary has an extended allocation with its id and generation. */
     unsigned char handle_kind;
 };
 
@@ -1041,6 +1045,7 @@ struct EigsState {
      * via handle_mutex since spawn workers can release handles too. */
     EigsHandleSlot  handle_table[HANDLE_TABLE_SIZE];
     pthread_mutex_t handle_mutex;
+    pthread_mutex_t store_mutex; /* lookup through completion, including close */
     int             handle_next;
     /* Claimed joins interrupted by exit remain owned until the normal drain.
      * They still contribute to live_workers; their original slots may recycle. */
@@ -1157,6 +1162,7 @@ typedef struct EigsJitHotRow {
 struct EigsThread {
     EigsState  *state;
     EigsExitScope *exit_scope;        /* owning, changed only by this thread */
+    uint32_t    worker_id;
     int         is_spawn_worker;    /* host evals inside workers inherit scope */
     /* #739: temporal prev-table (`prev of x`, `at <line>`, `state_at`).
      * Per-THREAD because it is keyed by interned name pointer and the
@@ -1468,6 +1474,17 @@ struct EigsThread {
 void eigs_thread_drain_caches(EigsThread *th);
 
 extern __thread EigsThread *eigs_current;
+
+static inline uint32_t value_owner(void) {
+    return eigs_current ? eigs_current->worker_id : 0;
+}
+Value *make_resource_handle(HandleType kind, int id, uint32_t gen);
+int value_foreign(const Value *v);
+/* A new local view of a foreign resource or namespace, or a value error. */
+Value *value_reader_view(Value *v);
+int value_require_owner(const Value *v);
+void value_adopt_copy(Value *v);
+Value *value_copy_for_thread(Value *v);
 static inline int eigs_compile_exhausted(void) {
     return eigs_current && eigs_current->compile_exhausted;
 }
@@ -1849,6 +1866,9 @@ void* xmalloc(size_t size);
 void* xcalloc(size_t nmemb, size_t size);
 void* xrealloc(void *p, size_t size);
 char* xstrdup(const char *s);
+/* Fatal on failure like xrealloc, but only for tape-owned storage.
+ * Never pass a tracked allocation or use this for program values. */
+void *eigs_tape_resize(void *p, size_t size);
 /* Fallible resize for optional storage. A nonzero request that returns
  * NULL leaves the previous allocation owned by the caller. */
 void *eigs_try_resize(void *p, size_t size);

@@ -988,6 +988,19 @@ typedef struct RecordingKey {
 static RecordingKey *g_recording_keys;
 static void replay_forget_origin_locked(uint64_t token);
 
+/* The writer and reader need different bookkeeping for the same events.
+ * Keep it off the program heap, like the output and line buffers. Even
+ * transient storage can arm a pending limit or reset recovery room.
+ * Decoded values and source handed to the runtime still use its allocators. */
+static void *tape_zero(size_t size) {
+    return memset(eigs_tape_resize(NULL, size), 0, size);
+}
+
+static char *tape_strdup(const char *s) {
+    size_t size = strlen(s) + 1;
+    return memcpy(eigs_tape_resize(NULL, size), s, size);
+}
+
 static void origin_release_locked(TraceStreamOrigin *origin) {
     /* Iterative: a deep ordinary spawn ancestry must not consume C stack. */
     while (origin && --origin->refs == 0) {
@@ -1003,7 +1016,7 @@ static TraceStreamOrigin *origin_current_locked(void) {
     if (!eigs_current) return NULL;
     TraceStreamOrigin *origin = eigs_current->trace_origin;
     if (!origin) {
-        origin = xcalloc(1, sizeof(*origin));
+        origin = tape_zero(sizeof(*origin));
         origin->refs = 1;
         origin->token = eigs_current->trace_attachment_token;
         origin->state = eigs_current->state->trace_state_token;
@@ -1105,7 +1118,7 @@ static TraceRecordingBinding *recording_binding_locked(void) {
     TraceStreamOrigin *origin = origin_current_locked();
     if (!recording_declare_locked(origin)) return NULL;
     if (!binding) {
-        binding = xcalloc(1, sizeof(*binding));
+        binding = tape_zero(sizeof(*binding));
         eigs_current->trace_recording = binding;
     }
     recording_binding_reset(binding, origin->record_id);
@@ -1361,7 +1374,7 @@ static int recording_declare_locked(TraceStreamOrigin *origin) {
         }
         if (count == capacity) {
             capacity = capacity ? capacity * 2 : 8;
-            chain = xrealloc(chain, capacity * sizeof(*chain));
+            chain = eigs_tape_resize(chain, capacity * sizeof(*chain));
         }
         chain[count++] = p;
         if (p->token == g_stream_opener_token) break;
@@ -1400,8 +1413,8 @@ static int recording_declare_locked(TraceStreamOrigin *origin) {
         }
         tp_putc('\n');
         if (p->key_hex) {
-            RecordingKey *key = xcalloc(1, sizeof(*key));
-            key->hex = xstrdup(p->key_hex);
+            RecordingKey *key = tape_zero(sizeof(*key));
+            key->hex = tape_strdup(p->key_hex);
             key->token = p->token;
             key->next = g_recording_keys;
             g_recording_keys = key;
@@ -1459,8 +1472,8 @@ int trace_spawn_prepare(TraceSpawnBinding **out) {
     if (parent->spawn_next == UINT64_MAX - 1) ok = 0;
     TraceSpawnBinding *ticket = NULL;
     if (ok) {
-        ticket = xcalloc(1, sizeof(*ticket));
-        TraceStreamOrigin *child = xcalloc(1, sizeof(*child));
+        ticket = tape_zero(sizeof(*ticket));
+        TraceStreamOrigin *child = tape_zero(sizeof(*child));
         ticket->origin = child;
         child->refs = 1;
         child->token = recording_token_locked();
@@ -1678,7 +1691,7 @@ void trace_init(void) {
         g_trace_fp = NULL;
         exit(3);
     }
-    g_trace_path = xstrdup(path);
+    g_trace_path = tape_strdup(path);
     /* #1142: tape bytes are buffered in g_out now, NOT in the FILE's stdio
      * buffer, so stdio's own exit-time flush no longer covers a process that
      * exits without calling trace_shutdown. Without this, up to
@@ -2022,7 +2035,7 @@ static const struct {
     {"audio_noise",          TK_LIST_, REPLAY_FINITE},   /* one call = one or more sample chunks */
     {"audio_stream_queued",  TK_NUM_, REPLAY_FINITE},
     {"clock_unix",           TK_NUM_, REPLAY_FINITE},
-    {"env_get",              TK_STR_, REPLAY_CHECKED},
+    {"env_get",              TK_STR_ | TK_NULL_, REPLAY_CHECKED},
     {"exe_path",             TK_STR_, REPLAY_CHECKED},
     {"file_exists",          TK_BOOL_, REPLAY_CHECKED},
     {"getcwd",               TK_STR_, REPLAY_CHECKED},
@@ -2149,7 +2162,7 @@ int trace_declare_kind(const char *name, unsigned kinds) {
         if (!nk) { pthread_mutex_unlock(&g_host_kinds_mu); return 0; }
         g_host_kinds = nk; g_host_kinds_cap = nc;
     }
-    g_host_kinds[g_host_kinds_n].name = xstrdup(name);
+    g_host_kinds[g_host_kinds_n].name = tape_strdup(name);
     g_host_kinds[g_host_kinds_n].kinds = kinds;
     g_host_kinds_n++;
     pthread_mutex_unlock(&g_host_kinds_mu);
@@ -2280,7 +2293,7 @@ static void trace_replay_init(void) {
 #else
     const char *path = getenv("EIGS_REPLAY");
     if (!path || !*path) return;
-    ReplayContext *ctx = xcalloc(1, sizeof(*ctx));
+    ReplayContext *ctx = tape_zero(sizeof(*ctx));
     ctx->file = fopen(path, "r");
     if (!ctx->file) {
         fprintf(stderr, "trace: cannot open EIGS_REPLAY=%s: %s\n", path, strerror(errno));
@@ -2735,6 +2748,7 @@ static Value *parse_value_p(const char **p, int raised) {
         (*p)++;
         Value *v = xcalloc(1, sizeof(Value));
         v->type = VAL_BUFFER;
+        v->data.buffer.owner = value_owner();
         v->refcount = 1;
         v->data.buffer.count = count;
         v->data.buffer.data = xcalloc(count > 0 ? EIGS_NARROW(size_t, count) : 1, sizeof(double));
@@ -2858,10 +2872,10 @@ static int replay_add_association_locked(ReplayContext *ctx, uint64_t id,
         if (!parent || parent->id == id || parent->data.state != parsed.state)
             return replay_malformed_id(ctx);
     }
-    ReplayAssociation *row = xcalloc(1, sizeof(*row));
+    ReplayAssociation *row = tape_zero(sizeof(*row));
     row->id = id;
     row->data = parsed;
-    if (parsed.key_hex) row->data.key_hex = xstrdup(parsed.key_hex);
+    if (parsed.key_hex) row->data.key_hex = tape_strdup(parsed.key_hex);
     row->next = ctx->associations;
     ctx->associations = row;
     /* Remember the first opener even if it makes no TAKE before advance. */
@@ -2909,10 +2923,10 @@ static int replay_scan_locked(ReplayContext *ctx) {
         *eq = 0;
         char *encoded = eq + 1;
         if (*encoded != '@') {
-            ReplayPending *pending = xcalloc(1, sizeof(*pending));
+            ReplayPending *pending = tape_zero(sizeof(*pending));
             pending->stream_id = id;
-            pending->name = xstrdup(payload);
-            pending->value = xstrdup(encoded);
+            pending->name = tape_strdup(payload);
+            pending->value = tape_strdup(encoded);
             ReplayPending **tail = &ctx->pending;
             while (*tail) tail = &(*tail)->next;
             *tail = pending;
@@ -2922,10 +2936,10 @@ static int replay_scan_locked(ReplayContext *ctx) {
         size_t have;
         const char *first_chunk = trace_frame_start(encoded, &value_len, &have);
         if (!first_chunk) return replay_malformed_value(ctx, encoded);
-        ReplayPending *pending = xcalloc(1, sizeof(*pending));
+        ReplayPending *pending = tape_zero(sizeof(*pending));
         pending->stream_id = id;
-        pending->name = xstrdup(payload);
-        pending->value = xmalloc(value_len + 1);
+        pending->name = tape_strdup(payload);
+        pending->value = eigs_tape_resize(NULL, value_len + 1);
         memcpy(pending->value, first_chunk, have);
         pending->value[have] = '\0';
         while (have < value_len) {
@@ -2974,7 +2988,7 @@ static ReplayClaim *replay_claim_association_locked(ReplayContext *ctx,
     }
     ReplayClaim *claim = reuse;
     if (!claim) {
-        claim = xcalloc(1, sizeof(*claim));
+        claim = tape_zero(sizeof(*claim));
         claim->next = ctx->claims;
         ctx->claims = claim;
     }

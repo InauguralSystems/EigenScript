@@ -357,8 +357,8 @@ Value *eigs_import_module(const char *name, int current_line) {
 
         /* Module cache: canonicalize to absolute path so two different
          * importers (different cwds, different relative paths) hash to
-         * the same entry. A miss re-executes; a hit binds the same dict
-         * (shared mutable state — by design, mirrors Python/JS). */
+         * the same entry. A hit projects the same module bindings through
+         * a namespace dictionary owned by the importing thread. */
         if (!realpath(path_buf, abs_path)) {
             /* realpath shouldn't fail here (we just resolved + access'd
              * the file) but fall back to the resolved path so the cache

@@ -1,0 +1,38 @@
+# A worker must fail on its first foreign access, before any payload
+# read or write. Both workers receive the same immutable selector.
+mode is "list"
+if (len of (args of null)) > 0:
+    mode is (args of null)[0]
+shared is []
+mapping is {}
+numbers is buffer of 1
+builder is text_builder_new of null
+define writer(kind) as:
+    for i in range of 20000:
+        if kind == "dict":
+            mapping[i] is i
+        elif kind == "buffer":
+            numbers[0] is i
+        elif kind == "text_builder":
+            text_builder_append of [builder, "x"]
+        else:
+            append of [shared, i]
+# Catch locally so concurrent stderr writes cannot reorder diagnostics.
+# Worker IDs follow scheduling. Check both attempts and rethrow the
+# first diagnostic in lexical order, independent of who started first.
+define attempt(kind) as:
+    try:
+        writer of kind
+    catch e:
+        return e
+    return null
+first is spawn of [attempt, mode]
+second is spawn of [attempt, mode]
+a is thread_join of first
+b is thread_join of second
+assert of [a.kind == "value" and b.kind == "value", "both writers rejected"]
+assert of [(index_of of [b.message, mode + " belongs to owner thread"]) >= 0, "second owner diagnostic"]
+assert of [(index_of of [a.message, mode + " belongs to owner thread"]) >= 0, "first owner diagnostic"]
+if a.message < b.message:
+    throw of a
+throw of b

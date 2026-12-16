@@ -31,7 +31,7 @@ make_builtin(fn)) lines and the ext_names.h X-lists) is the builtin
 population (calibrated once against `eigenscript --api --json`: 311 = 311).
 A builtin is numeric if its function, or a same-file function it calls or
 names as a value (a comparator, an op table entry; closure depth 4), contains
-a site, or if it calls the shared formatter or equality (SEMANTIC_LEAVES).
+a site, or if it calls a shared numeric helper (SEMANTIC_LEAVES).
 Every numeric builtin must have exactly one row in the classification table
 of docs/design/phase2-numbers.md (class and loss columns from closed token
 sets), every row must name a numeric builtin, and the LOSS names must equal
@@ -643,7 +643,9 @@ def function_bodies(stripped_by_file, scope_by_file):
 
 # Cross-file functions whose numeric semantics a builtin inherits by calling
 # them: number text (N6) and equality (N2). Followed from any file.
-SEMANTIC_LEAVES = {'value_to_string': 'eigs_num_text', 'eigs_num_text': 'eigs_num_text',
+# Resource handles expose the integer id and generation across translation units.
+SEMANTIC_LEAVES = {'make_resource_handle': 'make_int',
+                   'value_to_string': 'eigs_num_text', 'eigs_num_text': 'eigs_num_text',
                    'values_equal': 'values_equal', 'values_equal_op': 'values_equal'}
 
 

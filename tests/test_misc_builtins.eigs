@@ -11,9 +11,9 @@ assert_eq of [ord of (chr of 255), 255, "chr 255 round-trips through ord"]
 assert_eq of [len of (chr of 233), 1, "chr of a high byte is one byte"]
 assert_eq of [chr of 233, str_from_bytes of ([233]), "chr n == str_from_bytes [n]"]
 
-# coalesce — return first non-null/non-empty
+# coalesce — return first non-null
 assert_eq of [coalesce of ["hello", "default"], "hello", "coalesce non-empty"]
-assert_eq of [coalesce of ["", "default"], "default", "coalesce empty string"]
+assert_eq of [coalesce of ["", "default"], "", "coalesce empty string"]
 assert_eq of [coalesce of [null, "fallback"], "fallback", "coalesce null"]
 
 # negative — element-wise negation

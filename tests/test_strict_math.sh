@@ -207,13 +207,8 @@ run "SM35 strict: JSON false decodes to false (#1637)" 1 0 "false" \
     'print of (json_path of ["{\"a\": false}", "a"])'
 
 # --- #971 Phase C: JSON parse failure in json_path ----------------------------
-# json_path walked a PARTIAL document and answered the same "" an absent key
-# returns, so malformed JSON was indistinguishable from a missing field. Since
-# #2502 the parse failure raises in every EIGS_STRICT state (json_decode's
-# acceptance test: structural error, repaired scalar, trailing garbage) as a
-# catchable `value` error naming the position; SM36/SM37 pin the raise with
-# the trap off. JSON `false`/`null`/absent-key are ANSWERS and stay quiet in
-# both modes.
+# A malformed document must raise in either arithmetic mode.
+# Valid JSON false, null and missing keys are separate lookup cases.
 run "SM36 arithmetic-off json_path(bad number) raises" 0 1 "json_path: invalid JSON" \
     'print of f"[{json_path of ["{\"a\": 1e", "a"]}]"'
 run "SM37 arithmetic-off json_path(truncated array) raises" 0 1 "json_path: invalid JSON" \
@@ -232,8 +227,8 @@ run "SM42 strict json_path raise is catchable as value" 1 0 "caught value" \
 catch e:
     print of f"caught {e.kind}"'
 run "SM43 strict: JSON false is still false"            1 0 "false"  'print of (json_path of ["{\"a\": false}", "a"])'
-run "SM44 strict: absent key is still empty"            1 0 "[]" 'print of f"[{json_path of ["{\"a\": 1}", "b"]}]"'
-run "SM45 strict: JSON null still renders empty"        1 0 "[]" 'print of f"[{json_path of ["{\"a\": null}", "a"]}]"'
+run "SM44 strict: absent key yields null"            1 0 "[null]" 'print of f"[{json_path of ["{\"a\": 1}", "b"]}]"'
+run "SM45 strict: JSON null yields null"        1 0 "[null]" 'print of f"[{json_path of ["{\"a\": null}", "a"]}]"'
 run "SM46 strict: valid nested path still resolves"     1 0 "x"  'print of (json_path of ["{\"a\": [1, {\"b\": \"x\"}]}", "a.1.b"])'
 
 # --- R2.2 / N11: IEEE NaN sources stay NaN unless strict is opted in ---

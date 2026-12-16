@@ -61,6 +61,7 @@
 static Value* net_bytes_to_buffer(const unsigned char *bytes, int n) {
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
+    v->data.buffer.owner = value_owner();
     v->refcount = 1;
     v->data.buffer.count = n;
     v->data.buffer.data = xcalloc(n > 0 ? EIGS_NARROW(size_t, n) : 1, sizeof(double));

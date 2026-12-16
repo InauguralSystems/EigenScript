@@ -3,12 +3,12 @@
 # 2000 unrelated allocations before reading. On a binary without the fix the
 # key bytes come back as whatever those allocations reused.
 results is {}
-define worker(tag) as:
+define worker(tag, results) as:
     results[tag] is {"score": 42}
     results["from_" + tag] is tag
-    return 0
-h is spawn of [worker, "w1"]
-thread_join of h
+    return results
+h is spawn of [worker, "w1", results]
+results is thread_join of h
 h is 0
 junk is []
 i is 0

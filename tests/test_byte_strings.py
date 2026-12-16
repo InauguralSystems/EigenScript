@@ -40,7 +40,7 @@ cases = {
     'write_text': [('[s, "body"]', None)], 'write_bytes': [('[s, [1]]', None)],
     'tensor_save': [('[([1]), s]', None)], 'stream_open': [('[s, 1]', None)],
     'regex_replace': [('[s, "a", "b"]', None), ('["a", s, "b"]', None), ('["a", "a", s]', None)],
-    'coalesce': [('[z, "fallback"]', 'z'), ('["", s]', 's')],
+    'coalesce': [('[z, "fallback"]', 'z'), ('[null, s]', 's')],
     'list_index_of': [('[[z, "a", s], s]', '2')],
     'list_contains': [('[[s], "a"]', 'false')],
     'json_build': [('[s, s]', '("{"+ (json_encode of s) + ": " + (json_encode of s) + "}")')],

@@ -302,12 +302,18 @@ done
 # four (claim). A two-argument call would be a resolve that ignores the
 # generation, which is the `generation-ignored` mutant.
 gen_two_arg=$(grep -rn 'handle_lookup([^,)]*, *HANDLE_' "$SRC_DIR"/*.c | grep -c . || true)
-# The handle VALUES carry it: one publication per dict-handle producer.
-# R1.6b/N3 makes spawn/channel metadata ints; R1.6f does the same for
-# store metadata. Pin each producer's reviewed constructor separately.
-pub_thread=$(grep -c '"_handle_gen", make_int(hgen)' "$BI_C" || true)
-pub_chan=$(grep -c '"_channel_gen", make_int(cgen)' "$BI_C" || true)
-pub_store=$(grep -c '"_store_gen", make_int(sgen)' "$SRC_DIR/ext_store.c" || true)
+# Check both ends of generation publication. Each producer must pass
+# its registration generation, and the constructor must expose that
+# generation as an exact integer under the appropriate key.
+pub_thread=$(grep -Fc 'make_resource_handle(HANDLE_THREAD, hid, hgen)' "$BI_C" || true)
+pub_chan=$(grep -Fc 'make_resource_handle(HANDLE_CHANNEL, hid, cgen)' "$BI_C" || true)
+pub_store=$(grep -Fc 'make_resource_handle(HANDLE_STORE, hid, sgen)' "$SRC_DIR/ext_store.c" || true)
+for field in handle channel store; do
+    if [ "$(grep -Fc "\"_${field}_gen\", make_int(gen)" "$ES_C")" -ne 1 ]; then
+        echo "  missing generation publication: $field"
+        pub_thread=0
+    fi
+done
 # ... and the slot bumps it on every hand-out.
 reg_bump=$(printf '%s\n' "$(fn_body "$ES_C" "handle_register")" \
            | grep -c 'st->handle_table\[idx\].gen  = g;' || true)

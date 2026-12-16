@@ -2,7 +2,7 @@
 # The runners provide the canonical source directory, including for symlinked
 # installed-layout tests. Standalone invocation from src/ keeps the same path.
 _module_test_dir is env_get of "EIGS_TEST_DIR"
-if _module_test_dir == "":
+if _module_test_dir == null or _module_test_dir == "":
     _module_test_dir is (getcwd of null) + "/../tests"
 
 load_file of "lib/test.eigs"

@@ -5,7 +5,7 @@ define put(v) as:
 a is spawn of [put, 10]
 b is spawn of [put, 20]
 c is spawn of [put, 30]
-total is (recv of ch) + (recv of ch) + (recv of ch)
+total is (recv of ch)[1] + (recv of ch)[1] + (recv of ch)[1]
 thread_join of a
 thread_join of b
 thread_join of c

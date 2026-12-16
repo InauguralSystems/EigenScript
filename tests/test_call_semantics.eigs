@@ -339,10 +339,10 @@ assert of [borrowed == [1, 2, 3], "coalesce of raw list var borrows items[0]"]
 pair is null
 assert of [borrowed == [1, 2, 3], "borrowed child survives the source list dying"]
 
-# Borrowed child at index 1 (coalesce falls through empty first slot)
-pair2 is ["", [4, 5]]
+# Borrowed child at index 1 (coalesce falls through null first slot)
+pair2 is [null, [4, 5]]
 b2 is coalesce of pair2
-assert of [b2 == [4, 5], "coalesce borrows items[1] on empty first"]
+assert of [b2 == [4, 5], "coalesce borrows items[1] on null first"]
 
 # Borrowed child of a DYING TEMPORARY argument (refcount hits 0 at the
 # call site's arg decref -- the exact case the scan protects)
