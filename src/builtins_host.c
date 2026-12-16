@@ -805,13 +805,7 @@ Value* builtin_dir_sync(Value *arg) {
 static Value *file_io_error_message(const char *fn, const char *message) {
     int taped = trace_core_kind_declared(fn);
     if (taped && __builtin_expect(g_trace_enabled, 0)) {
-        Value *record = make_list(strcmp(fn, "ls") == 0 ? 2 : 1);
-        list_append_owned(record, make_str(message));
-        /* An ls success may itself be a one-string list.  The trailing null
-         * makes its error record an impossible successful directory listing. */
-        if (strcmp(fn, "ls") == 0) list_append_owned(record, make_null());
-        trace_nondet_value(fn, record);
-        val_decref(record);
+        trace_nondet_error(fn, NULL, message);
     }
     rt_error(EK_IO, 0, "%s", message);
     return make_null();
@@ -829,11 +823,7 @@ Value *file_recorded_error(ErrKind kind, const char *fn, const char *path,
     char message[3900];
     snprintf(message, sizeof(message), "%s: '%s': %s", fn, path, defect);
     if (trace_core_kind_declared(fn) && __builtin_expect(g_trace_enabled, 0)) {
-        Value *record = make_list(2);
-        list_append_owned(record, make_str(err_kind_name(kind)));
-        list_append_owned(record, make_str(message));
-        trace_nondet_value(fn, record);
-        val_decref(record);
+        trace_nondet_error(fn, err_kind_name(kind), message);
     }
     rt_error(kind, 0, "%s", message);
     return make_null();
@@ -929,9 +919,7 @@ static const char *reader_cap_parse(const char *fn, Value *arg, Value **path,
 static void reader_cap_raise(const char *fn, const char *path, long long len,
                              long long cap) {
     if (__builtin_expect(g_trace_enabled, 0)) {
-        Value *sz = make_int((int64_t)len);
-        trace_nondet_value(fn, sz);
-        val_decref(sz);
+        trace_nondet_integer(fn, EIGS_NARROW(int64_t, len));
     }
     rt_error(EK_IO, 0,
              "%s: '%s' is %lld bytes, over the %lld-byte cap — pass %s of "
@@ -1210,9 +1198,8 @@ Value* builtin_read_text(Value *arg) {
             reader_cap_raise("read_text", path->data.str, EIGS_NARROW(long long, nread), cap);
             return make_null();
         }
-        char *buf = xmalloc(nread + 1);
-        memcpy(buf, stream, nread); buf[nread] = '\0'; free(stream);
-        Value *result = make_str_len(buf, nread); free(buf);
+        Value *result = make_str_len(nread ? (const char *)stream : "", nread);
+        free(stream);
         TRACE_NONDET_RECORD("read_text", result);
     }
     if ((long long)len > cap) {
@@ -1220,13 +1207,16 @@ Value* builtin_read_text(Value *arg) {
         reader_cap_raise("read_text", path->data.str, (long long)len, cap);
         return make_null();
     }
-    char *buf = xmalloc(len + 1);
-    if (!buf) { fclose(f); TRACE_NONDET_RECORD("read_text", make_str("")); }
-    size_t read = fread(buf, 1, len, f);
+    /* Charge the string once, as replay's make_str_len does. Holding a
+     * second tracked copy across that check moves the live crossing. */
+    size_t size = EIGS_NARROW(size_t, len);
+    (void)sandbox_charge(size + 1);
+    char *buf = xmalloc(size + 1);
+    size_t read = fread(buf, 1, size, f);
     fclose(f);
     buf[read] = '\0';
-    Value *result = make_str_len(buf, read);
-    free(buf);
+    if (read < size) buf = xrealloc(buf, read + 1);
+    Value *result = make_str_owned_len(buf, read);
     TRACE_NONDET_RECORD("read_text", result);
 }
 

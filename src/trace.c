@@ -923,7 +923,26 @@ static void tape_unlock(void) { pthread_mutex_unlock(&g_tape_mu); }
 static void replay_take_lock(void)   { tape_lock(); }
 static void replay_take_unlock(void) { tape_unlock(); }
 static int  trace_out_active(void);
-static int trace_nondet_value_locked(const char *fn, Value *v, int raised);
+/* Fields borrow their storage through the synchronous write. Only the
+ * payload already owned by the program needs a runtime Value. */
+typedef struct {
+    enum { TF_VALUE, TF_STRING, TF_INT, TF_BOOL } type;
+    union { Value *value; const char *text; int64_t number; };
+    size_t len;
+} TapeField;
+
+static TapeField tape_text(const char *s) {
+    return (TapeField){TF_STRING, {.text = s}, strlen(s)};
+}
+
+static TapeField tape_integer(int64_t n) {
+    return (TapeField){TF_INT, {.number = n}, 0};
+}
+
+static int trace_fields_locked(const char *fn, const TapeField *fields,
+                               int count, int list, int raised);
+static void trace_outcome(const char *fn, const TapeField *fields,
+                          int count, int list, int raised);
 
 /* ----- Record staging and the tape output buffer.
  *
@@ -3134,6 +3153,8 @@ static int replay_take(const char *fn, Value **out, int host) {
     if (ctx->refused) goto refused;
     ReplayClaim *claim = replay_resolve_origin_locked(ctx, origin_current_locked());
     if (!claim) {
+        if (ctx->strict && !ctx->raise_on_refusal)
+            replay_refuse(ctx, "%s: replay stream has no host/causal binding", fn ? fn : "nondet");
         replay_take_unlock();
         if (eigs_current) rt_error(EK_IO, 0, "%s: replay stream has no host/causal binding",
                                    fn ? fn : "nondet");
@@ -3150,10 +3171,14 @@ static int replay_take(const char *fn, Value **out, int host) {
     }
     if (!*slot && ctx->refused) goto refused;
     if (!*slot) {
-        int read_failed = ctx->read_failed;
+        const char *reason = ctx->read_failed ? "cannot read its replay source"
+                                             : "has no matching recorded N value";
+        /* A script can catch io. Strict file replay must signal drift to
+         * the harness even when the call is inside a try. */
+        if (ctx->strict && !ctx->raise_on_refusal)
+            replay_refuse(ctx, "%s: replay stream %llu %s", fn ? fn : "nondet",
+                          (unsigned long long)wanted, reason);
         replay_take_unlock();
-        const char *reason = read_failed ? "cannot read its replay source"
-                                        : "has no matching recorded N value";
         if (eigs_current)
             rt_error(EK_IO, 0, "%s: replay stream %llu %s", fn ? fn : "nondet",
                      (unsigned long long)wanted, reason);
@@ -3230,7 +3255,8 @@ static int replay_take(const char *fn, Value **out, int host) {
      * lock still orders the take.  The recorded name, rather than a leniently
      * mismatched caller name, preserves the input stream exactly. */
     if (v && g_trace_enabled && tape_emit_begin_locked()) {
-        trace_nondet_value_locked(hit->name, v, raised);
+        TapeField field = {.type = TF_VALUE, .value = v};
+        trace_fields_locked(hit->name, &field, 1, 0, raised);
         tape_emit_end();
     } else {
         replay_take_unlock();
@@ -3280,30 +3306,25 @@ int trace_source_record(const char *kind, const char *source, size_t size,
         snprintf(message, sizeof message,
                  "%s: source is %zu bytes, over the %u-byte trace cap",
                  kind, size, TRACE_SOURCE_MAX);
-        Value *meta = make_list(3);
-        list_append_owned(meta, make_bool(0));
-        list_append_owned(meta, make_str(message));
-        list_append_owned(meta, make_int(0));
-        trace_nondet_value(kind, meta);
-        val_decref(meta);
+        TapeField fields[] = {{.type = TF_BOOL, .number = 0}, tape_text(message), tape_integer(0)};
+        trace_outcome(kind, fields, 3, 1, 0);
         rt_error(EK_IO, 0, "%s", message);
         return 0;
     }
-    Value *meta = make_list(3);
-    list_append_owned(meta, make_bool(error == NULL));
-    list_append_owned(meta, make_str(error ? error : (identity ? identity : "")));
-    list_append_owned(meta, make_int(error ? 0 : EIGS_NARROW(int64_t, size)));
-    trace_nondet_value(kind, meta);
-    val_decref(meta);
+    TapeField fields[] = {
+        {.type = TF_BOOL, .number = error == NULL},
+        tape_text(error ? error : (identity ? identity : "")),
+        tape_integer(error ? 0 : EIGS_NARROW(int64_t, size))
+    };
+    trace_outcome(kind, fields, 3, 1, 0);
     if (error) return 1;
     char chunk_kind[96];
     snprintf(chunk_kind, sizeof chunk_kind, "%s_chunk", kind);
     for (size_t off = 0; off < size; off += TRACE_SOURCE_CHUNK) {
         size_t n = size - off;
         if (n > TRACE_SOURCE_CHUNK) n = TRACE_SOURCE_CHUNK;
-        Value *chunk = make_str_len(source + off, n);
-        trace_nondet_value(chunk_kind, chunk);
-        val_decref(chunk);
+        TapeField chunk = {TF_STRING, {.text = source + off}, n};
+        trace_outcome(chunk_kind, &chunk, 1, 0, 0);
     }
     return 1;
 }
@@ -3649,45 +3670,53 @@ typedef struct WfAncestor {
     const struct WfAncestor *parent;
 } WfAncestor;
 
-static void wf_putc(strbuf *buf, int c, int *budget) {
-    (void)budget; strbuf_append_char(buf, eigs_byte_char(EIGS_NARROW(unsigned char, c)));
-}
-static void wf_puts(strbuf *buf, const char *s, int *budget) {
-    (void)budget; strbuf_append(buf, s);
-}
-static void wf_printf(strbuf *out, int *budget, const char *fmt, ...) {
-    (void)budget;
-    char buf[64];
-    va_list ap; va_start(ap, fmt);
-    int n = vsnprintf(buf, sizeof(buf), fmt, ap);
-    va_end(ap);
-    if (n < 0) return;
-    if (n >= EIGS_NARROW(int, sizeof(buf))) n = EIGS_NARROW(int, sizeof(buf)) - 1;
-    strbuf_append_n(out, buf, EIGS_NARROW(size_t, n));
+/* Length-delimited scratch, never a program string. Growth under the tape
+ * lock must neither raise a heap limit nor run the collector. */
+typedef struct {
+    char *data;
+    size_t len, cap;
+} TapeBuffer;
+
+static void wf_putc(TapeBuffer *buf, int c) {
+    if (buf->len == buf->cap) {
+        if (buf->cap > SIZE_MAX / 2) abort();
+        buf->cap = buf->cap ? buf->cap * 2 : 64;
+        buf->data = eigs_tape_resize(buf->data, buf->cap);
+    }
+    buf->data[buf->len++] = eigs_byte_char(EIGS_NARROW(unsigned char, c));
 }
 
-static void write_string_full_len(strbuf *buf, const char *s, size_t len, int *budget) {
-    wf_putc(buf, '"', budget);
+static void wf_puts(TapeBuffer *buf, const char *s) {
+    while (*s) wf_putc(buf, eigs_char_byte(*s++));
+}
+
+static void write_string_full_len(TapeBuffer *buf, const char *s, size_t len) {
+    wf_putc(buf, '"');
     if (s) {
         for (size_t i = 0; i < len; i++) {
             unsigned char c = eigs_char_byte(s[i]);
-            if (c == '"' || c == '\\') { wf_putc(buf, '\\', budget); wf_putc(buf, c, budget); }
-            else if (c == '\n')        { wf_puts(buf, "\\n", budget); }
-            else if (c == '\r')        { wf_puts(buf, "\\r", budget); }
-            else if (c < 0x20)         { wf_printf(buf, budget, "\\x%02x", c); }
-            else                       { wf_putc(buf, c, budget); }
+            if (c == '"' || c == '\\') { wf_putc(buf, '\\'); wf_putc(buf, c); }
+            else if (c == '\n')        { wf_puts(buf, "\\n"); }
+            else if (c == '\r')        { wf_puts(buf, "\\r"); }
+            else if (c < 0x20) {
+                static const char hex[] = "0123456789abcdef";
+                wf_puts(buf, "\\x");
+                wf_putc(buf, hex[c >> 4]);
+                wf_putc(buf, hex[c & 15]);
+            }
+            else                       { wf_putc(buf, c); }
         }
     }
-    wf_putc(buf, '"', budget);
+    wf_putc(buf, '"');
 }
 
-static void write_string_full(strbuf *buf, const char *s, int *budget) {
-    write_string_full_len(buf, s, s ? strlen(s) : 0, budget);
+static void write_string_full(TapeBuffer *buf, const char *s) {
+    write_string_full_len(buf, s, s ? strlen(s) : 0);
 }
 
-static int write_value_ptr_full(strbuf *buf, Value *v, int *budget,
+static int write_value_ptr_full(TapeBuffer *buf, Value *v,
                                 const WfAncestor *ancestors, int raised) {
-    if (!v) { wf_puts(buf, "null", budget); return 1; }
+    if (!v) { wf_puts(buf, "null"); return 1; }
     if (v->type == VAL_LIST || v->type == VAL_DICT) {
         for (const WfAncestor *a = ancestors; a; a = a->parent)
             if (a->container == v) return 0;
@@ -3697,59 +3726,59 @@ static int write_value_ptr_full(strbuf *buf, Value *v, int *budget,
         case VAL_FLOAT: {
             char number[32];
             tape_float_text(number, sizeof number, VAL_F64_RAW(v));
-            wf_puts(buf, number, budget);
+            wf_puts(buf, number);
             break;
         }
         case VAL_INT: {
             char number[32];
             eigs_int_text(number, sizeof number, VAL_I64_RAW(v));
-            wf_puts(buf, number, budget);
+            wf_puts(buf, number);
             break;
         }
-        case VAL_NULL: wf_puts(buf, "null", budget); break;
-        case VAL_BOOL: wf_puts(buf, v->data.boolean ? "true" : "false", budget); break;
-        case VAL_STR:  write_string_full_len(buf, v->data.str, val_str_len(v), budget); break;
+        case VAL_NULL: wf_puts(buf, "null"); break;
+        case VAL_BOOL: wf_puts(buf, v->data.boolean ? "true" : "false"); break;
+        case VAL_STR:  write_string_full_len(buf, v->data.str, val_str_len(v)); break;
         case VAL_LIST: {
-            wf_putc(buf, '[', budget);
+            wf_putc(buf, '[');
             int n = v->data.list.count;
             for (int i = 0; i < n; i++) {
-                if (i) wf_puts(buf, ", ", budget);
+                if (i) wf_puts(buf, ", ");
                 EIGS_VIEW(item_view);
-                int status = write_value_ptr_full(buf, list_get_view(v, i, &item_view), budget, &here, raised);
+                int status = write_value_ptr_full(buf, list_get_view(v, i, &item_view), &here, raised);
                 if (status != 1) return status;
             }
-            wf_putc(buf, ']', budget);
+            wf_putc(buf, ']');
             break;
         }
         case VAL_DICT: {
-            wf_putc(buf, '{', budget);
+            wf_putc(buf, '{');
             int first = 1;
             DICT_FOR_EACH(v, i) {
-                if (!first) wf_puts(buf, ", ", budget);
+                if (!first) wf_puts(buf, ", ");
                 first = 0;
-                write_string_full(buf, v->data.dict.keys[i], budget);
-                wf_puts(buf, ": ", budget);
+                write_string_full(buf, v->data.dict.keys[i]);
+                wf_puts(buf, ": ");
                 EIGS_VIEW(item_view);
-                int status = write_value_ptr_full(buf, dict_value_get_view(v, i, &item_view), budget, &here, raised);
+                int status = write_value_ptr_full(buf, dict_value_get_view(v, i, &item_view), &here, raised);
                 if (status != 1) return status;
             }
-            wf_putc(buf, '}', budget);
+            wf_putc(buf, '}');
             break;
         }
         case VAL_BUFFER: {
             /* Leading 'b' disambiguates from VAL_LIST: both serialize the
              * bracketed numeric body, but only buffers are restored as
              * VAL_BUFFER on replay. */
-            wf_putc(buf, 'b', budget);
-            wf_putc(buf, '[', budget);
+            wf_putc(buf, 'b');
+            wf_putc(buf, '[');
             int n = v->data.buffer.count;
             for (int i = 0; i < n; i++) {
-                if (i) wf_puts(buf, ", ", budget);
+                if (i) wf_puts(buf, ", ");
                 char number[32];
                 tape_buffer_text(number, sizeof number, &v->data.buffer.data[i]);
-                wf_puts(buf, number, budget);
+                wf_puts(buf, number);
             }
-            wf_putc(buf, ']', budget);
+            wf_putc(buf, ']');
             break;
         }
         case VAL_FN:
@@ -3758,20 +3787,21 @@ static int write_value_ptr_full(strbuf *buf, Value *v, int *budget,
         case VAL_BYTES:
         case VAL_TEXT_BUILDER:
             if (!raised) return -1;
-            if (v->type == VAL_WEAK) wf_puts(buf, "null", budget);
-            else if (v->type == VAL_BYTES) wf_puts(buf, "<bytes>", budget);
-            else if (v->type == VAL_TEXT_BUILDER) wf_puts(buf, "<text>", budget);
+            if (v->type == VAL_WEAK) wf_puts(buf, "null");
+            else if (v->type == VAL_BYTES) wf_puts(buf, "<bytes>");
+            else if (v->type == VAL_TEXT_BUILDER) wf_puts(buf, "<text>");
             else if (v->type == VAL_FN || eigs_native_fn_name(v->data.builtin))
-                wf_puts(buf, "<fn>", budget);
-            else wf_puts(buf, "<builtin>", budget);
+                wf_puts(buf, "<fn>");
+            else wf_puts(buf, "<builtin>");
             break;
     }
     return 1;
 }
 
-static void trace_outcome(const char *fn, Value *v, int raised) {
+static void trace_outcome(const char *fn, const TapeField *fields,
+                          int count, int list, int raised) {
     if (trace_host_depth || !tape_emit_begin()) return;
-    int recorded = trace_nondet_value_locked(fn, v, raised);
+    int recorded = trace_fields_locked(fn, fields, count, list, raised);
     tape_emit_end();
     if (recorded == -2)
         rt_error(EK_VALUE, 0, "cannot record host function '%s' result containing an opaque value",
@@ -3782,7 +3812,33 @@ static void trace_outcome(const char *fn, Value *v, int raised) {
 }
 
 void trace_nondet_value(const char *fn, Value *v) {
-    trace_outcome(fn, v, 0);
+    TapeField field = {.type = TF_VALUE, .value = v};
+    trace_outcome(fn, &field, 1, 0, 0);
+}
+
+void trace_nondet_string(const char *fn, const char *text) {
+    TapeField field = tape_text(text);
+    trace_outcome(fn, &field, 1, 0, 0);
+}
+
+void trace_nondet_integer(const char *fn, int64_t number) {
+    TapeField field = tape_integer(number);
+    trace_outcome(fn, &field, 1, 0, 0);
+}
+
+void trace_nondet_pair(const char *fn, int64_t first, int64_t second) {
+    TapeField fields[] = {tape_integer(first), tape_integer(second)};
+    trace_outcome(fn, fields, 2, 1, 0);
+}
+
+void trace_nondet_error(const char *fn, const char *kind, const char *message) {
+    TapeField fields[2] = {tape_text(message), {.type = TF_VALUE, .value = NULL}};
+    if (kind) {
+        fields[1] = fields[0];
+        fields[0] = tape_text(kind);
+    }
+    /* A one-string list can be a successful ls, so append a null there. */
+    trace_outcome(fn, fields, kind || !strcmp(fn, "ls") ? 2 : 1, 1, 0);
 }
 
 /* Return an owned replacement or C NULL for an unchanged subtree. Copy only
@@ -3829,31 +3885,49 @@ void trace_host_raise(const char *fn) {
         val_decref(g_error_value);
         g_error_value = snapshot;
     }
-    Value *error = make_list(5);
-    list_append_owned(error, make_str(err_kind_name(EIGS_NARROW(unsigned, g_error_kind))));
-    list_append_owned(error, make_str(g_error_raw));
-    if (g_error_value) list_append(error, g_error_value);
-    else list_append_owned(error, make_null());
-    list_append_owned(error, make_int(g_error_line));
-    list_append_owned(error, make_str(g_error_msg));
-    trace_outcome(fn, error, 1);
-    val_decref(error);
+    TapeField fields[] = {
+        tape_text(err_kind_name(EIGS_NARROW(unsigned, g_error_kind))),
+        tape_text(g_error_raw), {.type = TF_VALUE, .value = g_error_value},
+        tape_integer(g_error_line), tape_text(g_error_msg)
+    };
+    trace_outcome(fn, fields, 5, 1, 1);
 }
 
-/* Returns 1 when emitted, 0 on refusal, -1 for a cycle, -2 for an opaque value.
+/* Returns 1 when emitted, -1 for a cycle, -2 for an opaque value.
  * Release the tape lock before raising either error. */
-static int trace_nondet_value_locked(const char *fn, Value *v, int raised) {
+static int trace_fields_locked(const char *fn, const TapeField *fields,
+                               int count, int list, int raised) {
     if (!fn) fn = "?";
-    strbuf buf;
-    strbuf_init(&buf);
-    int budget = 1;
-    if (raised) strbuf_append_char(&buf, '!');
-    int status = write_value_ptr_full(&buf, v, &budget, NULL, raised);
-    if (status != 1) {
-        strbuf_free(&buf);
-        return status - 1;
+    TapeBuffer buf = {0};
+    if (raised) wf_putc(&buf, '!');
+    if (list) wf_putc(&buf, '[');
+    for (int i = 0; i < count; ++i) {
+        const TapeField *field = &fields[i];
+        if (i) wf_puts(&buf, ", ");
+        switch (field->type) {
+            case TF_STRING:
+                write_string_full_len(&buf, field->text, field->len);
+                break;
+            case TF_BOOL:
+                wf_puts(&buf, field->number ? "true" : "false");
+                break;
+            case TF_INT: {
+                char number[32];
+                eigs_int_text(number, sizeof number, field->number);
+                wf_puts(&buf, number);
+                break;
+            }
+            case TF_VALUE: {
+                int status = write_value_ptr_full(&buf, field->value, NULL, raised);
+                if (status != 1) {
+                    free(buf.data);
+                    return status - 1;
+                }
+                break;
+            }
+        }
     }
-    if (buf.refused) { strbuf_free(&buf); return 0; }
+    if (list) wf_putc(&buf, ']');
     emit_scope_transition();
     size_t off = 0;
     emit_tag("N");
@@ -3866,7 +3940,7 @@ static int trace_nondet_value_locked(const char *fn, Value *v, int raised) {
         n = trace_chunk_size(buf.data + off, buf.len - off);
         tp_write(buf.data + off, n); off += n; tp_putc('\n');
     }
-    strbuf_free(&buf);
+    free(buf.data);
     g_emit_stream->line_dirty = 1;
     return 1;
 }

@@ -64,12 +64,11 @@ def replay_refusal_cases(ref):
   wrong=td/'wrong-kind.tape'; wrong.write_text('\n'.join(lines[:n]+[lines[n].replace('random_int=','env_get=',1)]+lines[n+1:])+'\n')
   short=td/'short.tape'; short.write_text('\n'.join(lines[:n])+'\nE\n')
   checked=0
-  for tape,want in ((wrong,'replay divergence'),(short,'runtime error')):
+  for tape in (wrong,short):
    c=subprocess.run([VM,source],capture_output=True,input=b'',env={**os.environ,'EIGS_JIT_OFF':'1','EIGS_REPLAY':str(tape),'EIGS_REPLAY_STRICT':'1'})
    l=subprocess.run(ref_args(ref,'--replay',tape,'--strict',source),capture_output=True,input=b'')
-   cclass='replay divergence' if c.returncode==3 else cls(c)
-   lclass='replay divergence' if l.returncode==3 else cls(l)
-   if cclass!=want or lclass!=want:raise RuntimeError(f'replay refusal parity: wanted {want}, C={cclass}, Lean={lclass}')
+   if c.returncode!=3 or l.returncode!=3:
+    raise RuntimeError(f'replay refusal parity: wanted divergence for {tape.name}, C={c.returncode}, Lean={l.returncode}')
    checked+=1
   # A V header is a hard session boundary.  Neither implementation may scan
   # into the following session for an otherwise matching N record.
@@ -78,7 +77,7 @@ def replay_refusal_cases(ref):
   c=subprocess.run([VM,source],capture_output=True,input=b'',env={**os.environ,'EIGS_JIT_OFF':'1','EIGS_REPLAY':str(sessions),'EIGS_REPLAY_STRICT':'1'})
   l=subprocess.run(ref_args(ref,'--replay',sessions,'--strict',source),capture_output=True,input=b'')
   message=b'random_int: replay stream 0 has no matching recorded N value'
-  if cls(c)!='runtime error' or cls(l)!='runtime error' or message not in c.stderr or message not in l.stderr:
+  if c.returncode!=3 or l.returncode!=3 or message not in c.stderr or message not in l.stderr:
    raise RuntimeError(f'session-boundary parity: C={c.returncode}/{c.stderr!r}, Lean={l.returncode}/{l.stderr!r}')
   checked+=1
 

@@ -3069,14 +3069,8 @@ static void tensor_load_limit_raise(const char *path, uint32_t rows,
  * new filesystem-dependent over-cap raise without reopening the file. */
 static void tensor_load_record_verdict(uint32_t rows, uint32_t cols) {
     if (!__builtin_expect(g_trace_enabled, 0)) return;
-    Value *verdict;
-    if (rows || cols) {
-        verdict = make_list(2);
-        list_append_owned(verdict, make_int(EIGS_NARROW(int64_t, rows)));
-        list_append_owned(verdict, make_int(EIGS_NARROW(int64_t, cols)));
-    } else verdict = make_null();
-    trace_nondet_value("tensor_load", verdict);
-    val_decref(verdict);
+    if (rows || cols) trace_nondet_pair("tensor_load", rows, cols);
+    else trace_nondet_value("tensor_load", NULL);
 }
 
 Value* builtin_tensor_load(Value *arg) {
