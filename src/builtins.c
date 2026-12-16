@@ -1754,13 +1754,11 @@ Value* builtin_json_decode(Value *arg) {
 
 Value* builtin_coalesce(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "coalesce");
-    /* coalesce of [value, default] — returns value unless empty/null */
+    /* coalesce of [value, default] — returns value unless null */
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 2)
         return arg ? arg : make_null();
     ValType type = list_elem_type(arg, 0);
     if (type == VAL_NULL) return list_get_return(arg, 1);
-    if (type == VAL_STR && !val_str_len(list_get_ref(arg, 0)))
-        return list_get_return(arg, 1);
     return list_get_return(arg, 0);
 }
 
@@ -2703,10 +2701,10 @@ static Value* json_path_obj_view(Value *obj, const char *key, EigsView *view) {
 Value* builtin_json_path(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "json_path");
     if (reject_nul_args(arg, 0, 2, "json_path")) return make_null();
-    /* json_path of [json_string, "dot.path"] -> value as string, or "" */
-    ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "json_path", "[json_string, path]", make_str(""));
+    /* json_path of [json_string, "dot.path"] -> text, or null for JSON null or a missing path */
+    ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "json_path", "[json_string, path]", make_null());
     ARG_GUARD(list_elem_type(arg, 0) != VAL_STR || list_elem_type(arg, 1) != VAL_STR,
-              "json_path", "[json string, path string]", make_str(""));
+              "json_path", "[json string, path string]", make_null());
     const char *json_str = "", *path = "";
     EIGS_VIEW(view_arg_0);
     if (list_get_view(arg, 0, &view_arg_0)->type == VAL_STR) json_str = list_get_view(arg, 0, &view_arg_0)->data.str;
@@ -2722,7 +2720,7 @@ Value* builtin_json_path(Value *arg) {
         if (path[0] == '.' || path[plen - 1] == '.' || strstr(path, "..")) {
             rt_error(EK_VALUE, 0, "json_path: empty path segment in '%s'", path);
             /* the rt_error above already raised */
-            return make_str("");
+            return make_null();
         }
     }
 
@@ -2732,18 +2730,8 @@ Value* builtin_json_path(Value *arg) {
         val_decref(root);
         return make_null();
     }
-    /* #971 Phase C. A DOCUMENT that failed to parse is not "no value at that
-     * path", yet the lenient walk below answers the same "" an absent key
-     * returns, so a caller cannot tell malformed JSON from a missing field.
-     * Decided: the parse failure raises — a catchable `value` error naming
-     * the position, on exactly the acceptance test json_decode applies
-     * (structural error, a repaired scalar, or trailing garbage after the
-     * value). Until #2502 this block was gated on the guard flag; since then
-     * it raises in every EIGS_STRICT state and a partial document is never
-     * walked. The parse flags' other consumers (ext_http's shared store and
-     * header parsing, the store's catalog) keep their lenient parse: they
-     * never pass through json_path, so this raise does not reach them. JSON
-     * `false`/`null`/literals are answers and stay quiet. */
+    /* Validate the entire document before walking it. A malformed
+     * document must raise even if the requested field was parsed. */
     {
         int end = pos;
         eigs_json_skip_ws(json_str, &end);
@@ -2757,7 +2745,7 @@ Value* builtin_json_path(Value *arg) {
     /* the block above raises on every parse failure, a NULL root
      * included, so this return is not reached; it only keeps the walk below
      * from reading a NULL root. */
-    if (!root) return make_str("");
+    if (!root) return make_null();
     Value *current = root;   /* walks borrowed children of root */
     EIGS_VIEW(current_view);
 
@@ -2772,7 +2760,7 @@ Value* builtin_json_path(Value *arg) {
             current = dict_get_view(current, segment, &current_view);
             /* key absent from the object — "no value at that path" is
              * this function's documented result. */
-            if (!current) { val_decref(root); return make_str(""); }
+            if (!current) { val_decref(root); return make_null(); }
         } else if (current->type == VAL_LIST) {
             /* Array — try numeric index */
             char *endp;
@@ -2784,24 +2772,24 @@ Value* builtin_json_path(Value *arg) {
                     current = list_get_view(current, EIGS_NARROW(int, idx), &current_view);
                 } else {
                     /* array index out of range — no value at that path */
-                    val_decref(root); return make_str("");
+                    val_decref(root); return make_null();
                 }
             } else {
                 /* String key: treat as object lookup */
                 current = json_path_obj_view(current, segment, &current_view);
                 /* key absent — no value at that path */
-                if (!current) { val_decref(root); return make_str(""); }
+                if (!current) { val_decref(root); return make_null(); }
             }
         } else {
             /* a scalar cannot be descended into; the path does not
-             * resolve, which is the documented "" result. */
-            val_decref(root); return make_str("");
+             * resolve, which is the documented null result. */
+            val_decref(root); return make_null();
         }
         segment = strtok_r(NULL, ".", &saveptr);
     }
 
     /* the walk ended on nothing — no value at that path */
-    if (!current) { val_decref(root); return make_str(""); }
+    if (!current) { val_decref(root); return make_null(); }
     if (current->type == VAL_STR) {
         Value *r = make_str_len(current->data.str, val_str_len(current));
         val_decref(root);
@@ -2818,9 +2806,8 @@ Value* builtin_json_path(Value *arg) {
         val_decref(root);
         return make_str(buf);
     }
-    /* JSON null renders as the empty string, the documented
-     * scalar rendering — not a rejected argument. */
-    if (current->type == VAL_NULL) { val_decref(root); return make_str(""); }
+    /* Preserve JSON null separately from an empty string. */
+    if (current->type == VAL_NULL) { val_decref(root); return make_null(); }
     /* For complex types, json_encode them */
     strbuf out;
     strbuf_init(&out);
@@ -2861,7 +2848,7 @@ Value* builtin_env_get(Value *arg) {
     if (reject_nul_args(arg, 0, 1, "env_get")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "env_get", "a string name", make_str(""));
     const char *val = getenv(arg->data.str);
-    TRACE_NONDET_RET("env_get", make_str(val ? val : ""));
+    TRACE_NONDET_RET("env_get", (val ? make_str(val) : make_null()));
 }
 
 
@@ -3336,6 +3323,7 @@ static Value *desc_isolate_const(DescVerify *ctx, Value *v) {
         if (!desc_spend(ctx, n)) return NULL;
         Value *c = xcalloc(1, sizeof(Value));
         c->type = VAL_BUFFER;
+        c->data.buffer.owner = value_owner();
         c->data.buffer.count = v->data.buffer.count;
         c->data.buffer.rows  = v->data.buffer.rows;
         c->data.buffer.cols  = v->data.buffer.cols;
@@ -4857,7 +4845,7 @@ Value* builtin_get_at(Value *arg) {
 
 typedef struct EigsThreadHandle {
     Value *fn;
-    Value **fn_args;       /* arg_count Value* — owned (incref'd by spawn) */
+    Value **fn_args;       /* arg_count Value* — owned copies */
     int fn_arg_count;
     Env *parent_env;
     EigsState *parent_state;  /* state the spawning thread is attached to */
@@ -4890,7 +4878,11 @@ static void *thread_entry(void *arg) {
 #endif
     trace_spawn_attach(h->trace_binding);
     eigs_thread_set_exit_scope(h->exit_scope);
+    static uint32_t next_worker;
+    eigs_current->worker_id = __atomic_add_fetch(&next_worker, 1, __ATOMIC_RELAXED);
     eigs_current->is_spawn_worker = 1;
+    for (int i = 0; i < h->fn_arg_count; ++i)
+        value_adopt_copy(h->fn_args[i]);
     g_sandbox_loop_max = h->sandbox_loop_max;
     g_sandbox_cap_hit = 0;
     g_loop_iterations = 0;
@@ -4992,7 +4984,7 @@ static void *thread_entry(void *arg) {
     }
     /* Clone the return value before detaching the worker thread. */
     if (h->result) {
-        Value *cloned = val_clone_for_send(h->result);
+        Value *cloned = value_copy_for_thread(h->result);
         val_decref(h->result);
         h->result = cloned;
     }
@@ -5003,10 +4995,10 @@ static void *thread_entry(void *arg) {
      * Count it on the STATE so main fails the run. `exit of N` sets
      * g_has_error only to unwind and is latched separately — not a death. */
     if (g_has_error && !g_exit_requested) {
+        if (g_error_value)
+            h->error_value = value_copy_for_thread(g_error_value);
         h->error_kind = EIGS_NARROW(unsigned, g_error_kind);
         h->error_message = xstrdup(g_error_raw);
-        if (g_error_value)
-            h->error_value = val_clone_for_send(g_error_value);
         __atomic_add_fetch(&eigs_current->state->spawn_err_count, 1, __ATOMIC_RELAXED);
     }
     /* An uncaught throw on this thread leaves its structured payload in
@@ -5115,6 +5107,16 @@ Value* builtin_spawn(Value *arg) {
         free(fn_args);
         return make_null();
     }
+    for (int i = 0; i < fn_arg_count; ++i) {
+        Value *copy = value_copy_for_thread(fn_args[i]);
+        val_decref(fn_args[i]);
+        fn_args[i] = copy;
+        if (g_has_error) {
+            for (int j = 0; j < fn_arg_count; ++j) val_decref(fn_args[j]);
+            free(fn_args);
+            return make_null();
+        }
+    }
     ThreadHandle *h = xmalloc(sizeof(ThreadHandle));
     h->trace_binding = NULL;
     h->fn = fn;
@@ -5216,16 +5218,7 @@ Value* builtin_spawn(Value *arg) {
         rt_error(EK_IO, 0, "spawn: could not create thread: %s", strerror(pc_rc));
         return make_null();
     }
-    Value *d = mark_handle(make_dict(8), HANDLE_THREAD);
-    dict_set_owned(d, "_handle_id", make_int(hid));
-    /* #1146 (2): the slot GENERATION travels with the handle. Ids recycle
-     * round-robin over 255 slots, so without this a handle held across 255
-     * spawn/join cycles named a slot a different thread now owned — and
-     * joining it returned THAT thread's value while the real one returned
-     * null, at exit status 0. */
-    dict_set_owned(d, "_handle_gen", make_int(hgen));
-    dict_set_owned(d, "done", make_int(0));
-    return d;
+    return make_resource_handle(HANDLE_THREAD, hid, hgen);
 }
 
 /* #1146 (1): CLAIM, then join. The claim detaches the slot under
@@ -5306,6 +5299,7 @@ Value* builtin_thread_join(Value *arg) {
         if (error_value) {
             /* rt_error deliberately clears an older payload. Install this
              * transferred user throw afterward so CHECK_ERROR binds it. */
+            value_adopt_copy(error_value);
             g_error_value = error_value;
             g_error_kind = (int)EK_USER;
         }
@@ -5313,6 +5307,7 @@ Value* builtin_thread_join(Value *arg) {
         return make_null();
     }
     Value *result = h->result ? h->result : make_null();
+    value_adopt_copy(result);
     h->result = NULL; /* transfer the worker's owned result to the caller */
     thread_handle_free(h);
     __atomic_sub_fetch(&st->live_workers, 1, __ATOMIC_ACQ_REL);   /* #1147 */
@@ -5500,10 +5495,7 @@ Value* builtin_channel(Value *arg) {
                  "tasks/sockets)", HANDLE_TABLE_SIZE - 1);
         return make_null();
     }
-    Value *d = mark_handle(make_dict(8), HANDLE_CHANNEL);
-    dict_set_owned(d, "_channel_id", make_int(hid));
-    dict_set_owned(d, "_channel_gen", make_int(cgen));
-    return d;
+    return make_resource_handle(HANDLE_CHANNEL, hid, cgen);
 }
 
 /* Thread safety: values sent through channels are deep-copied (#293) so the
@@ -5524,7 +5516,8 @@ Value* builtin_send(Value *arg) {
     /* Deep-copy into a self-contained heap value (refcount 1) owned by the
      * channel buffer; receiver adopts that ref. */
     EIGS_VIEW(view_arg_1);
-    Value *val = val_clone_for_send(list_get_view(arg, 1, &view_arg_1));
+    Value *val = value_copy_for_thread(list_get_view(arg, 1, &view_arg_1));
+    if (!val || g_has_error) { val_decref(val); return make_null(); }
     pthread_mutex_lock(&ch->mutex);
     int limit = ch->capacity ? ch->capacity : 1;
     int rc = 0;
@@ -5565,13 +5558,39 @@ Value* builtin_send(Value *arg) {
     } else {
         /* #505: sending to a closed channel drops the value. Failing open
          * loses messages with rc=0 (producer races a consumer's close). Raise
-         * instead — recv on a closed empty channel still returns null (EOF). */
+         * instead — recv on a closed empty channel returns [false, null]. */
         pthread_mutex_unlock(&ch->mutex);
         val_decref(val);
         rt_error(EK_VALUE, 0, "send: channel is closed");
         return make_null();
     }
     return make_null();
+}
+
+/* All receive modes finish with the mutex held. A C NULL means
+ * no delivery. A queued language null is a real, owned Value. */
+static Value *channel_receive_locked(Channel *ch, int wait_result) {
+    Value *val = NULL;
+    if (ch->count > 0) {
+        val = ch->buffer[ch->head];
+        ch->head = (ch->head + 1) % (ch->capacity ? ch->capacity : 1);
+        ch->count--;
+        pthread_cond_signal(&ch->not_full);
+        if (ch->capacity == 0) {
+            ch->taken_sequence++;
+            pthread_cond_broadcast(&ch->completed);
+        }
+    }
+    pthread_mutex_unlock(&ch->mutex);
+    if (!val && wait_result < 0) {
+        wait_refused();
+        return make_null();
+    }
+    value_adopt_copy(val);
+    Value *pair = make_list(2);
+    list_append_owned(pair, make_bool(val != NULL));
+    list_append_owned(pair, val ? val : make_null());
+    return pair;
 }
 
 Value* builtin_recv(Value *arg) {
@@ -5596,41 +5615,16 @@ Value* builtin_recv(Value *arg) {
         ch->tsan_recv_waiters--;
 #endif
     }
-    Value *val = NULL;
-    if (ch->count > 0) {
-        val = ch->buffer[ch->head];
-        ch->head = (ch->head + 1) % (ch->capacity ? ch->capacity : 1);
-        ch->count--;
-        pthread_cond_signal(&ch->not_full);
-        if (ch->capacity == 0) {
-            ch->taken_sequence++;
-            pthread_cond_broadcast(&ch->completed);
-        }
-    }
-    pthread_mutex_unlock(&ch->mutex);
-    if (!val && rc < 0) wait_refused();
-    return val ? val : make_null();
+    return channel_receive_locked(ch, rc);
 }
 
-/* try_recv of channel — non-blocking receive, returns null if empty */
+/* try_recv of channel — non-blocking receive, [false, null] if empty */
 Value* builtin_try_recv(Value *arg) {
     Channel *ch = channel_arg(arg, "try_recv");   /* #1072: validate before the replay block */
     if (!ch) return make_null();
     if (replay_blocks("try_recv", "subprocess/concurrency")) return make_null();
     pthread_mutex_lock(&ch->mutex);
-    Value *val = NULL;
-    if (ch->count > 0) {
-        val = ch->buffer[ch->head];
-        ch->head = (ch->head + 1) % (ch->capacity ? ch->capacity : 1);
-        ch->count--;
-        pthread_cond_signal(&ch->not_full);
-        if (ch->capacity == 0) {
-            ch->taken_sequence++;
-            pthread_cond_broadcast(&ch->completed);
-        }
-    }
-    pthread_mutex_unlock(&ch->mutex);
-    return val ? val : make_null();
+    return channel_receive_locked(ch, 0);
 }
 
 /* recv_timeout of [channel, ms] — milliseconds rounded half away from zero
@@ -5671,20 +5665,7 @@ Value* builtin_recv_timeout(Value *arg) {
            !eigs_state_exit_requested(eigs_current_state(), NULL)) {
         rc = budget_wait(&ch->not_empty, &ch->mutex, EIGS_CHANNEL_CLOCK == CLOCK_MONOTONIC, &deadline);
     }
-    Value *val = NULL;
-    if (ch->count > 0) {
-        val = ch->buffer[ch->head];
-        ch->head = (ch->head + 1) % (ch->capacity ? ch->capacity : 1);
-        ch->count--;
-        pthread_cond_signal(&ch->not_full);
-        if (ch->capacity == 0) {
-            ch->taken_sequence++;
-            pthread_cond_broadcast(&ch->completed);
-        }
-    }
-    pthread_mutex_unlock(&ch->mutex);
-    if (!val && rc < 0) wait_refused();
-    return val ? val : make_null();
+    return channel_receive_locked(ch, rc);
 }
 
 Value* builtin_close_channel(Value *arg) {
@@ -5823,10 +5804,9 @@ void task_free(Task *t) {
 }
 
 /* task_spawn of fn  /  task_spawn of [fn, arg1, ...] → task id (a number).
- * Args are deep-copied to the heap (share-nothing at the boundary, exactly
- * like channel sends / thread_join results — #293's val_clone_for_send), so
- * a task never shares a mutable heap value with its spawner by
- * reference. The task does not run yet (1a); the scheduler starts it in 1b. */
+ * Args are copied on the same OS thread. Unlike channel transfers,
+ * this copy can retain references beyond the depth limit.
+ * The task does not run yet (1a); the scheduler starts it in 1b. */
 Value* builtin_task_spawn(Value *arg) {
     Value *fn = arg;
     Value **args = NULL;
@@ -6015,7 +5995,10 @@ Value* builtin_task_send(Value *arg) {
 Value* builtin_task_recv(Value *arg) {
     REQUIRE_NO_ARG(arg, "task_recv");
     if (task_mbox_has()) return task_mbox_pop();
-    if (!g_task_sched) return make_null();   /* no tasks: nothing can arrive */
+    if (!g_task_sched) {
+        rt_error(EK_DEADLOCK, 0, "task_recv: no possible sender");
+        return make_null();
+    }
     if (no_yield_forbidden("blocking task_recv")) return make_null();   /* #488 */
     task_request_recv();
     return make_null();   /* placeholder: the scheduler delivers the message on resume */
@@ -7545,11 +7528,11 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "json_encode", make_builtin(builtin_json_encode));
     /* @api {"name": "json_decode", "section": "json-json_encode", "signature": "`json_decode of s`", "summary": "Parse JSON string to value. Integer text fitting int64 decodes exactly as int; decimal overflow, a point or exponent produces float (N14). Uses the same 200-level nesting limit as `json_encode`. `\\uXXXX` surrogate pairs are combined into one code point; unpaired surrogates, NUL in keys, and malformed `\\u` escapes raise. The documented operation can report `value`.", "args": "`s`", "returns": "value", "example": "print of (json_decode of \"[1, 2]\")"} */
     env_set_local_owned(env, "json_decode", make_builtin(builtin_json_decode));
-    /* @api {"name": "coalesce", "section": "type-system-print", "signature": "`coalesce of [value, default]`", "summary": "Return value unless empty/null, else default", "args": "`[value, default]`", "returns": "value", "example": "print of (coalesce of [null, \"unknown\"])"} */
+    /* @api {"name": "coalesce", "section": "type-system-print", "signature": "`coalesce of [value, default]`", "summary": "Return value unless null, else default", "args": "`[value, default]`", "returns": "value", "example": "print of (coalesce of [null, \"unknown\"])"} */
     env_set_local_owned(env, "coalesce", make_builtin(builtin_coalesce));
     /* @api {"name": "json_build", "section": "json-json_encode", "signature": "`json_build of [k1, v1, k2, v2, ...]`", "summary": "Build JSON object from key-value pairs. `json_build of null` is `{}`.", "args": "`[k1, v1, k2, v2, ...]`", "returns": "str", "example": "print of (json_build of [\"a\", 1])"} */
     env_set_local_owned(env, "json_build", make_builtin(builtin_json_build));
-    /* @api {"name": "json_path", "section": "json-json_encode", "signature": "`json_path of [json string, path string]`", "summary": "Extract nested values as text, with exact int64 digits (N14). A document that `json_decode` rejects raises a catchable `value` error naming the position in every `EIGS_STRICT` state. Valid JSON `false`, `null`, and absent keys keep their documented answers; an absent value returns `\"\"`.", "args": "`[json string, path string]`", "returns": "value", "example": "print of (json_path of [\"[1]\", \"[0]\"])"} */
+    /* @api {"name": "json_path", "section": "json-json_encode", "signature": "`json_path of [json string, path string]`", "summary": "Extract nested values as text, with exact int64 digits (N14). A document that `json_decode` rejects raises a catchable `value` error naming the position in every `EIGS_STRICT` state. Missing paths and JSON null return null.", "args": "`[json string, path string]`", "returns": "value", "example": "print of (json_path of [\"[1]\", \"[0]\"])"} */
     env_set_local_owned(env, "json_path", make_builtin(builtin_json_path));
     /* @api {"name": "str_lower", "section": "strings-str_lower", "signature": "`str_lower of s`", "summary": "Convert ASCII A–Z to lowercase. Other bytes pass through. Unicode case mapping belongs in a package.", "args": "`s`", "returns": "str", "example": "print of (str_lower of \"Hello\")"} */
     env_set_local_owned(env, "str_lower", make_builtin(builtin_str_lower));
@@ -7621,7 +7604,7 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "trim", make_builtin(builtin_trim));
     /* @api {"name": "str_replace", "section": "strings-str_lower", "signature": "`str_replace of [s, old, new]`", "summary": "Replace all occurrences of old with new.", "args": "`[s, old, new]`", "returns": "str", "example": "print of (str_replace of [\"abc\", \"a\", \"x\"])"} */
     env_set_local_owned(env, "str_replace", make_builtin(builtin_str_replace));
-    /* @api {"name": "env_get", "section": "file-i-o-load_file", "signature": "`env_get of \"VAR_NAME\"`", "summary": "Get environment variable (empty string if unset).", "args": "`\"VAR_NAME\"`", "returns": "string or null", "example": "print of (env_get of \"LANG\")"} */
+    /* @api {"name": "env_get", "section": "file-i-o-load_file", "signature": "`env_get of \"VAR_NAME\"`", "summary": "Get environment variable (null if unset, empty string if set empty).", "args": "`\"VAR_NAME\"`", "returns": "string or null", "example": "print of (env_get of \"LANG\")"} */
     env_set_local_owned(env, "env_get", make_builtin(builtin_env_get));
 
     /* ---- Tensor / math stdlib (always available) ---- */
@@ -7733,7 +7716,7 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "range", make_builtin(builtin_range));
 
     /* ---- Concurrency builtins ---- */
-    /* @api {"name": "spawn", "section": "concurrency-spawn", "signature": "`spawn of fn` or `spawn of [fn, arg1, ...]`", "summary": "Spawn a thread running `fn`. Bare-fn form passes no args; list form passes `arg1...` positionally. Missing trailing params bind to `null`. Extra args follow the direct-call rule (docs/reference/SPEC.md, Functions): a callee of 2+ parameters raises `call passes 3 arguments but the callee takes 2` at the spawn site (`spawn of [two, 1, 2, 99]`), and a 1-parameter callee receives the whole list (`spawn of [one, 5, 6]` binds `[5, 6]`). Args are shared by reference (unlike channel sends, which copy) — see thread-safety note below. Returns a thread handle dict. A code route drains unjoined workers before responding: it waits for them, and an uncaught worker error answers the generic 500 unless an explicit `exit` takes precedence (#2622).", "args": "`fn`", "returns": "worker handle", "example": "worker is spawn of (() => 42)\nprint of (thread_join of worker)"} */
+    /* @api {"name": "spawn", "section": "concurrency-spawn", "signature": "`spawn of fn` or `spawn of [fn, arg1, ...]`", "summary": "Spawn a thread running `fn`. Bare-fn form passes no args; list form passes `arg1...` positionally. Missing trailing params bind to `null`. Extra args follow the direct-call rule (docs/reference/SPEC.md, Functions): a callee of 2+ parameters raises `call passes 3 arguments but the callee takes 2` at the spawn site (`spawn of [two, 1, 2, 99]`), and a 1-parameter callee receives the whole list (`spawn of [one, 5, 6]` binds `[5, 6]`). Arguments are copied as for channel sends. Returns a thread handle dict. A code route drains unjoined workers before responding: it waits for them, and an uncaught worker error answers the generic 500 unless an explicit `exit` takes precedence (#2622).", "args": "`fn`", "returns": "worker handle", "example": "worker is spawn of (() => 42)\nprint of (thread_join of worker)"} */
     env_set_local_owned(env, "spawn", make_builtin(builtin_spawn));
     /* @api {"name": "task_spawn", "section": "concurrency-spawn", "signature": "`task_spawn of fn` or `task_spawn of [fn, arg1, ...]`", "summary": "Create a cooperative task (#408) running `fn` on the single OS thread — deterministic by construction, unlike `spawn`'s OS thread. Args are deep-COPIED (share-nothing, like channel sends), not shared by reference. Returns a numeric task id. A ready task can run when the current task explicitly yields, suspends in a blocking scheduler operation, or finishes.", "args": "`fn`", "returns": "task ID", "example": "worker is task_spawn of (() => 42)\nprint of (task_join of worker)"} */
     env_set_local_owned(env, "task_spawn", make_builtin(builtin_task_spawn));
@@ -7751,7 +7734,7 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "task_join", make_builtin(builtin_task_join));
     /* @api {"name": "task_send", "section": "concurrency-spawn", "signature": "`task_send of [id, value]`", "summary": "Append a deep-copied message to task `id`'s unbounded FIFO mailbox, waking it if it waits in `task_recv`. Returns `true` if delivered, `false` if `id` is finished/unknown (a silent drop — send-to-dead is never an error). Never blocks. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5).", "args": "`[id, value]`", "returns": "boolean", "example": "define example(worker) as:\n    return task_send of [worker, 42]"} */
     env_set_local_owned(env, "task_send", make_builtin(builtin_task_send));
-    /* @api {"name": "task_recv", "section": "concurrency-spawn", "signature": "`task_recv of null`", "summary": "Return the next message from this task's mailbox, or block cooperatively until one arrives. Forbidden inside a nested evaluation (raises `value`).", "args": "`null`", "returns": "received message", "example": "define example() as:\n    return task_recv of null"} */
+    /* @api {"name": "task_recv", "section": "concurrency-spawn", "signature": "`task_recv of null`", "summary": "Return the next message from this task's mailbox, or block cooperatively until one arrives. Raises deadlock if no sender is possible. Forbidden inside a nested evaluation (raises `value`).", "args": "`null`", "returns": "received message", "example": "define example() as:\n    return task_recv of null"} */
     env_set_local_owned(env, "task_recv", make_builtin(builtin_task_recv));
     /* @api {"name": "task_kill", "section": "concurrency-spawn", "signature": "`task_kill of id`", "summary": "Tear down task `id`: drop its mailbox, mark it dead, wake any joiner with an `interrupt` error. Returns `true` if killed, `false` for a finished/unknown/self target. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5).", "args": "`id`", "returns": "boolean", "example": "define example(worker) as:\n    return task_kill of worker"} */
     env_set_local_owned(env, "task_kill", make_builtin(builtin_task_kill));
@@ -7763,13 +7746,13 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "thread_join", make_builtin(builtin_thread_join));
     /* @api {"name": "channel", "section": "concurrency-spawn", "signature": "`channel of capacity`", "summary": "Create a bounded FIFO channel. A non-negative integer selects the exact capacity, with `0` making a synchronous rendezvous channel; `null` selects the default capacity 64. Returns a channel handle dict. Numeric capacity follows N5 and the C int range; fractional or out-of-range values raise `value`.", "args": "`capacity`", "returns": "dict", "example": "print of (channel of 1)"} */
     env_set_local_owned(env, "channel", make_builtin(builtin_channel));
-    /* @api {"name": "send", "section": "concurrency-spawn", "signature": "`send of [channel, value]`", "summary": "Send a value to the channel. Blocks if full. Sending to a **closed** channel raises a catchable `value` error (rather than silently dropping the value); `recv` on a closed empty channel returns `null` (EOF-like). Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5).", "args": "`[channel, value]`", "returns": "null", "example": "print of (send of [channel of 1, 42])"} */
+    /* @api {"name": "send", "section": "concurrency-spawn", "signature": "`send of [channel, value]`", "summary": "Send a value to the channel. Blocks if full. Sending to a **closed** channel raises a catchable `value` error (rather than silently dropping the value); `recv` on a closed empty channel returns [false, null]. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5).", "args": "`[channel, value]`", "returns": "null", "example": "print of (send of [channel of 1, 42])"} */
     env_set_local_owned(env, "send", make_builtin(builtin_send));
-    /* @api {"name": "recv", "section": "concurrency-spawn", "signature": "`recv of channel`", "summary": "Receive a value from the channel. **Blocks** until a value is available or the channel is closed. Requires a tagged handle from `channel`. A dictionary rebuilt from its fields raises `type_mismatch`.", "args": "`channel`", "returns": "received message", "example": "c is channel of 1\nsend of [c, 1]\nprint of (recv of c)"} */
+    /* @api {"name": "recv", "section": "concurrency-spawn", "signature": "`recv of channel`", "summary": "Return [true, value] for a delivery, including null, or [false, null] when closed and drained. **Blocks** until a value is available or the channel is closed. Requires a tagged handle from `channel`. A dictionary rebuilt from its fields raises `type_mismatch`. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5).", "args": "`channel`", "returns": "[ok, value]", "example": "c is channel of 1\nsend of [c, 1]\nprint of (recv of c)"} */
     env_set_local_owned(env, "recv", make_builtin(builtin_recv));
-    /* @api {"name": "try_recv", "section": "concurrency-spawn", "signature": "`try_recv of channel`", "summary": "Non-blocking receive. Returns the value if available, `null` if the channel is empty. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5).", "args": "`channel`", "returns": "message or null", "example": "print of (try_recv of channel of 1)"} */
+    /* @api {"name": "try_recv", "section": "concurrency-spawn", "signature": "`try_recv of channel`", "summary": "Non-blocking receive. Return [true, value] for a delivery or [false, null] when empty. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5).", "args": "`channel`", "returns": "[ok, value]", "example": "print of (try_recv of channel of 1)"} */
     env_set_local_owned(env, "try_recv", make_builtin(builtin_try_recv));
-    /* @api {"name": "recv_timeout", "section": "concurrency-spawn", "signature": "`recv_timeout of [channel, ms]`", "summary": "Bounded-wait receive. Returns the value if one arrives before `ms` milliseconds elapse, else `null`. A close while waiting also returns `null`. negative `ms` degenerates to a `try_recv`. The timeout rounds half away from zero to milliseconds (Q7 magnitude); values outside the C long range raise `value`. The previous one-year cap is removed.", "args": "`[channel, ms]`", "returns": "message or null", "example": "print of (recv_timeout of [channel of 1, 0])"} */
+    /* @api {"name": "recv_timeout", "section": "concurrency-spawn", "signature": "`recv_timeout of [channel, ms]`", "summary": "Bounded-wait receive. Return [true, value] on delivery or [false, null] on timeout or drained close. Negative `ms` degenerates to a `try_recv`. The timeout rounds half away from zero to milliseconds (Q7 magnitude); values outside the C long range raise `value`. The previous one-year cap is removed.", "args": "`[channel, ms]`", "returns": "[ok, value]", "example": "print of (recv_timeout of [channel of 1, 0])"} */
     env_set_local_owned(env, "recv_timeout", make_builtin(builtin_recv_timeout));
     /* @api {"name": "nearest_in_range", "section": "spatial-queries-nearest_in_range", "signature": "`nearest_in_range of [entities, x, y, range, world_w, world_h]`", "summary": "Position query: find the nearest active entity to `(x, y)` within `range` using torus (wrapping) distance. Because the query has no entity identity, no candidate is implicitly excluded. Returns `{\"index\", \"dist\", \"dx\", \"dy\"}` or `null`. Optional extra args: custom key names `[..., px_key, py_key, active_key]`. The index field is an int; distance and displacements are floats.", "args": "`[entities, x, y, range, world_w, world_h]`", "returns": "match or null", "example": "print of (nearest_in_range of [[], 2, 3, 5, 10, 10])"} */
     env_set_local_owned(env, "nearest_in_range", make_builtin(builtin_nearest_in_range));

@@ -1712,8 +1712,8 @@ int main(void) {
             }
             if (!replay && (i == 4 || i == 10)) {
                 r = eigs_eval_string("received_probe is recv of channel_probe\n"
-                                     "close_channel of channel_probe\nreceived_probe");
-                CHECK(r && eigs_value_as_num(r) == 41, "original channel remains usable");
+                                     "close_channel of channel_probe\nreceived_probe == [true, 41]");
+                CHECK(r && eigs_value_as_bool(r), "original channel delivers the queued value");
                 eigs_value_release(r);
                 CHECK(g_tape_len >= 5 && !memcmp(g_tape, "V 15 ", 5), "raise tape version");
                 g_tape[3] = '4';
@@ -2225,7 +2225,8 @@ int main(void) {
         "define producer(c) as:\n"
         "    send of [c, 42]\n"
         "h is spawn of [producer, ch]\n"
-        "got is recv of ch\n"
+        "[delivered, got] is recv of ch\n"
+        "assert of [delivered, \"channel delivery\"]\n"
         "thread_join of h\n"
         "got");
     CHECK(r != NULL && eigs_value_as_num(r) == 42.0, "embed spawn+channel roundtrip");

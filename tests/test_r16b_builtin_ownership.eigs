@@ -31,7 +31,7 @@ for iteration in range of 30:
     assert_eq of [caught, 9, "all reader raises reached"]
     ch is channel of null
     send of [ch, big]
-    assert_eq of [recv of ch, big, "heap int through channel with int handle"]
+    assert_eq of [recv of ch, [true, big], "heap int through channel with int handle"]
     close_channel of ch
 # Return one heap argument through the migrated spawn result handle.
 define identity(x) as:

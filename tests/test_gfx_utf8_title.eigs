@@ -1,7 +1,7 @@
 load_file of "lib/test.eigs"
 
 initial is env_get of "EIGS_INITIAL_TITLE"
-updated is env_get of "EIGS_UPDATED_TITLE"
+updated is coalesce of [env_get of "EIGS_UPDATED_TITLE", ""]
 opened is gfx_open of [120, 80, initial]
 assert_true of [opened, "X11 window opens"]
 if updated != "":
@@ -11,7 +11,7 @@ if updated != "":
 # creates the release file. A fixed lifetime let a loaded box outlast it
 # (SDL turns SIGTERM into a quit event, so the harness cannot end it early
 # either). Capped so a harness that never releases cannot hang the run.
-release is env_get of "EIGS_RELEASE_FILE"
+release is coalesce of [env_get of "EIGS_RELEASE_FILE", ""]
 started is monotonic_ms of null
 loop while opened and release != "" and not (file_exists of release) and (monotonic_ms of null) - started < 60000:
     gfx_delay of 50

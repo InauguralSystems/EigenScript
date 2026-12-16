@@ -68,6 +68,11 @@ loop while k < 500:
 assert_eq of [thread_join of th, 500,
     "namespace queries retried while the binding was rebound"]
 
+# The last assignment publishes the worker's namespace view. Even if
+# every racing query saw the string, this one must project locally.
+r is [report of ns_race, observe of ns_race, trajectory of ns_race]
+assert_eq of [ns_race.v, modr.v, "joined worker namespace projects locally"]
+
 # A fresh worker has no last-observed environment.  The bare predicate must
 # return false rather than passing NULL to the shared-env lock.
 define bare_before_binding() as:

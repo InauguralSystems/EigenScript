@@ -2051,7 +2051,7 @@ static const struct {
     {"audio_noise",          TK_LIST_, REPLAY_FINITE},   /* one call = one or more sample chunks */
     {"audio_stream_queued",  TK_NUM_, REPLAY_FINITE},
     {"clock_unix",           TK_NUM_, REPLAY_FINITE},
-    {"env_get",              TK_STR_, REPLAY_CHECKED},
+    {"env_get",              TK_STR_ | TK_NULL_, REPLAY_CHECKED},
     {"exe_path",             TK_STR_, REPLAY_CHECKED},
     {"file_exists",          TK_BOOL_, REPLAY_CHECKED},
     {"getcwd",               TK_STR_, REPLAY_CHECKED},
@@ -2766,6 +2766,7 @@ static Value *parse_value_p(const char **p, int raised) {
         (*p)++;
         Value *v = xcalloc(1, sizeof(Value));
         v->type = VAL_BUFFER;
+        v->data.buffer.owner = value_owner();
         v->refcount = 1;
         v->data.buffer.count = count;
         v->data.buffer.data = xcalloc(count > 0 ? EIGS_NARROW(size_t, count) : 1, sizeof(double));

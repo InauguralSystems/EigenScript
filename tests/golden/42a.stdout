@@ -278,8 +278,8 @@ RESULTS: 223/223 passed, 0 failed (reserved observer forms)
   PASS: SM41 strict json_path(empty document) raises
   PASS: SM42 strict json_path raise is catchable as value
   PASS: SM43 strict: JSON false is still false
-  PASS: SM44 strict: absent key is still empty
-  PASS: SM45 strict: JSON null still renders empty
+  PASS: SM44 strict: absent key yields null
+  PASS: SM45 strict: JSON null yields null
   PASS: SM46 strict: valid nested path still resolves
   PASS: SM47 non-strict pow(-8, 0.5) is NaN
   PASS: SM48 N10 opt-out num nan refuses grammar

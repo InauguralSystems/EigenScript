@@ -25,23 +25,23 @@ buf_set of [b, 0, 99]
 text_builder_append of [t, "+AFTER"]
 buf_set of [nested_b, 0, 99]
 text_builder_append of [nested_t, "+AFTER"]
-got_b is recv of c
-got_t is recv of c
-got_nested is recv of c
+got_b is (recv of c)[1]
+got_t is (recv of c)[1]
+got_nested is (recv of c)[1]
 check of [buffer_value of got_b, 1.5, "channel copies buffer payload"]
 check of [shape of got_b, [1, 1], "channel copies buffer shape"]
 check of [builder_value of got_t, "before", "channel copies builder bytes"]
 check of [buffer_value of got_nested["buffer"], 1.5, "channel copies nested buffer"]
 check of [builder_value of got_nested["builder"], "before", "channel copies nested builder"]
 
-# thread_join: clone the returned values, then mutate the shared originals.
+# thread_join: clone the returned values, then mutate the parent originals.
 join_b is buffer of 1
 buf_set of [join_b, 0, 1.5]
 join_t is text_builder_new of null
 text_builder_append of [join_t, "before"]
-define return_join_values() as:
+define return_join_values(join_b, join_t) as:
     return {"buffer": join_b, "builder": join_t}
-join_h is spawn of return_join_values
+join_h is spawn of [return_join_values, join_b, join_t]
 join_got is thread_join of join_h
 buf_set of [join_b, 0, 99]
 text_builder_append of [join_t, "+AFTER"]
@@ -51,18 +51,18 @@ check of [builder_value of join_got["builder"], "before", "thread_join copies bu
 # Direct thread_join results also copy each mutable flat value.
 join_buf is buffer of 1
 buf_set of [join_buf, 0, 11]
-define return_buf() as:
+define return_buf(join_buf) as:
     return join_buf
-hb is spawn of return_buf
+hb is spawn of [return_buf, join_buf]
 joined_buf is thread_join of hb
 buf_set of [join_buf, 0, 22]
 check of [buffer_value of joined_buf, 11, "thread_join copies direct buffer result"]
 
 join_tb is text_builder_new of null
 text_builder_append of [join_tb, "worker"]
-define return_builder() as:
+define return_builder(join_tb) as:
     return join_tb
-ht is spawn of return_builder
+ht is spawn of [return_builder, join_tb]
 joined_tb is thread_join of ht
 text_builder_append of [join_tb, "+parent"]
 check of [builder_value of joined_tb, "worker", "thread_join copies direct builder result"]

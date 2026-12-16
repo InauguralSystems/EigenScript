@@ -83,8 +83,8 @@ define test_summary as:
     # Silent, append-only attribution for the verdict-propagation calibration.
     # One write keeps concurrent summaries from interleaving their records.
     _summary_ledger is env_get of "EIGS_TEST_FORCE_SUMMARY_LEDGER"
-    if _summary_ledger != "":
-        _summary_line is (env_get of "EIGS_SUITE_SECTION") + "\t" + (env_get of "EIGS_TEST_SCRIPT_PATH") + "\n"
+    if _summary_ledger != null and _summary_ledger != "":
+        _summary_line is (coalesce of [env_get of "EIGS_SUITE_SECTION", ""]) + "\t" + (coalesce of [env_get of "EIGS_TEST_SCRIPT_PATH", ""]) + "\n"
         _summary_bytes is []
         for _summary_i in range of (len of _summary_line):
             append of [_summary_bytes, ord of _summary_line[_summary_i]]

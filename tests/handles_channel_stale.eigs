@@ -32,14 +32,14 @@ stripped is {"_channel_id": c._channel_id}
 recv_m is "NO-RAISE"
 try:
     c["_channel_gen"] is forged._channel_gen
-    v is recv of c
+    v is (recv of c)[1]
     recv_m is f"NO-RAISE(returned {v})"
 catch e:
     recv_m is e.message
 c["_channel_gen"] is forged._channel_gen - 1
 strip_t is "NO-RAISE"
 try:
-    v2 is try_recv of stripped
+    v2 is (try_recv of stripped)[1]
     strip_t is f"NO-RAISE(returned {v2})"
 catch e:
     strip_t is tag of e.message
@@ -53,6 +53,6 @@ try:
     close_channel of forged
 catch e:
     close_t is tag of e.message
-real is try_recv of c
+real is (try_recv of c)[1]
 close_channel of c
 print of f"forged_recv={recv_m} stripped={strip_t} forged_send={send_t} forged_close={close_t} real={real}"

@@ -187,8 +187,8 @@ define w_local(q) as:
     t is t + 1
     send of [ch, prev of t]
 h1 is spawn of [w_param, 1]
-assert_true of [(recv_timeout of [ch, 5000]) == 2, "worker thread: prev of a rebound parameter"]
+assert_true of [(recv_timeout of [ch, 5000]) == [true, 2], "worker thread: prev of a rebound parameter"]
 h2 is spawn of [w_local, 1]
-assert_true of [(recv_timeout of [ch, 5000]) == 2, "worker thread: local twin"]
+assert_true of [(recv_timeout of [ch, 5000]) == [true, 2], "worker thread: local twin"]
 
 test_summary of null

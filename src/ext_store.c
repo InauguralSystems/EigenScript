@@ -439,6 +439,7 @@ static Value* store_buffer_from_tag(Value *dict) {
 
     Value *buf = xcalloc(1, sizeof(Value));
     buf->type = VAL_BUFFER;
+    buf->data.buffer.owner = value_owner();
     buf->refcount = 1;
     buf->data.buffer.count = count;
     buf->data.buffer.rows = rows;
@@ -1189,11 +1190,7 @@ static Value* builtin_store_open(Value *arg) {
                  "tasks/sockets/stores)", HANDLE_TABLE_SIZE - 1);
         goto fail;
     }
-    Value *handle = mark_handle(make_dict(8), HANDLE_STORE);
-    dict_set_owned(handle, "_store_id", make_int(hid));
-    dict_set_owned(handle, "_store_gen", make_int(sgen));
-    dict_set_owned(handle, "_type", make_str("eigenstore"));
-    return handle;
+    return make_resource_handle(HANDLE_STORE, hid, sgen);
 fail:
     store_close_file(store);
     if (creating) unlink(path);
@@ -1202,13 +1199,26 @@ fail:
     return make_null();
 }
 
+/* The handle table protects lookup, but the page cursor and catalog
+ * stay live until the operation returns. Keep close and every store
+ * operation in the same per-state critical section, including errors.
+ * No store operation executes user code while holding this lock. */
+static void store_unlock(pthread_mutex_t **lock) {
+    pthread_mutex_unlock(*lock);
+}
+#define STORE_GUARD() \
+    pthread_mutex_t *store_lock __attribute__((cleanup(store_unlock))) = \
+        &eigs_current->state->store_mutex; \
+    pthread_mutex_lock(store_lock)
+
 /* store_close(handle) -> null */
 static Value* builtin_store_close(Value *arg) {
+    STORE_GUARD();
     Store *store = store_arg(arg, "store_close");
     if (!store) return make_null();
     if (replay_blocks("store_close", "store")) return make_null();
-    /* Release handle BEFORE freeing memory to prevent use-after-free
-     * if another thread calls get_store() concurrently. */
+    /* Withdraw the handle before releasing the store lock so later
+     * operations observe the stale generation. */
     Value *id_val = (arg && arg->type == VAL_DICT) ? store_dict_get_view(arg, "_store_id", &(EigsView){{0}}) : NULL;
     int64_t hid;
     if (!eigs_int_arg_range(id_val, INT_MIN, INT_MAX, &hid, "store_close")) return make_null();
@@ -1330,6 +1340,7 @@ fail:
 /* store_put([handle, collection, record]) -> key string */
 static Value* builtin_store_put(Value *arg) {
     STRICT_LIST_MAX(arg, 3, "store_put");
+    STORE_GUARD();
     if (reject_nul_args(arg, 1, 3, "store_put")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {
         rt_error(EK_TYPE, 0, "store_put requires [handle, collection, record]\n");
@@ -1388,6 +1399,7 @@ static Value* builtin_store_put(Value *arg) {
 /* store_get([handle, collection, key]) -> record dict or null */
 static Value* builtin_store_get(Value *arg) {
     STRICT_LIST_MAX(arg, 3, "store_get");
+    STORE_GUARD();
     if (reject_nul_args(arg, 1, 3, "store_get")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {
         rt_error(EK_TYPE, 0, "store_get requires [handle, collection, key]\n");
@@ -1524,6 +1536,7 @@ static int store_tombstone(Store *store, const StoreLoc *loc) {
 /* store_delete([handle, collection, key]) -> 1 or 0 */
 static Value* builtin_store_delete(Value *arg) {
     STRICT_LIST_MAX(arg, 3, "store_delete");
+    STORE_GUARD();
     if (reject_nul_args(arg, 1, 3, "store_delete")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {
         rt_error(EK_TYPE, 0, "store_delete requires [handle, collection, key]\n");
@@ -1579,6 +1592,7 @@ static Value* builtin_store_delete(Value *arg) {
 /* store_query([handle, collection]) -> list of all records */
 static Value* builtin_store_query(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "store_query");
+    STORE_GUARD();
     if (reject_nul_args(arg, 1, 3, "store_query")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 2) {
         rt_error(EK_TYPE, 0, "store_query requires [handle, collection]\n");
@@ -1633,6 +1647,7 @@ static Value* builtin_store_query(Value *arg) {
 /* store_count([handle, collection]) -> number */
 static Value* builtin_store_count(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "store_count");
+    STORE_GUARD();
     if (reject_nul_args(arg, 1, 3, "store_count")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 2) {
         rt_error(EK_TYPE, 0, "store_count requires [handle, collection]\n");
@@ -1687,6 +1702,7 @@ static Value* builtin_store_count(Value *arg) {
 /* store_update([handle, collection, key, record]) -> 1 or 0 */
 static Value* builtin_store_update(Value *arg) {
     STRICT_LIST_MAX(arg, 4, "store_update");
+    STORE_GUARD();
     if (reject_nul_args(arg, 1, 3, "store_update")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 4) {
         rt_error(EK_TYPE, 0, "store_update requires [handle, collection, key, record]\n");
@@ -1776,6 +1792,7 @@ static Value* builtin_store_update(Value *arg) {
 
 /* store_collections(handle) -> list of collection names */
 static Value* builtin_store_collections(Value *arg) {
+    STORE_GUARD();
     Store *store = store_arg(arg, "store_collections");
     if (!store) return make_list(0);
     if (replay_blocks("store_collections", "store")) return make_list(0);
@@ -1789,6 +1806,7 @@ static Value* builtin_store_collections(Value *arg) {
 /* store_drop([handle, collection]) -> 1 or 0 */
 static Value* builtin_store_drop(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "store_drop");
+    STORE_GUARD();
     if (reject_nul_args(arg, 1, 3, "store_drop")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 2) {
         rt_error(EK_TYPE, 0, "store_drop requires [handle, collection]\n");

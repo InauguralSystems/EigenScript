@@ -25,7 +25,7 @@ _auth_token is ""
 # ---- Login: check password, generate token ----
 define auth_login(password) as:
     admin_pw is env_get of "ADMIN_PASSWORD"
-    if admin_pw == "":
+    if admin_pw == null or admin_pw == "":
         return json_build of ["error", "ADMIN_PASSWORD not set"]
     # constant-time compare so timing can't leak how much of the password matched
     if (not (secure_equals of [password, admin_pw])):

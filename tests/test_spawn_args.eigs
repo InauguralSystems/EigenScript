@@ -101,7 +101,7 @@ check of ["10a", thread_join of t1, 12]
 check of ["10b", thread_join of t2, 30]
 check of ["10c", thread_join of t3, 56]
 
-# 11. Args shared by reference (consistent with channels).
+# 11. Arguments copied (consistent with channels).
 shared is [100, 200, 300]
 define first_of(lst) as:
     return lst[0]
@@ -114,7 +114,7 @@ define producer(c, x, y) as:
     send of [c, x * y]
 t is spawn of [producer, ch, 6, 7]
 thread_join of t
-check of ["12a", recv of ch, 42]
+check of ["12a", recv of ch, [true, 42]]
 
 # 13. Spawn a closure that captures + receives extra args.
 multiplier is 10

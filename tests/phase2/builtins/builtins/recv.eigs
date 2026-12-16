@@ -17,4 +17,6 @@ catch e:
 c["_channel_id"] is id + 0.0
 c["_channel_gen"] is gen + 0.0
 v is recv of c
+if type of v == "list":
+    v is v[1]
 print of [v, nt of v]

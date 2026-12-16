@@ -121,7 +121,7 @@ print of (must_not_yield of () => 42)
 | Name | Signature | Description |
 |------|-----------|-------------|
 | `assert` | `assert of condition` or `assert of [condition, optional message]` | Read the condition by truthiness, as `if` does. A bare condition and a one-item or two-item argument list are accepted; the message may be any value and is shown as text (N6); an empty list raises `type_mismatch`. Otherwise raise catchable error `"ASSERT FAIL: <msg>"` if the condition is false. |
-| `coalesce` | `coalesce of [value, default]` | Return value unless empty/null, else default |
+| `coalesce` | `coalesce of [value, default]` | Return value unless null, else default |
 | `eprint` | `eprint of value` | Output value to stderr with newline. The rendering, the newline and the `null` result are `print`'s; the line goes to the already-open stderr stream and is flushed, and no pathname is opened (#1636). A failed write raises `io`, `eprint: stderr write failed: <reason>`. Each call is flushed, as `print` flushes stdout, so with `> log 2>&1` alternating `print`/`eprint` lines keep program order; text from `write` stays buffered until the next `print` or `flush of null`, so flush it before an `eprint` that must follow it. Lines from different threads are ordered only by the program's own synchronization. A line written while another thread is inside `try_parse`, `sandbox_run` or a `--json` parse, which suppress only their own front-end diagnostics, still reaches stderr. Like `print`, it is not recorded on the trace tape: replay runs it again. Not available inside `sandbox_run`. |
 | `eval` | `eval of code_string` | Execute EigenScript code, return result. The documented operation can report `undefined_name`. |
 | `ewrite` | `ewrite of value` | Render as `write` does and flush the existing stderr stream without adding a newline. Returns `null`, raises `io` on failure and runs live during replay. |
@@ -1586,7 +1586,7 @@ Requires the `zlib` build (`make zlib`, `-DEIGENSCRIPT_EXT_ZLIB=1
 | `json_build` | `json_build of [k1, v1, k2, v2, ...]` | Build JSON object from key-value pairs. `json_build of null` is `{}`. |
 | `json_decode` | `json_decode of s` | Parse JSON string to value. Integer text fitting int64 decodes exactly as int; decimal overflow, a point or exponent produces float (N14). Uses the same 200-level nesting limit as `json_encode`. `\uXXXX` surrogate pairs are combined into one code point; unpaired surrogates, NUL in keys, and malformed `\u` escapes raise. The documented operation can report `value`. |
 | `json_encode` | `json_encode of value` | Serialize value to JSON string. Malformed UTF-8 in a string value or object key raises `value`. Raises on a value nested deeper than 200 levels — which includes any **cyclic** value (`dict_set of [d, "self", d]`, `append of [a, a]`), since a cycle has no depth. Catchable. |
-| `json_path` | `json_path of [json string, path string]` | Extract nested values as text, with exact int64 digits (N14). A document that `json_decode` rejects raises a catchable `value` error naming the position in every `EIGS_STRICT` state. Valid JSON `false`, `null`, and absent keys keep their documented answers; an absent value returns `""`. |
+| `json_path` | `json_path of [json string, path string]` | Extract nested values as text, with exact int64 digits (N14). A document that `json_decode` rejects raises a catchable `value` error naming the position in every `EIGS_STRICT` state. Missing paths and JSON null return null. |
 
 **`json_build`** · `[k1, v1, k2, v2, ...]` → str
 
@@ -1796,7 +1796,7 @@ floats `[0.001, 0.01, 0.1]`; the last is the compiled-in non-numeric
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `env_get` | `env_get of "VAR_NAME"` | Get environment variable (empty string if unset). |
+| `env_get` | `env_get of "VAR_NAME"` | Get environment variable (null if unset, empty string if set empty). |
 | `exe_path` | `exe_path of null` | Absolute path of the running interpreter binary. Lets a script re-invoke the same interpreter (e.g. `exec_capture of [exe_path of null, file]`) without assuming `eigenscript` is on PATH. Trace-recorded, so replay is deterministic (#585) |
 | `exec_capture` | `exec_capture of ["cmd", "arg1", ...]` | Run subprocess, return [exit_code, stdout_text]. No shell (direct exec). Child stdin is /dev/null. Returns [-1, ""] on failure, [-2, partial] on timeout. 10 MB output cap. Timeout form: `exec_capture of [["cmd", ...], seconds]`. Exit statuses are ints. Seconds convert to milliseconds rounded half away from zero; an interval outside the poll API C int range raises `value` before starting the child (Q7 magnitude). |
 | `file_exists` | `file_exists of "path"` | `true` if the path exists (any kind: file, directory, device, fifo), `false` otherwise. A `stat` probe — never blocks (#1070: the old `fopen` probe hung on a reader-less fifo). Trace-recorded, so replay is deterministic (#585). |
@@ -4089,15 +4089,15 @@ for a non-admin; NULL and `''` were both `""`; and `9 > 10` was true because
 | `channel` | `channel of capacity` | Create a bounded FIFO channel. A non-negative integer selects the exact capacity, with `0` making a synchronous rendezvous channel; `null` selects the default capacity 64. Returns a channel handle dict. Numeric capacity follows N5 and the C int range; fractional or out-of-range values raise `value`. |
 | `channel_closed` | `channel_closed of channel` | Returns `true` if closed, `false` otherwise. An unknown or reclaimed channel is closed (`true`). Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5). |
 | `close_channel` | `close_channel of channel` | Close the channel. Wakes all blocked senders/receivers. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5). |
-| `recv` | `recv of channel` | Receive a value from the channel. **Blocks** until a value is available or the channel is closed. Requires a tagged handle from `channel`. A dictionary rebuilt from its fields raises `type_mismatch`. |
-| `recv_timeout` | `recv_timeout of [channel, ms]` | Bounded-wait receive. Returns the value if one arrives before `ms` milliseconds elapse, else `null`. A close while waiting also returns `null`. negative `ms` degenerates to a `try_recv`. The timeout rounds half away from zero to milliseconds (Q7 magnitude); values outside the C long range raise `value`. The previous one-year cap is removed. |
-| `send` | `send of [channel, value]` | Send a value to the channel. Blocks if full. Sending to a **closed** channel raises a catchable `value` error (rather than silently dropping the value); `recv` on a closed empty channel returns `null` (EOF-like). Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5). |
-| `spawn` | `spawn of fn` or `spawn of [fn, arg1, ...]` | Spawn a thread running `fn`. Bare-fn form passes no args; list form passes `arg1...` positionally. Missing trailing params bind to `null`. Extra args follow the direct-call rule (docs/reference/SPEC.md, Functions): a callee of 2+ parameters raises `call passes 3 arguments but the callee takes 2` at the spawn site (`spawn of [two, 1, 2, 99]`), and a 1-parameter callee receives the whole list (`spawn of [one, 5, 6]` binds `[5, 6]`). Args are shared by reference (unlike channel sends, which copy) — see thread-safety note below. Returns a thread handle dict. A code route drains unjoined workers before responding: it waits for them, and an uncaught worker error answers the generic 500 unless an explicit `exit` takes precedence (#2622). |
+| `recv` | `recv of channel` | Return [true, value] for a delivery, including null, or [false, null] when closed and drained. **Blocks** until a value is available or the channel is closed. Requires a tagged handle from `channel`. A dictionary rebuilt from its fields raises `type_mismatch`. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5). |
+| `recv_timeout` | `recv_timeout of [channel, ms]` | Bounded-wait receive. Return [true, value] on delivery or [false, null] on timeout or drained close. Negative `ms` degenerates to a `try_recv`. The timeout rounds half away from zero to milliseconds (Q7 magnitude); values outside the C long range raise `value`. The previous one-year cap is removed. |
+| `send` | `send of [channel, value]` | Send a value to the channel. Blocks if full. Sending to a **closed** channel raises a catchable `value` error (rather than silently dropping the value); `recv` on a closed empty channel returns [false, null]. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5). |
+| `spawn` | `spawn of fn` or `spawn of [fn, arg1, ...]` | Spawn a thread running `fn`. Bare-fn form passes no args; list form passes `arg1...` positionally. Missing trailing params bind to `null`. Extra args follow the direct-call rule (docs/reference/SPEC.md, Functions): a callee of 2+ parameters raises `call passes 3 arguments but the callee takes 2` at the spawn site (`spawn of [two, 1, 2, 99]`), and a 1-parameter callee receives the whole list (`spawn of [one, 5, 6]` binds `[5, 6]`). Arguments are copied as for channel sends. Returns a thread handle dict. A code route drains unjoined workers before responding: it waits for them, and an uncaught worker error answers the generic 500 unless an explicit `exit` takes precedence (#2622). |
 | `task_alive` | `task_alive of id` | Returns `true` while the task is runnable or suspended, `false` once it has finished (or for an unknown id). Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5). |
 | `task_detach` | `task_detach of id` | Mark task `id` **fire-and-forget** (the pthread-detach precedent, #530): it is reaped the moment it finishes — or immediately if already finished — releasing its handle slot for reuse, so task-per-message workloads are bounded by *concurrent* tasks, not lifetime spawns. No join can ever see a detached task's failure, so its uncaught death prints its trace and **stops the program** (exit 1) at main's next scheduling point; detaching a task that already died of an uncaught error nothing joined stops the program at this call instead of discarding the error. Neither stop is catchable (#1736, [CONCURRENCY.md](CONCURRENCY.md#when-a-task-dies-of-an-uncaught-error-1736)). A reaped id reads as unknown afterwards (`task_join` null, `task_alive` `false`). A task may detach itself: `task_detach of (task_self of null)`. Returns 1, or 0 for main/unknown. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5). |
 | `task_join` | `task_join of id` | Block until task `id` finishes, then return its deep-copied result — or re-raise its uncaught error (as the same `{kind, message, line}` it died with). Joining an already-finished task returns immediately; an unknown id (or self) returns null. All tasks blocked with none runnable is a `deadlock` error, not a hang — catchable by a `try`/`catch` around the join on the main task (`e.kind == "deadlock"`); terminal only if unhandled. Requires a tagged task handle from `task_spawn` or `task_self`. Arithmetic produces an ordinary number and raises `type_mismatch` when passed to `task_join`. |
 | `task_kill` | `task_kill of id` | Tear down task `id`: drop its mailbox, mark it dead, wake any joiner with an `interrupt` error. Returns `true` if killed, `false` for a finished/unknown/self target. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5). |
-| `task_recv` | `task_recv of null` | Return the next message from this task's mailbox, or block cooperatively until one arrives. Forbidden inside a nested evaluation (raises `value`). |
+| `task_recv` | `task_recv of null` | Return the next message from this task's mailbox, or block cooperatively until one arrives. Raises deadlock if no sender is possible. Forbidden inside a nested evaluation (raises `value`). |
 | `task_sched_seed` | `task_sched_seed of n` | Install a scheduling **seed**: the scheduler switches from FIFO round-robin to picking the next ready task from a seeded, platform-independent PRNG. Same seed ⇒ same interleaving (byte-identical run + replay, zero tape nondeterminism); a different seed explores a different ordering — the lever a deterministic simulation tester uses to search interleavings. No seed ⇒ unchanged FIFO. Typically called once at program start. Returns null. |
 | `task_self` | `task_self of null` | The **running task's own id** (a number, in the same integer space `task_spawn` returns; the main task is 0, including before any task has been spawned). Lets a worker hand out its own id as a reply address — the message-link pattern a mailbox otherwise cannot express (#526). Deterministic — reads scheduler state, records no nondeterminism. |
 | `task_send` | `task_send of [id, value]` | Append a deep-copied message to task `id`'s unbounded FIFO mailbox, waking it if it waits in `task_recv`. Returns `true` if delivered, `false` if `id` is finished/unknown (a silent drop — send-to-dead is never an error). Never blocks. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5). |
@@ -4105,7 +4105,7 @@ for a non-admin; NULL and `''` were both `""`; and `9 > 10` was true because
 | `task_spawn` | `task_spawn of fn` or `task_spawn of [fn, arg1, ...]` | Create a cooperative task (#408) running `fn` on the single OS thread — deterministic by construction, unlike `spawn`'s OS thread. Args are deep-COPIED (share-nothing, like channel sends), not shared by reference. Returns a numeric task id. A ready task can run when the current task explicitly yields, suspends in a blocking scheduler operation, or finishes. |
 | `task_yield` | `task_yield of null` | Cooperatively hand control to the next ready task; this task resumes round-robin. A no-op when no task has been spawned. Forbidden inside a nested evaluation (raises `value`). |
 | `thread_join` | `thread_join of handle` | Block until the thread completes. Returns the thread function's copied return value, or re-raises a worker's uncaught error with the same kind and message. Catching that raise observes the worker failure, matching `task_join`; in a code route, an observed failure does not trigger the unjoined-worker generic 500. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5). |
-| `try_recv` | `try_recv of channel` | Non-blocking receive. Returns the value if available, `null` if the channel is empty. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5). |
+| `try_recv` | `try_recv of channel` | Non-blocking receive. Return [true, value] for a delivery or [false, null] when empty. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5). |
 
 **`channel`** · `capacity` → dict
 
@@ -4125,7 +4125,7 @@ print of (channel_closed of channel of 1)
 print of (close_channel of channel of 1)
 ```
 
-**`recv`** · `channel` → received message
+**`recv`** · `channel` → [ok, value]
 
 ```eigenscript fragment
 c is channel of 1
@@ -4133,7 +4133,7 @@ send of [c, 1]
 print of (recv of c)
 ```
 
-**`recv_timeout`** · `[channel, ms]` → message or null
+**`recv_timeout`** · `[channel, ms]` → [ok, value]
 
 ```eigenscript fragment
 print of (recv_timeout of [channel of 1, 0])
@@ -4232,7 +4232,7 @@ worker is spawn of (() => 42)
 print of (thread_join of worker)
 ```
 
-**`try_recv`** · `channel` → message or null
+**`try_recv`** · `channel` → [ok, value]
 
 ```eigenscript fragment
 print of (try_recv of channel of 1)
@@ -4240,12 +4240,11 @@ print of (try_recv of channel of 1)
 
 <!-- api:end -->
 
-**Thread safety:** Values sent through a channel (or returned through
-`thread_join`) are copied via `val_clone_for_send`, with the sharing exceptions
-measured in [CONCURRENCY.md](CONCURRENCY.md): a sent closure shares the list it
-captured, and a list nested deeper than 64 levels stays shared at the tail.
-Numbers, strings, and lists/dicts within that depth arrive as independent
-copies. Buffers and text builders are copied too (#1148/#1153). Handles stay shared, and so does what a sent closure captured: do not mutate that concurrently from sender and receiver. `docs/reference/CONCURRENCY.md` measures the list.
+**Thread safety** — Spawn arguments, messages, returned values and
+thrown payloads cross OS threads by copy. Handles name the same resource.
+Closures retain bindings, but a foreign container access raises `value`.
+A transfer that would share mutable storage beyond the depth limit also
+raises. See [Concurrency](CONCURRENCY.md) for the ownership rules.
 
 ## Spatial Queries
 

@@ -189,6 +189,12 @@ The positions and counts of `char_at`, slice bounds, `get_at`, `set_at`,
 (N5). So do handle fields, bytecode ABI/counts/bytes, sandbox limits and numeric
 exit codes. Integral floats are accepted; fractions and values outside the
 receiving C type raise `value` before indexing or effects.
+`null` alone denotes absence. `coalesce` keeps empty strings, and
+`env_get` distinguishes an unset name from an empty value. Channel
+receives return `[ok, value]`, including `[true, null]` for a sent null.
+Use copied spawn arguments, messages or join results to transfer mutable
+containers. Access from a different thread raises a `value` error.
+
 `recv_timeout` rounds milliseconds half away from zero and raises beyond the
 C long range, with no one-year cap. `usleep` rounds microseconds and raises
 beyond the C int range. `record_history` returns its previous flag as an int;
@@ -879,7 +885,7 @@ spawn of [(v) => send of [ch, v * 2], 21]
 print of (recv of ch)
 ```
 ```output
-42
+[true, 42]
 ```
 
 Channel messages and joined/task results deep-copy ordinary values, including
