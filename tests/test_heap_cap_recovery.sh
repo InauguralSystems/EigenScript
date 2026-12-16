@@ -141,9 +141,16 @@ block=$(printf '%*s' 8192 '' | tr ' ' k)
 # extensions add about 34 KB) shorten them by that much, at about 150
 # bytes a node, so the setup outside the try still fits under the cap.
 echo 'x is 1' > "$d/empty.eigs"
-base0=$(EIGS_ALLOC_STATS=1 "$bin" "$d/empty.eigs" 2>&1 | sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p')
+out=$(EIGS_ALLOC_STATS=1 "$bin" "$d/empty.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "startup footprint probe"
+base0=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
+if [ "$rc" -ne 0 ] || [ -z "$base0" ]; then
+    printf 'FAIL: startup footprint probe (rc=%d)\n%s\n' "$rc" "$out"
+    exit 1
+fi
 startup=0
-[ -n "$base0" ] && [ "$base0" -gt 165240 ] && startup=$(( (base0 - 165240 + 149) / 150 ))
+[ "$base0" -gt 165240 ] && startup=$(( (base0 - 165240 + 149) / 150 ))
 for shape in retry keep nested handler; do
     nodes=25000
     [ "$shape" = retry ] && nodes=25542
