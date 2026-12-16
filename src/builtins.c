@@ -5362,47 +5362,37 @@ static void wake_channels_for_exit(EigsState *st) {
     pthread_mutex_unlock(&st->handle_mutex);
 }
 
-/* Check the visible pair against the private identity even when it
- * names another live channel. */
-static Channel* get_channel_why(Value *v, int *why, int *out_id, const char *who) {
-    *why = HANDLE_CLAIM_BADVALUE;
-    *out_id = 0;
+/* Validate the tag and private identity before consulting the table.
+ * Only a valid handle can report a missing channel as closed. */
+static Channel *get_channel_why(Value *v, const char *who, int missing_is_closed) {
     if (!has_handle_tag(v, HANDLE_CHANNEL)) {
         rt_error(EK_TYPE, 0, "%s: expected a tagged channel handle from channel", who);
         return NULL;
     }
     EIGS_VIEW(view_v_channel_id);
     Value *cv = dict_get_view(v, "_channel_id", &view_v_channel_id);
-    if (!cv || !val_is_number(cv)) return NULL;
-    *out_id = builtin_c_int(cv, who);
+    int id = cv && val_is_number(cv) ? builtin_c_int(cv, who) : 0;
     EIGS_VIEW(view_v_channel_gen);
     Value *gv = dict_get_view(v, "_channel_gen", &view_v_channel_gen);
     int64_t gen = 0;
     if (gv && val_is_number(gv)) eigs_int_arg_range(gv, 0, UINT32_MAX, &gen, who);
     if (g_has_error) return NULL;
-    if (!channel_identity_matches(v, *out_id, EIGS_NARROW(uint32_t, gen))) {
-        *why = HANDLE_CLAIM_STALE;
-        return NULL;
+    int why = HANDLE_CLAIM_STALE;
+    if (channel_identity_matches(v, id, EIGS_NARROW(uint32_t, gen))) {
+        Channel *ch = (Channel *)handle_lookup(id, EIGS_NARROW(uint32_t, gen), HANDLE_CHANNEL, &why);
+        if (ch || missing_is_closed) return ch;
     }
-    return (Channel*)handle_lookup(*out_id, EIGS_NARROW(uint32_t, gen), HANDLE_CHANNEL, why);
+    handle_raise_unresolved(who, "channel", id, why, "closed");
+    return NULL;
 }
 
-/* A missing channel counts as closed for channel_closed. Provenance and
- * conversion errors still propagate through the shared resolver. */
+/* Only channel_closed can answer a failed table lookup with true. */
 static Channel *get_channel(Value *arg) {
-    int why = 0, id = 0;
-    return get_channel_why(arg, &why, &id, "channel_closed");
+    return get_channel_why(arg, "channel_closed", 1);
 }
 
-/* ROUND 2 (#1146 G2/G3): resolve or RAISE, in the shared wording. Every
- * channel builtin that consumes a handle goes through this; the refusals used
- * to be five hand-written copies of "<who>: invalid channel", which could not
- * tell a stale handle from one that was never valid. */
-static Channel* channel_arg(Value *v, const char *who) {
-    int why = 0, id = 0;
-    Channel *ch = get_channel_why(v, &why, &id, who);
-    if (!ch && !g_has_error) handle_raise_unresolved(who, "channel", id, why, "closed");
-    return ch;
+static Channel *channel_arg(Value *v, const char *who) {
+    return get_channel_why(v, who, 0);
 }
 
 /* On Linux (and most other POSIX targets) use CLOCK_MONOTONIC for the

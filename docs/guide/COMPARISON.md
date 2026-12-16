@@ -854,9 +854,12 @@ remain data. Without tracing, the catch receives the original payload.
 All task and channel operations require tagged handles from `task_spawn`,
 `task_self` or `channel`. Arithmetic results, literal zero and rebuilt
 dictionaries raise `type_mismatch` before lookup. To address main, save
-its `task_self` result. Editing a channel's visible ID or generation cannot
-redirect the handle. An uncaught error in main stops the evaluation without
-running outstanding cooperative tasks.
+its `task_self` result. If the visible channel ID or generation differs
+from the handle's private identity, channel operations including
+`channel_closed` raise `value` with `stale channel handle`. For a valid
+handle to a reclaimed channel, `channel_closed` returns `true`.
+An uncaught error in main stops the evaluation without running
+outstanding cooperative tasks.
 
 EigenScript's trace replay identifies script workers by their parent and that
 parent's spawn occurrence. Independent embedding threads use host-provided

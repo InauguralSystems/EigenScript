@@ -1,0 +1,1 @@
+- `channel_closed` raises `stale channel handle` when the visible slot or generation no longer matches the tagged channel.

@@ -453,9 +453,9 @@ else
 fi
 
 # 7. ROUND 2 / G3: the same chokepoint for CHANNELS, plus the ONE declared
-#    non-raising consumer. `channel_closed`'s documented ANSWER for an unknown
-#    or reclaimed channel is 1 (#971 Phase D), so it is the single caller of
-#    the non-raising form — named here, not left as a hole.
+#    exception for a missing table entry. Only channel_closed treats a
+#    reclaimed channel as closed. Both wrappers reject identity edits
+#    through the same resolver before table lookup.
 CHAN_SITES="builtin_send builtin_recv builtin_try_recv builtin_recv_timeout \
 builtin_close_channel"
 CHAN_DECLARED=5
@@ -496,7 +496,7 @@ fi
 #    wordings for one condition start.
 raise_def=$(grep -c '^void handle_raise_unresolved(' "$ES_C" || true)
 raise_calls=$(grep -c 'handle_raise_unresolved(' "$BI_C" "$STORE_C" 2>/dev/null | awk -F: '{n+=$2} END{print n+0}')
-RAISE_CALLS_DECLARED=4   # thread_join, task resolve, channel_arg, store_arg
+RAISE_CALLS_DECLARED=4   # thread_join, task resolve, get_channel_why, store_arg
 # The format STRING, not the rt_error line: the call spans several lines, so a
 # line-anchored grep for `rt_error(.*stale` counts zero and the row would pass
 # vacuously (caught here, on this row's first run).

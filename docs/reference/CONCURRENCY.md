@@ -416,21 +416,17 @@ generation and slot must match the private identity of the tagged channel.
 Editing the visible fields cannot redirect it. A rebuilt dictionary raises
 `type_mismatch` before lookup in every channel operation.
 
-**A refusal says WHICH failure it is, in one vocabulary.** Every kind routes
-through one formatter (`handle_raise_unresolved`), so the four answers read the
-same whether the handle named a thread, a channel or a store:
+**Handle refusals.** Channel operations check the tag before lookup.
+An edited slot or generation raises a `value` error (`stale channel handle`)
+even for `channel_closed`. A valid handle to a reclaimed channel still
+counts as closed.
 
 | condition | message |
 |---|---|
 | the slot was released | `thread_join: thread handle 1 has already been joined` · `store_get: store handle 1 has already been closed` |
 | the slot holds something else now | `store_get: stale store handle (slot 1 no longer holds the store this handle names)` |
 | the slot holds another kind | `recv: handle 1 is not a channel handle` |
-| not a handle at all | `send: invalid channel` |
-
-The wording matters because the first three used to be one word. A stale
-channel handle was refused with `send: invalid channel` — a refusal, which is
-the bar, but indistinguishable from a handle that was never valid, and a user
-debugging a recycled handle needs to be told it was recycled.
+| not a handle at all | `type_mismatch` with `send: expected a tagged channel handle from channel` |
 
 **Every store builtin refuses a handle it cannot resolve.** `store_get`,
 `store_query`, `store_count`, `store_collections` readers included — not just

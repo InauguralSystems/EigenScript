@@ -345,7 +345,13 @@ static void test_fenv_boundary(void) {
 /* Async abort seam: the flag a signal handler (standing in for an OS
  * keyboard IRQ / ctrl-c) sets while an eval is running. */
 static volatile int g_abort = 0;
-static void abort_alarm(int sig) { (void)sig; g_abort = 1; }
+/* A worker can consume the abort flag before the host sees the result. */
+static volatile sig_atomic_t alarm_fired = 0;
+static void abort_alarm(int sig) {
+    (void)sig;
+    alarm_fired = 1;
+    g_abort = 1;
+}
 static void arm_abort_timer_ms(long ms) {
     struct itimerval it = {{0, 0}, {ms / 1000, (ms % 1000) * 1000}};
     signal(SIGALRM, abort_alarm);
@@ -2662,6 +2668,33 @@ int main(void) {
     eigs_value_release(r);
 
     eigs_close(st);
+    /* After main yields, the scheduler must retire the runnable worker
+     * on the trampoline's error path. Bound a runaway second eval. */
+    st = eigs_open();
+    r = eigs_eval_string(
+        "define forever_worker() as:\n"
+        "    loop while true:\n"
+        "        task_yield of null\n"
+        "pending is task_spawn of forever_worker\n"
+        "task_yield of null\n"
+        "throw of {\"code\": 7}");
+    CHECK(!r && eigs_has_error() && eigs_last_error_line() == 6 &&
+          eigs_last_error_message() && !strcmp(eigs_last_error_message(), "{\"code\": 7}"),
+          "main throw after yielding reaches the host");
+    eigs_value_release(r);
+    eigs_clear_error();
+    alarm_fired = 0;
+    g_abort = 0;
+    eigs_set_abort_flag(&g_abort);
+    arm_abort_timer_ms(2000);
+    r = eigs_eval_string("1 + 1");
+    arm_abort_timer_ms(0);
+    eigs_set_abort_flag(NULL);
+    CHECK(r && eigs_value_as_num(r) == 2 && !eigs_has_error() && !alarm_fired,
+          "next eval after suspended main throws returns 2");
+    eigs_value_release(r);
+    eigs_close(st);
+
     /* Each run owns a fresh handle table, so replay starts without any
      * outstanding resources from recording. */
     g_tape_len = 0;

@@ -3350,9 +3350,12 @@ remain data. Without tracing, the catch receives the original payload.
 All task and channel operations require tagged handles from `task_spawn`,
 `task_self` or `channel`. Arithmetic results, literal zero and rebuilt
 dictionaries raise `type_mismatch` before lookup. To address main, save
-its `task_self` result. Editing a channel's visible ID or generation cannot
-redirect the handle. An uncaught error in main stops the evaluation without
-running outstanding cooperative tasks.
+its `task_self` result. If the visible channel ID or generation differs
+from the handle's private identity, channel operations including
+`channel_closed` raise `value` with `stale channel handle`. For a valid
+handle to a reclaimed channel, `channel_closed` returns `true`.
+An uncaught error in main stops the evaluation without running
+outstanding cooperative tasks.
 
 Host effects that the tape cannot reconstruct are replay boundaries. In
 particular, `mktemp` raises a catchable filesystem-boundary error before it
@@ -3421,8 +3424,10 @@ fire-and-forget thread's failure is never swallowed into a success exit.
 Joining re-raises the same error kind and message at the join site; catching
 that raise observes the failure and permits exit 0, matching cooperative tasks
 below (#493).
-This covers a builtin spawned directly (`spawn of [recv, 5]` raises
-"invalid channel" on the worker) as well as a function body. An error
+This covers a builtin spawned directly as well as a function body.
+For example, `spawn of [recv, 5]` raises `type_mismatch` on the worker
+with the message `recv: expected a tagged channel handle from channel`.
+An error
 `catch`-ed inside the worker recovers normally (exit 0). A worker's
 `exit of N` is instead a state-wide, uncatchable stop request: the first
 request decides the process status. VM threads observe it at loop back edges
