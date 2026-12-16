@@ -39,6 +39,10 @@ static void task_reap(Task *t);   /* #530 */
 
 typedef struct {
     int   ready[TASK_READY_MAX];  /* circular FIFO of runnable task ids (0=main) */
+    /* Handle slots are shared across OS threads. Remember the generation
+     * registered here so teardown cannot cancel a different scheduler's task
+     * even if a released slot has since been reused. */
+    uint32_t owned_gen[HANDLE_TABLE_SIZE];
     int   rhead, rcount;
     int   current;                /* running task id; 0 = main */
     int   live;                   /* spawned tasks not yet DONE/DEAD */
@@ -138,6 +142,12 @@ void task_sched_thread_free(void) {
 static Task *sched_lookup(TaskScheduler *s, int id) {
     if (id == 0) return &s->main_task;
     return (Task *)handle_lookup_slot(id, HANDLE_TASK);
+}
+
+static Task *sched_owned_task(TaskScheduler *s, int id) {
+    if (!s->owned_gen[id]) return NULL;
+    int why = 0;
+    return (Task *)handle_lookup(id, s->owned_gen[id], HANDLE_TASK, &why);
 }
 
 /* #493: does any worker still carry an uncaught-error death that no task_join
@@ -285,7 +295,10 @@ void task_sched_on_spawn(int id) {
      * tie-break makes the interleaving history-dependent. Spawn order is a
      * pure function of the run. Main is 0 (spawn_counter starts at 1). */
     Task *t = sched_lookup(s, id);
-    if (t) t->spawn_seq = ++s->spawn_counter;
+    if (t) {
+        s->owned_gen[id] = t->hgen;
+        t->spawn_seq = ++s->spawn_counter;
+    }
     sched_ready_push(s, id);
 }
 
@@ -492,7 +505,7 @@ int task_do_kill(int tid) {
         t->error_value = ev;
     }
     for (int i = 1; i < HANDLE_TABLE_SIZE; i++) {
-        Task *w = (Task *)handle_lookup_slot(i, HANDLE_TASK);
+        Task *w = sched_owned_task(s, i);
         if (w && w->state == TASK_SUSPENDED && w->join_target == tid &&
             w->join_target_gen == t->hgen)
             sched_ready_push(s, w->id);
@@ -578,9 +591,8 @@ static Value *task_start(Task *t) {
 /* Record a task that just finished (returned or errored) and wake any joiner
  * blocked on it. `r` is the value vm_run returned (NULL on suspend — not this
  * path). g_has_error distinguishes a normal end from an uncaught error. */
-/* #530: release a task's handle slot and free the struct. Only for tasks
- * nobody will join (detached) — a reaped id reads as unknown afterwards
- * (task_alive 0, task_join null) and the slot is immediately reusable. */
+/* Release detached tasks and workers retired when an evaluation stops.
+ * A reaped id reads as unknown and its slot is immediately reusable. */
 static void task_reap(Task *t) {
     int id = t->id;
     uint32_t gen = t->hgen;
@@ -716,7 +728,7 @@ static void sched_finish(TaskScheduler *s, Task *t, Value *r) {
     /* Wake every task blocked on this one: enqueue it; on resume the join
      * builtin's placeholder gets overwritten with our result (or re-raise). */
     for (int i = 1; i < HANDLE_TABLE_SIZE; i++) {
-        Task *w = (Task *)handle_lookup_slot(i, HANDLE_TASK);
+        Task *w = sched_owned_task(s, i);
         if (w && w->state == TASK_SUSPENDED && w->join_target == t->id &&
             w->join_target_gen == t->hgen)
             sched_ready_push(s, w->id);
@@ -788,29 +800,28 @@ static Value *sched_fatal_stop(TaskScheduler *s, Task *stopped, Value *r) {
     return make_null();
 }
 
-/* `exit` is not a task failure. Its thread/state latch already carries the
- * requested status; stop scheduling immediately and retire every task owned
- * by this evaluation. Keep the thread-local signal for the host boundary;
- * the next outermost embedded evaluation clears it before executing. */
-static Value *sched_exit_stop(TaskScheduler *s, Value *r) {
+/* An exit request or uncaught main error ends this evaluation. Retire
+ * live workers without running them, including on a later host call.
+ * Leave the thread-local diagnostic and any exit status for the caller. */
+static Value *sched_stop_evaluation(TaskScheduler *s, Value *r) {
     if (r) val_decref(r);
     s->current = 0;   /* task_do_kill refuses to retire the current task. */
-    /* An exit stops the whole evaluation, not only its requesting slice.
+    /* The stop applies to the whole evaluation.
      * Retire every still-live task through the ordinary kill + reap paths:
      * those paths already remove scheduler claims, drain mailboxes/slices,
      * release environments and finally release the generation-checked
      * handle. Completed tasks from earlier evaluations remain joinable. */
     for (int id = 1; id < HANDLE_TABLE_SIZE; id++) {
-        Task *live = sched_lookup(s, id);
+        Task *live = sched_owned_task(s, id);
         if (!live || live->state == TASK_DONE || live->state == TASK_DEAD)
             continue;
         if (!task_do_kill(id)) continue;
         /* A detached victim is reaped by task_do_kill itself. */
-        Task *dead = sched_lookup(s, id);
+        Task *dead = sched_owned_task(s, id);
         if (dead) task_reap(dead);
     }
     sched_main_abandon(s);
-    /* Exit unwinds TRY_BEGIN frames without executing TRY_END. All slices in
+    /* A stop can unwind TRY_BEGIN frames without executing TRY_END. All slices in
      * this evaluation are abandoned, so none of their aggregate counts may
      * leak into the next host unit. Later teardown subtracts defensively and
      * clamps at zero. */
@@ -884,8 +895,9 @@ static Value *scheduler_trampoline(TaskScheduler *s) {
                 if (s->main_task.has_error) {
                     g_error_value = s->main_task.error_value;
                     s->main_task.error_value = NULL;
+                    s->main_task.has_error = 0;
                     g_has_error = 1;
-                    return make_null();
+                    return sched_stop_evaluation(s, NULL);
                 }
                 Value *r = s->main_task.result;
                 s->main_task.result = NULL;
@@ -958,7 +970,7 @@ static Value *scheduler_trampoline(TaskScheduler *s) {
         /* #1806: exit from any cooperative task stops the evaluation at that
          * call.  Never feed its unwind through sched_finish as an uncaught
          * task error, and never run another ready slice. */
-        if (g_exit_requested) return sched_exit_stop(s, r);
+        if (g_exit_requested) return sched_stop_evaluation(s, r);
 
         if (t->state == TASK_SUSPENDED) {
             /* It suspended again. task_yield → re-enqueue; task_join → stay
@@ -981,50 +993,22 @@ static Value *scheduler_trampoline(TaskScheduler *s) {
     if (s->main_task.has_error) {
         g_error_value = s->main_task.error_value;
         s->main_task.error_value = NULL;
+        s->main_task.has_error = 0;
         g_has_error = 1;
-        return make_null();
+        return sched_stop_evaluation(s, NULL);
     }
     Value *r = s->main_task.result;
     s->main_task.result = NULL;
     return r ? r : make_null();
 }
-/* Workers run with the same thread-local diagnostic as main. Move the
- * pending throw out of their reach during the exit drain, including its
- * display fields (an arbitrary thrown value need not describe itself).
- * Allocate only on failure so the VM entry stack stays small. */
-static Value *drain_after_error(TaskScheduler *s) {
-    struct MainError {
-        char display[sizeof g_error_msg], raw[sizeof g_error_raw], file[sizeof g_error_file];
-    } *saved = xmalloc(sizeof *saved);
-    memcpy(saved->display, g_error_msg, sizeof g_error_msg);
-    memcpy(saved->raw, g_error_raw, sizeof g_error_raw);
-    memcpy(saved->file, g_error_file, sizeof g_error_file);
-    int kind = g_error_kind, line = g_error_line, pending = g_error_print_pending;
-    Value *payload = g_error_value;
-    g_error_value = NULL;
-    g_has_error = g_error_print_pending = 0;
-    Value *result = scheduler_trampoline(s);
-    eigs_clear_error_value();
-    g_error_value = payload;
-    g_error_kind = kind;
-    g_error_line = line;
-    g_error_print_pending = pending;
-    memcpy(g_error_msg, saved->display, sizeof g_error_msg);
-    memcpy(g_error_raw, saved->raw, sizeof g_error_raw);
-    memcpy(g_error_file, saved->file, sizeof g_error_file);
-    free(saved);
-    g_has_error = 1;
-    return result;
-}
-
 /* The one seam the VM hands control to (#744): called by vm_execute_common
  * after the OUTERMOST vm_run returns. Verbatim the tail that used to sit in
  * vm.c — moved here so `TaskScheduler` stays private to this file. With no
  * scheduler armed it returns `r` unchanged.
  *
  * main (task 0) either finished (no task ever blocked) or suspended. If it
- * suspended, its slice is saved; drive the trampoline. If it finished but
- * tasks are still live, drive them too (kill-outstanding at main's end). */
+ * suspended, its slice is saved; drive the trampoline. Only a successful
+ * return may start an exit drain. An uncaught throw belongs to the caller. */
 Value *task_sched_after_outermost(Value *r) {
     TaskScheduler *s = sched_get();
     if (!s) return r;
@@ -1035,6 +1019,7 @@ Value *task_sched_after_outermost(Value *r) {
         goto return_to_main;
     }
     if (!s->active) goto return_to_main;
+    if (g_has_error) return sched_stop_evaluation(s, r);
     if (s->main_task.state == TASK_SUSPENDED) {
         /* main's first suspension happened in the initial vm_run, outside the
          * trampoline — enqueue it now so it resumes round-robin, UNLESS it
@@ -1053,7 +1038,7 @@ Value *task_sched_after_outermost(Value *r) {
         s->main_task.state = TASK_DONE;
         s->main_task.result = r ? val_clone_for_send(r) : NULL;
         if (r) val_decref(r);
-        r = g_has_error ? drain_after_error(s) : scheduler_trampoline(s);
+        r = scheduler_trampoline(s);
     }
 return_to_main:
     /* #1807: scheduler_trampoline leaves current naming the final worker it

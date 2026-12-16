@@ -235,6 +235,10 @@ Historical import records above are already included in the pin.
 | Path | SHA-256 | Ruling | Reason |
 |---|---|---|---|
 | `tests/phase2/builtins/builtins/task_join.branch` | `6448ba7dc1c6eb834c0c496646fabf4250aa706efe02bd6033186d68b3b7c824` | #3097 | Only tagged tasks can be joined. Both arithmetic results raise type_mismatch and the original still joins. |
+| `tests/phase2/builtins/builtins/task_send.branch` | `8d73e1e6a892a299afeaa6a0c3214720746e007801c46ac08029ce73995d1e98` | #3113 | Both arithmetic results lose task provenance. Use the original for success. |
+| `tests/phase2/builtins/builtins/task_kill.branch` | `4bcf8f6b5996abca5a22475e3f18d4236c16bb208adb2243ade21165b6f5d4fc` | #3113 | Both arithmetic results lose task provenance. Use the original for success. |
+| `tests/phase2/builtins/builtins/task_detach.branch` | `af6f59682d06e8b78083aa2891e71e41dcb12c5ee9aeb87368181af22f12da13` | #3113 | Both arithmetic results lose task provenance. Use the original for success. |
+| `tests/phase2/builtins/builtins/task_alive.branch` | `33cf25291d5fcf059bd2ea9b4be94392955e6a606c08546d6d5e93270e15b2fa` | #3113 | Both arithmetic results lose task provenance. Use the original for success. |
 | `tests/phase2/builtins/builtins/max.branch` | `1ca8c1c885cd796015304677d87b4782642d0a79026bd63fd28b67632b25ed9c` | R1.7-D6 | N6 Python repr only; source-bound kinds and per-line bit proof; prior numeric/value rulings retained |
 | `tests/phase2/builtins/builtins/min.branch` | `eee02d9e7cd24809addb54e3c2df45f401134d5c279a7971a87fea26848781bc` | R1.7-D6 | N6 Python repr only; source-bound kinds and per-line bit proof; prior numeric/value rulings retained |
 | `tests/phase2/builtins/builtins/sign_extend.branch` | `fef0a6bd86661ed14b34a320566aba85fca8ce4fb8c5218e2b517bd9dae7b808` | #1896 | low-bit masking: `[2^53+129, 8]` gives `-127` and `[-9223372036854775553, 8]` answers `-1` instead of raising `value`; exactly the decision's two replacements, scenario unchanged |

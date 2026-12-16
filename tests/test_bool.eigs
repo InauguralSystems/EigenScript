@@ -185,9 +185,11 @@ is_bool of [secure_equals of ["a", "a"], "secure_equals"]
 is_bool of [try_parse of "x is 1", "try_parse (valid)"]
 is_bool of [try_parse of "x is is", "try_parse (invalid)"]
 is_bool of [try_parse of "", "try_parse (empty)"]
-is_bool of [task_alive of 987654, "task_alive (unknown id)"]
-is_bool of [task_send of [987654, 1], "task_send (unknown id)"]
-is_bool of [task_kill of 987654, "task_kill (unknown id)"]
+finished_task is task_spawn of (() => 1)
+task_join of finished_task
+is_bool of [task_alive of finished_task, "task_alive (finished task)"]
+is_bool of [task_send of [finished_task, 1], "task_send (finished task)"]
+is_bool of [task_kill of finished_task, "task_kill (finished task)"]
 ch is channel of null
 is_bool of [channel_closed of ch, "channel_closed"]
 is_bool of [file_exists of "lib/test.eigs", "file_exists"]

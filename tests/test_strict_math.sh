@@ -156,7 +156,7 @@ run "SM17 strict leaves valid args alone" 1 0 "1"                          'prin
 # RETURN VALUES, not fail-soft guards, so strict must NOT make them raise.
 # A sed over `return make_float(0)` would have broken both.
 run "SM18 strict: try_parse(bad) still answers false" 1 0 "false"  'print of (try_parse of "!!!")'
-run "SM19 strict: unknown task id still not alive" 1 0 "false" 'print of (task_alive of 99999)'
+run "SM19 strict: main has no worker slot" 1 0 "false" 'print of (task_alive of (task_self of null))'
 
 # --- #971 Phase B: the ELEMENT-type guards -----------------------------------
 # Phase A converted the outer ARITY guards and left the inner element-type
@@ -372,7 +372,7 @@ run "SM70 strict split with a non-string delimiter raises" 1 1 "split: expected 
 run "SM71 strict scan_ints(dict) raises"                1 1 "scan_ints: expected"   'print of (scan_ints of ({"k": 1}))'
 run "SM72 strict buffer(str) raises"                    1 1 "buffer: expected"      'print of (buffer of "x")'
 run "SM73 strict channel_closed(num) raises"            1 1 "channel_closed: expected" 'print of (channel_closed of 42)'
-run "SM74 strict: unknown channel is still closed (true)" 1 0 "true"  'print of (channel_closed of ({"_channel_id": 99999}))'
+run "SM74 strict: rebuilt channel is rejected" 1 1 "expected a tagged channel handle"  'print of (channel_closed of ({"_channel_id": 99999}))'
 run "SM75 strict f64_to_bytes(str) raises"              1 1 "f64_to_bytes: expected" 'print of (f64_to_bytes of "x")'
 run "SM76 strict random_int(bad bounds) raises"         1 1 "random_int: expected" 'print of (random_int of ["a", 3])'
 run "SM77 strict json_build(dict) raises"               1 1 "json_build: expected" 'print of (json_build of ({"a": 1}))'

@@ -260,13 +260,13 @@ stream_write	builtins_host.c	float-producing	-	-	c	-	release	-	-	yes	yes
 subtract	builtins_tensor.c	int-preserving	LOSS	-	b	-	release	-	-	yes	yes
 sum	builtins_tensor.c	int-preserving	LOSS	-	b	-	release	-	-	yes	yes
 tan	builtins.c	float-producing	-	-	c	-	release	-	-	yes	yes
-task_alive	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
-task_detach	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
+task_alive	builtins.c	other	-	-	c	-	release	-	-	yes	yes
+task_detach	builtins.c	other	-	-	c	-	release	-	-	yes	yes
 task_join	builtins.c	other	-	-	c	-	release	-	-	yes	yes
-task_kill	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
+task_kill	builtins.c	other	-	-	c	-	release	-	-	yes	yes
 task_sched_seed	builtins.c	int-requiring	LOSS	-	b	-	release	-	-	yes	yes
 task_self	builtins.c	int-preserving	-	-	b	-	release	-	-	yes	yes
-task_send	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
+task_send	builtins.c	other	-	-	c	-	release	-	-	yes	yes
 task_sleep	builtins.c	other	-	-	c	-	release	-	-	no	no
 task_spawn	builtins.c	int-preserving	-	-	b	-	release	-	-	yes	yes
 tensor_load	builtins_tensor.c	float-producing	-	-	d	-	release	-	-	yes	yes

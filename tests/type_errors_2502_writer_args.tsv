@@ -94,7 +94,7 @@ store_update	arg4:string->number
 str_replace	arg3:string->number
 stream_open	arg2:number->string
 subtract	arg2:list-element->string
-task_send	arg1:number->string
+task_send	arg1:task->number
 tensor_save	arg1:list-element->string
 text_builder_append	NO_WRONG_TYPE
 text_builder_append_line	NO_WRONG_TYPE

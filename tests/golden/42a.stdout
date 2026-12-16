@@ -253,7 +253,7 @@ RESULTS: 223/223 passed, 0 failed (reserved observer forms)
   PASS: SM16 strict type raise is catchable
   PASS: SM17 strict leaves valid args alone
   PASS: SM18 strict: try_parse(bad) still answers false
-  PASS: SM19 strict: unknown task id still not alive
+  PASS: SM19 strict: main has no worker slot
   PASS: SM20 strict contains(list, num) raises
   PASS: SM21 strict char_at(num, i) raises
   PASS: SM22 strict index_of element type raises
@@ -319,7 +319,7 @@ RESULTS: 223/223 passed, 0 failed (reserved observer forms)
   PASS: SM71 strict scan_ints(dict) raises
   PASS: SM72 strict buffer(str) raises
   PASS: SM73 strict channel_closed(num) raises
-  PASS: SM74 strict: unknown channel is still closed (true)
+  PASS: SM74 strict: rebuilt channel is rejected
   PASS: SM75 strict f64_to_bytes(str) raises
   PASS: SM76 strict random_int(bad bounds) raises
   PASS: SM77 strict json_build(dict) raises

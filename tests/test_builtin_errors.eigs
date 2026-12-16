@@ -44,7 +44,7 @@ catch e:
     c6 is 1
     m6 is e
 assert of [c6 == 1, "BE06 send invalid channel caught"]
-assert of [(contains of [m6.message, "invalid channel"]), "BE06 message"]
+assert of [(contains of [m6.message, "expected a tagged channel handle"]), "BE06 message"]
 
 # ---- try_recv: not a channel ----
 c7 is 0
@@ -55,7 +55,7 @@ catch e:
     c7 is 1
     m7 is e
 assert of [c7 == 1, "BE07 try_recv invalid channel caught"]
-assert of [(contains of [m7.message, "invalid channel"]), "BE07 message"]
+assert of [(contains of [m7.message, "expected a tagged channel handle"]), "BE07 message"]
 
 # ---- recv_timeout: not a channel ----
 c8 is 0
@@ -66,7 +66,7 @@ catch e:
     c8 is 1
     m8 is e
 assert of [c8 == 1, "BE08 recv_timeout invalid channel caught"]
-assert of [(contains of [m8.message, "invalid channel"]), "BE08 message"]
+assert of [(contains of [m8.message, "expected a tagged channel handle"]), "BE08 message"]
 
 # ---- dispatch: wrong arity ----
 c9 is 0

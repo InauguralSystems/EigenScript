@@ -13,9 +13,7 @@ tid is task_spawn of worker
 assert_eq of [type of tid, "num", "task_spawn returns a numeric id"]
 assert_eq of [task_alive of tid, true, "a freshly spawned task is alive"]
 
-# --- unknown id is not alive (no crash, no false positive) ---
-assert_eq of [task_alive of 99999, false, "unknown task id is not alive"]
-assert_eq of [task_alive of 0, false, "id 0 (reserved/invalid) is not alive"]
+assert_eq of [task_alive of (task_self of null), false, "main has no worker slot"]
 
 # --- args form: [fn, arg1, ...] spawns and stays alive ---
 define adder(a, b) as:
@@ -136,7 +134,7 @@ define fast() as:
 f1 is task_spawn of fast
 jr is task_join of f1                        # f1 finishes
 assert_eq of [task_send of [f1, 99], false, "send to a finished task drops (returns 0)"]
-assert_eq of [task_send of [88888, 1], false, "send to an unknown task drops (returns 0)"]
+
 
 # --- messages cross the boundary deep-copied (share-nothing) ---
 echo_id is 0
@@ -392,8 +390,8 @@ task_yield of null
 assert_eq of [task_join of _det_t3, null, "self-detached task is reaped at finish"]
 
 # main (task 0) cannot be detached; unknown ids refuse.
-assert_eq of [task_detach of 0, 0, "task_detach of main is refused"]
-assert_eq of [task_detach of 99999, 0, "task_detach of an unknown id is refused"]
+assert_eq of [task_detach of (task_self of null), 0, "task_detach of main is refused"]
+assert_eq of [task_detach of _det_t3, 0, "task_detach of an unknown id is refused"]
 
 # #739 item 3: a task_yield on THIS thread must not suspend another OS thread.
 # The suspend request used to be a plain global while the scheduler it drives

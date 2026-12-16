@@ -77,10 +77,10 @@ for b in recv try_recv recv_timeout exec_capture; do
 done
 
 # 3. Control, no replay at all: an ordinary raise on a direct worker was the
-#    same NULL-VM crash (`recv of 5` -> "invalid channel" -> SIGSEGV).
+#    same NULL-VM crash (`recv of 5` -> "expected a tagged channel handle" -> SIGSEGV).
 printf 'w is spawn of [recv, 5]\nprint of "MARK_END"\n' > "$T/c_raise.eigs"
 run_bounded "$T/c1" "$EIGS" "$T/c_raise.eigs"
-if [ "$RC" = "1" ] && grep -q "invalid channel" "$T/c1" && grep -q MARK_END "$T/c1" && clean "$T/c1"; then ok "uncaught raise on a direct worker, no replay: rc=1, no signal"; else bad "uncaught raise on a direct worker: rc=${RC:-hung}"; head -3 "$T/c1" | sed 's/^/    /'; fi
+if [ "$RC" = "1" ] && grep -q "expected a tagged channel handle" "$T/c1" && grep -q MARK_END "$T/c1" && clean "$T/c1"; then ok "uncaught raise on a direct worker, no replay: rc=1, no signal"; else bad "uncaught raise on a direct worker: rc=${RC:-hung}"; head -3 "$T/c1" | sed 's/^/    /'; fi
 
 # 4. A VAL_FN worker that dies of an uncaught error fails the process (was rc 0
 #    -- the silent-success #493 closed for tasks). Unjoined and joined.
@@ -90,7 +90,7 @@ if [ "$RC" = "1" ] && grep -q MARK_END "$T/c2" && clean "$T/c2"; then ok "VAL_FN
 printf 'define w() as:\n    return recv of 5\nh is spawn of w\nr is thread_join of h\nprint of "MARK_END"\n' > "$T/c_fnj.eigs"
 run_bounded "$T/c3" "$EIGS" "$T/c_fnj.eigs"
 if [ "$RC" = "1" ] && ! grep -q MARK_END "$T/c3" && \
-   grep -q "invalid channel" "$T/c3" && clean "$T/c3"; then
+   grep -q "expected a tagged channel handle" "$T/c3" && clean "$T/c3"; then
     ok "VAL_FN worker uncaught death re-raised by join: rc=1"
 else
     bad "VAL_FN worker uncaught death (joined): rc=${RC:-hung}"

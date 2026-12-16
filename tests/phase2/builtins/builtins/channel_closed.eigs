@@ -9,9 +9,13 @@ id is c["_channel_id"]
 gen is c["_channel_gen"]
 print of (channel_closed of c)
 try:
-    print of ["fraction-answer", channel_closed of {"_channel_id": id + 0.5, "_channel_gen": gen}]
+    c["_channel_id"] is id + 0.5
+    c["_channel_gen"] is gen
+    print of ["fraction-answer", channel_closed of c]
 catch e:
     print of ["id-fraction", e.kind]
-print of (channel_closed of {"_channel_id": id + 0.0, "_channel_gen": gen + 0.0})
+c["_channel_id"] is id + 0.0
+c["_channel_gen"] is gen + 0.0
+print of (channel_closed of c)
 close_channel of c
 print of (channel_closed of c)

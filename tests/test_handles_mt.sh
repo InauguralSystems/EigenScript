@@ -280,15 +280,16 @@ fi
 GEN_SITES="builtins.c:get_channel_why \
 builtins.c:builtin_thread_join \
 builtins.c:task_handle_resolve \
+task.c:sched_owned_task \
 task.c:task_request_join \
 task.c:task_apply_join_result \
 ext_store.c:get_store_why \
 ext_net.c:net_unpack"
-GEN_DECLARED=7
+GEN_DECLARED=8
 # The raw-slot scans, declared by name (a count alone would not say WHICH):
 #   task.c      sched_lookup, task_any_unobserved_error,
-#               sched_wake_sleepers (x2), task_do_kill, sched_finish
-SLOT_DECLARED=6
+#               sched_wake_sleepers (x2)
+SLOT_DECLARED=4
 gen_found=0
 slot_found=0
 for f in "$SRC_DIR"/*.c; do

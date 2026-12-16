@@ -3151,13 +3151,13 @@
   {
     "name": "task_send",
     "args": [
-      "0",
+      "main_id",
       "7"
     ],
-    "setup": "define completed(n) as:\n    return 3\ntask_id is task_spawn of completed",
+    "setup": "main_id is task_self of null\ndefine completed(n) as:\n    return 3\ntask_id is task_spawn of completed",
     "valid_assert": "shape_result == true",
-    "observe": "print of shape_result\ntask_send of [0, 9]\nprint of (task_recv of null)\nprint of (task_recv of null)",
-    "unchanged": "task_send of [0, 9]\nassert of [(task_recv of null) == 9, \"task send enqueued on rejection\"]",
+    "observe": "print of shape_result\ntask_send of [main_id, 9]\nprint of (task_recv of null)\nprint of (task_recv of null)",
+    "unchanged": "task_send of [main_id, 9]\nassert of [(task_recv of null) == 9, \"task send enqueued on rejection\"]",
     "cleanup": "assert of [(task_join of task_id) == 3, \"owned task join\"]",
     "requirements": [],
     "claim": "Finite valid operands and one inert surplus element; successful result plus post-call state compared in fresh processes."

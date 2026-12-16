@@ -1847,13 +1847,13 @@ current state behind several rows:
 | `subtract` | int-preserving | LOSS | - | scalar arm mirrors `-` (overflow raises, (A)) |
 | `sum` | int-preserving | LOSS | - | an all-int input sums exactly, and overflow raises (A); today a guarded double sum |
 | `tan` | float-producing | - | - | Lua math.tan |
-| `task_alive` | int-requiring | - | - | task handle (packed below 2^53, exactness-checked) |
-| `task_detach` | int-requiring | - | - | task handle |
+| `task_alive` | other | - | - | tagged task handle only |
+| `task_detach` | other | - | - | tagged task handle only |
 | `task_join` | other | - | - | tagged task handle only |
-| `task_kill` | int-requiring | - | - | task handle |
+| `task_kill` | other | - | - | tagged task handle only |
 | `task_sched_seed` | int-requiring | LOSS | - | `(int64_t)` of a double |
 | `task_self` | int-preserving | - | - | task handle |
-| `task_send` | int-requiring | - | - | task handle |
+| `task_send` | other | - | - | tagged task handle only |
 | `task_sleep` | other | - | - | milliseconds of virtual time, kept as a float: no C integer conversion, so Q7 does not apply |
 | `task_spawn` | int-preserving | - | - | returns a task handle |
 | `tensor_load` | float-producing | - | - | float tensor; shape ints |

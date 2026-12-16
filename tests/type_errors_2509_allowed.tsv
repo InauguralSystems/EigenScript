@@ -220,14 +220,11 @@ subtract	pos	1	number	subtract of [[1, 2], 0]	ANY: `subtract of [a, b]`
 sum	whole	-	list	sum of []	ANY: `sum of t`
 sum	whole	-	number	sum of 0	ANY: `sum of t`
 tan	whole	-	number	tan of 0	KIND: `tan of x`
-task_alive	whole	-	number	task_alive of 0	ANY: `task_alive of id`
-task_detach	whole	-	number	task_detach of 0	ANY: `task_detach of id`
-task_kill	whole	-	number	task_kill of 0	ANY: `task_kill of id`
 task_sched_seed	whole	-	number	task_sched_seed of 0	KIND: `task_sched_seed of n`
 task_self	whole	-	list	task_self of []	KIND: `task_self of null`
-task_send	pos	1	dict	task_send of [0, {"a": 1}]	ANY: `task_send of [id, value]`
-task_send	pos	1	list	task_send of [0, []]	ANY: `task_send of [id, value]`
-task_send	pos	1	string	task_send of [0, "zz_census_2509"]	ANY: `task_send of [id, value]`
+task_send	pos	1	dict	task_send of [main_id, {"a": 1}]	ANY: `task_send of [id, value]`
+task_send	pos	1	list	task_send of [main_id, []]	ANY: `task_send of [id, value]`
+task_send	pos	1	string	task_send of [main_id, "zz_census_2509"]	ANY: `task_send of [id, value]`
 task_sleep	whole	-	number	task_sleep of 0	KIND: `task_sleep of ticks`
 task_yield	whole	-	list	task_yield of []	KIND: `task_yield of null`
 text_builder_append	pos	1	dict	text_builder_append of [tb, {"a": 1}]	ANY: `text_builder_append of [builder, value]`

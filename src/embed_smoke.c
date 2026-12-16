@@ -1705,7 +1705,13 @@ int main(void) {
                      kind ? kind : "", eigs_last_error_line(), message ? message : "", answer ? answer : "");
             eigs_value_release(r);
             eigs_clear_error();
-            if (!replay && (i == 5 || i == 6 || i == 9)) {
+            if (!replay && i == 9) {
+                /* The failed join escaped main, so this worker never ran. */
+                r = eigs_eval_string("(task_join of task_probe) == null");
+                CHECK(r && eigs_value_as_bool(r), "uncaught main error retires the worker");
+                eigs_value_release(r);
+            }
+            if (!replay && (i == 5 || i == 6)) {
                 r = eigs_eval_string(i == 5 ? "thread_join of thread_probe" : "task_join of task_probe");
                 CHECK(r && eigs_value_as_num(r) == 5, "original worker remains joinable");
                 eigs_value_release(r);
@@ -2368,10 +2374,17 @@ int main(void) {
         st = eigs_open();
         if (mode == 1) eigs_set_trace_sink(tape_sink, NULL);
         if (mode == 2) CHECK(eigs_set_replay_tape(g_tape, g_tape_len, 0), "install task throw tape");
-        r = eigs_eval_string("t is task_spawn of (() => 1)\nthrow of {\"code\": 7}");
+        old_task_ran = 0;
+        eigs_register_function_live("mark_old_task_ran", mark_old_task_ran);
+        r = eigs_eval_string("t is task_spawn of (() => mark_old_task_ran of null)\nthrow of {\"code\": 7}");
         CHECK(!r && eigs_has_error() && eigs_last_error_line() == 2 &&
               eigs_last_error_message() && !strcmp(eigs_last_error_message(), "{\"code\": 7}"),
-              "main throw survives worker drain");
+              "main throw reaches the host");
+        CHECK(!old_task_ran, "no worker runs after the throw");
+        eigs_value_release(r);
+        eigs_clear_error();
+        r = eigs_eval_string("1");
+        CHECK(r && !old_task_ran, "the next evaluation cannot resume abandoned work");
         eigs_value_release(r);
         if (mode == 1) eigs_set_trace_sink(NULL, NULL);
         if (mode == 2) eigs_set_replay_tape(NULL, 0, 0);

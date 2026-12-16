@@ -23,3 +23,13 @@ else
     fi
 fi
 echo ""
+
+check_binary_fingerprint
+TOTAL=$((TOTAL + 1))
+if python3 ../tests/main_error_workers.py; then
+    PASS=$((PASS + 1))
+    echo "  PASS: main errors stop workers live, recording and replaying"
+else
+    FAIL=$((FAIL + 1))
+    echo "  FAIL: worker ran or main error did not stop promptly"
+fi

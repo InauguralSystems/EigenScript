@@ -1,11 +1,12 @@
 # R1.6 behaviour-table probe: task_sched_seed (int-requiring, LOSS; (int64_t) of a double); phase2-exercises: {"int-requiring":["fractional","integral-float-success"],"integral-float-success":{"stdout-line":3}}
+main_id is task_self of null
 define nt(x) as:
     try:
         return num_type of x
     catch e:
         return e.kind
 define worker(i) as:
-    task_send of [0, i]
+    task_send of [main_id, i]
     return i
 define order_for(seed) as:
     task_sched_seed of seed

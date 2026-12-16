@@ -8,16 +8,22 @@ c is channel of null
 id is c["_channel_id"]
 gen is c["_channel_gen"]
 try:
-    send of [{"_channel_id": id + 0.5, "_channel_gen": gen}, 1]
+    c["_channel_id"] is id + 0.5
+    c["_channel_gen"] is gen
+    send of [c, 1]
     print of "id fraction accepted"
 catch e:
     print of ["id-fraction", e.kind]
 try:
-    send of [{"_channel_id": id, "_channel_gen": gen + 0.5}, 2]
+    c["_channel_id"] is id
+    c["_channel_gen"] is gen + 0.5
+    send of [c, 2]
     print of "gen fraction accepted"
 catch e:
     print of ["gen-fraction", e.kind]
-send of [{"_channel_id": id + 0.0, "_channel_gen": gen + 0.0}, 7]
+c["_channel_id"] is id + 0.0
+c["_channel_gen"] is gen + 0.0
+send of [c, 7]
 v is recv of c
 if type of v == "list":
     v is v[1]
