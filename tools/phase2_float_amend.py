@@ -304,6 +304,18 @@ def apply_diagnostic_amendment(root, frozen):
     frozen[path] = after
 
 
+def apply_task_handle_amendment(root, frozen):
+    # The numeric probes now lose task provenance. Keep the successful
+    # join on the original handle and pin both refusals independently.
+    path = BAR + 'task_join.branch'
+    require(frozen[path] == b'["id-fraction", "value"]\n[42, "int"]\nrc=0\n',
+            path + ': unexpected task baseline')
+    frozen[path] = (b'["id-fraction", "type_mismatch"]\n["id-integral", "type_mismatch"]\n'
+                    b'[42, "int"]\nrc=0\n')
+    require(amendments_for(root, [path]).get(path, [])[:2] == [sha(frozen[path]), '#3097'],
+            path + ': tagged task amendment required')
+
+
 def derive(root, observations, output):
     """Compare every gate transcript, against current bytes and the D2 anchor.
 
@@ -324,6 +336,7 @@ def derive(root, observations, output):
     apply_semantic_amendment(root, metadata, frozen)
     apply_sign_extend_amendment(root, metadata, frozen)
     apply_diagnostic_amendment(root, frozen)
+    apply_task_handle_amendment(root, frozen)
     files, current_differences, runs = {}, {}, {}
     for profile in PROFILES:
         directory = directories[profile]
@@ -441,6 +454,7 @@ def load(root, metadata):
     apply_sign_extend_amendment(root, data, frozen)
     apply_fround_semantic_amendment(root, data, frozen)
     apply_diagnostic_amendment(root, frozen)
+    apply_task_handle_amendment(root, frozen)
     for path, entry in files.items():
         old = frozen.get(path)
         require(old is not None and sha(old) == entry['old_sha256'], path + ': old bytes do not match pinned pre-N6 hash')

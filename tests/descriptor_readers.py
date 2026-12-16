@@ -1,6 +1,7 @@
 """Generate a descriptor probe for each binding reader in EIGS_OPCODES."""
 from pathlib import Path
 import sys
+import re
 
 header = (Path(__file__).resolve().parents[1] / "src/vm.h").read_text()
 table = header.split("#define EIGS_OPCODES(X)", 1)[1].split("typedef enum", 1)[0]
@@ -15,9 +16,9 @@ if len(rows) != table.count("X(") or not any(row[1] == "READS" for row in rows):
 call = [op["CLOSURE"], 0, 0, op["CALL"], 0, 0, op["RETURN"]]
 
 
-def descriptor(code):
+def descriptor(code, label="forced"):
     body = [op["NUM_ONE"], op["POP"]] * 3 + code + [op["RETURN_NULL"]]
-    return f'[1, {call}, [], [[{body}, ["x"], [], 0, "probe", ["local_x"]]]]'
+    return f'[1, {call}, [], [[{body}, ["x"], [], 0, "reader_{label}", ["local_x"]]]]'
 
 
 # No compiled question selects x. A question about y opens the observer gate.
@@ -32,6 +33,7 @@ if "--force" in sys.argv:
     code = [op["OBSERVE_VALUE_NAME"], 0, 0, op["RETURN"]]
     print(f'assert of ((vm_run_bytecode of {descriptor(code)}) == ["improving", 0.5, -0.5, -1.0])')
 
+expected = set()
 for name, obs, a, b, c in rows:
     if obs != "READS":
         continue
@@ -48,6 +50,8 @@ for name, obs, a, b, c in rows:
     if operands not in ([binding], ["RAW16", binding]):
         raise ValueError(f"need a descriptor for {name}")
     for kind in ([3, 4, 5] if name.startswith("INTERROGATE_") else [4]):
+        label = f"{name}_{kind}"
+        expected.add("reader_" + label)
         code = []
         if name == "INTERROGATE_NAMED":
             code = [op["GET_NAME"], 0, 0]
@@ -59,7 +63,7 @@ for name, obs, a, b, c in rows:
         code.extend([0, 0, op["RETURN"]])
         print(f"""caught is ""
 try:
-    vm_run_bytecode of {descriptor(code)}
+    vm_run_bytecode of {descriptor(code, label)}
 catch e:
     if e.kind == "value":
         caught is e.message
@@ -67,3 +71,9 @@ assert of [(index_of of [caught, "observer state of {target} is unrecorded"]) >=
         if slot:
             print('assert of [(index_of of [caught, "EIGS_OBS_FORCE"]) < 0, "empty slot advice"]')
 print('print of "DESCRIPTOR_READERS_PASS"')
+
+
+if "--check-jit" in sys.argv:
+    compiled = set(re.findall(r"^\[jit\] compiled (reader_\w+): entry=0 ", sys.stdin.read(), re.M))
+    if not expected or expected - compiled:
+        sys.exit(f"missing compiled readers: {sorted(expected - compiled)}")

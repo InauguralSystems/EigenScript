@@ -222,7 +222,6 @@ sum	whole	-	number	sum of 0	ANY: `sum of t`
 tan	whole	-	number	tan of 0	KIND: `tan of x`
 task_alive	whole	-	number	task_alive of 0	ANY: `task_alive of id`
 task_detach	whole	-	number	task_detach of 0	ANY: `task_detach of id`
-task_join	whole	-	number	task_join of 0	ANY: `task_join of id`
 task_kill	whole	-	number	task_kill of 0	ANY: `task_kill of id`
 task_recv	whole	-	list	task_recv of []	KIND: `task_recv of null`
 task_sched_seed	whole	-	number	task_sched_seed of 0	KIND: `task_sched_seed of n`

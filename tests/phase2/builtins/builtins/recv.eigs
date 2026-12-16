@@ -10,8 +10,11 @@ gen is c["_channel_gen"]
 send of [c, 5]
 send of [c, 6]
 try:
-    print of ["fraction-answer", recv of {"_channel_id": id + 0.5, "_channel_gen": gen}]
+    c["_channel_id"] is id + 0.5
+    print of ["fraction-answer", recv of c]
 catch e:
     print of ["id-fraction", e.kind]
-v is recv of {"_channel_id": id + 0.0, "_channel_gen": gen + 0.0}
+c["_channel_id"] is id + 0.0
+c["_channel_gen"] is gen + 0.0
+v is recv of c
 print of [v, nt of v]

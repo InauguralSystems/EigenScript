@@ -715,7 +715,9 @@ int eigs_set_replay_tape(const char *bytes, size_t len, int strict) {
             return 0;
         }
     }
-    int result = trace_set_replay_mem(bytes, len, strict);
+    TraceRefusal reason = { "trace: cannot allocate replay tape" };
+    int result = trace_set_replay_mem(bytes, len, strict, &reason);
+    if (!result && eigs_current) rt_error(EK_IO, 0, "%s", reason.text);
     embed_fenv_leave(&fenv);
     return result;
 }

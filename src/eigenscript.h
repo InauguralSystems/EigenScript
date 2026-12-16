@@ -1925,6 +1925,9 @@ static inline Value *mark_handle(Value *v, HandleType type) {
     v->handle_kind = EIGS_NARROW(unsigned char, type + 1);
     return v;
 }
+static inline int has_handle_tag(const Value *v, HandleType type) {
+    return v && v->handle_kind == type + 1;
+}
 void recycle_intermediate(Value *v);
 Value* make_str(const char *s);
 Value *make_bytes(int count, const void *source);

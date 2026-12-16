@@ -1,0 +1,1 @@
+- `task_join` and `recv` require tagged handles. Rebuilt numbers and dictionaries raise `type_mismatch`. Embedded evaluations retain errors while draining tasks, and replay installation failures report their reason through `eigs_last_error_message()`.
