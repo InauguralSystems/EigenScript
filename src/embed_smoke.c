@@ -735,6 +735,76 @@ static void *unattached_buffer_probe(void *arg) {
     return NULL;
 }
 
+/* #3109: a container pointer the host keeps belongs to the thread that made
+ * it. A callback that runs on a spawn worker cannot hand the owner's list to
+ * that worker (live or recorded registration), mutate it through the
+ * accessors, or read it with eigs_get_global: each raises the owner error,
+ * while the owner thread keeps full use of the same pointer. */
+static EigsValue *g_conf_held;
+static EigsValue *conf_get(EigsValue *arg) {
+    (void)arg;
+    eigs_value_retain(g_conf_held);
+    return g_conf_held;
+}
+static EigsValue *conf_append(EigsValue *arg) {
+    (void)arg;
+    EigsValue *one = eigs_value_new_int(1);
+    int rc = eigs_value_list_append(g_conf_held, one);
+    eigs_value_release(one);
+    return eigs_value_new_int(rc);
+}
+static EigsValue *conf_global(EigsValue *arg) {
+    (void)arg;
+    EigsValue *v = eigs_get_global("conf_list");
+    return v ? v : eigs_value_new_null();
+}
+static void test_host_confinement(void) {
+    eigs_value_release(eigs_eval_string("conf_list is [0]\n"));
+    g_conf_held = eigs_get_global("conf_list");
+    CHECK(g_conf_held != NULL, "#3109 owner reads its global");
+    eigs_register_function_live("conf_get", conf_get);
+    eigs_register_function("conf_get_rec", conf_get);
+    eigs_register_function_live("conf_append", conf_append);
+    eigs_register_function_live("conf_global", conf_global);
+    EigsValue *v = eigs_eval_string(
+        "append of [conf_get of null, 1]\n"
+        "append of [conf_get_rec of null, 2]\n"
+        "conf_append of null\n"
+        "define conf_try(k) as:\n"
+        "    try:\n"
+        "        if k == 0:\n"
+        "            append of [conf_get of null, 9]\n"
+        "        elif k == 1:\n"
+        "            append of [conf_get_rec of null, 9]\n"
+        "        elif k == 2:\n"
+        "            conf_append of null\n"
+        "        else:\n"
+        "            append of [conf_global of null, 9]\n"
+        "        return \"NO-ERROR\"\n"
+        "    catch e:\n"
+        "        return e.kind + \": \" + e.message\n"
+        "conf_out is []\n"
+        "for k in range of 4:\n"
+        "    append of [conf_out, thread_join of (spawn of [conf_try, k])]\n"
+        "conf_out\n");
+    CHECK(v && !eigs_has_error() && eigs_value_list_len(v) == 4,
+          "#3109 confinement program ran");
+    for (int k = 0; v && k < eigs_value_list_len(v); k++) {
+        EigsValue *m = eigs_value_list_get(v, k);
+        const char *s = m ? eigs_value_as_string(m) : NULL;
+        if (!s || !strstr(s, "value: list belongs to owner thread 0")) {
+            fprintf(stderr, "  #3109 row %d: %s\n", k, s ? s : "(null)");
+            CHECK(0, "#3109 host pointer refused on a worker");
+        }
+        eigs_value_release(m);
+    }
+    eigs_value_release(v);
+    CHECK(eigs_value_list_len(g_conf_held) == 4,
+          "#3109 owner appends kept; worker appends refused");
+    eigs_value_release(g_conf_held);
+    g_conf_held = NULL;
+}
+
 int main(void) {
     EigsState *st = eigs_open();
     CHECK(st != NULL, "eigs_open");
@@ -783,6 +853,7 @@ int main(void) {
      * all host controls and sticky flags, including on errors/re-entry. */
     test_fenv_boundary();
     test_embed_int();
+    test_host_confinement();
 
     /* #1394: strictness is state-local embedder configuration. Reuse the
      * one-shot state already keeping the process alive, then create a staged

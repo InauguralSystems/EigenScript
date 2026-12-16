@@ -830,6 +830,28 @@ else
     FAIL=$((FAIL + 1))
 fi
 
+echo "=== constants of a vm_run_bytecode function stay with their owner (#3109) ==="
+# Two workers append through a function whose constant is the parent's list.
+# Both must stop at the owner check, in the interpreter and in the default
+# tier after the owner thread heated the getter into the JIT (workers
+# interpret, #728). Before #3109 the row raced in list_reserve_one and freed
+# the list twice.
+TCR_F="$TESTS_DIR/thread_const_race.eigs"
+for tcr in "short:EIGS_JIT_OFF=1" "short:EIGS_TSAN_TIER=default" \
+           "heated:EIGS_JIT_OFF=1" "heated:EIGS_TSAN_TIER=default"; do
+    tcr_mode=${tcr%%:*}; tcr_env=${tcr#*:}
+    out=$(timeout "$TSAN_RUN_TIMEOUT" setarch -R env "$tcr_env" EIGS_JIT_STATS=1 "$EIGS" "$TCR_F" "$tcr_mode" 2>&1)
+    rc=$?
+    w=$(printf '%s\n' "$out" | grep -c "WARNING: ThreadSanitizer" || true)
+    if [ "$rc" -eq 1 ] && [ "$w" -eq 0 ] && grep -Fq "list belongs to owner thread" <<< "$out"; then
+        echo "  PASS: $tcr_mode ($tcr_env) refused, TSan-clean"; PASS=$((PASS + 1))
+    else
+        echo "  FAIL: $tcr_mode ($tcr_env) rc=$rc warnings=$w"; FAIL=$((FAIL + 1))
+        tsan_report <<< "$out"
+        printf '%s\n' "$out" | grep -v "^ " | head -5
+    fi
+done
+
 seeded_race_row
 misordered_publish_row
 compiler_env_count_hold_row

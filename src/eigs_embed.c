@@ -399,6 +399,8 @@ int eigs_set_global(const char *name, EigsValue *val) {
 EigsValue *eigs_get_global(const char *name) {
     if (!name || !eigs_current || !g_global_env) return NULL;
     if (embed_refuse_reserved("eigs_get_global", name)) return NULL;
+    /* A binding read like any other: env_get_counted applies the owner
+     * check (#3052), so another thread's container raises here. */
     return env_get_counted(g_global_env, name);
 }
 
@@ -469,6 +471,16 @@ static void embed_value_error(ErrKind kind, const char *fmt, ...) {
     rt_error(kind, 0, "%s", msg);
 }
 
+/* #3109: on an attached thread, a container is used only by the thread that
+ * owns it. A spawn worker that runs a host callback reaches this with
+ * pointers the host kept from other threads. Unattached threads keep the
+ * sentinel-only contract (no error channel there). */
+static int embed_foreign(const EigsValue *v) {
+    if (!eigs_current || !v || !value_foreign(v)) return 0;
+    value_require_owner(v);
+    return 1;
+}
+
 int eigs_value_as_bool(EigsValue *v) {
     if (!v || v->type != VAL_BOOL) {
         embed_value_error(EK_TYPE, "eigs_value_as_bool: expected a bool");
@@ -533,11 +545,13 @@ int eigs_value_list_len(EigsValue *v) {
         embed_value_error(EK_TYPE, "eigs_value_list_len: expected a list");
         return 0;
     }
+    if (embed_foreign(v)) return 0;
     return v->data.list.count;
 }
 
 EigsValue *eigs_value_list_get(EigsValue *v, int i) {
     if (!v || v->type != VAL_LIST) return NULL;
+    if (embed_foreign(v)) return NULL;
     if (i < 0 || i >= v->data.list.count) return NULL;
     return list_get_owned(v, i);
 }
@@ -552,11 +566,14 @@ int eigs_value_list_append(EigsValue *v, EigsValue *item) {
         embed_value_error(EK_TYPE, "eigs_value_list_append: expected a non-NULL item");
         return -1;
     }
+    if (embed_foreign(v) ||
+        embed_foreign(item)) return -1;
     return list_append_slot(v, eigs_container_slot(item)) ? 0 : -1;
 }
 
 EigsValue *eigs_value_dict_get(EigsValue *v, const char *k) {
     if (!v || v->type != VAL_DICT || !k) return NULL;
+    if (embed_foreign(v)) return NULL;
     int i = env_hash_find_dict(v, k, env_hash_name(k));
     return i >= 0 ? dict_value_get_owned(v, i) : NULL;
 }
@@ -572,6 +589,8 @@ int eigs_value_dict_set(EigsValue *v, const char *k, EigsValue *val) {
                           !k ? "key" : "value");
         return -1;
     }
+    if (embed_foreign(v) ||
+        embed_foreign(val)) return -1;
     return dict_set(v, k, val) ? 0 : -1;
 }
 
@@ -593,6 +612,7 @@ int eigs_value_buffer_len(EigsValue *v) {
         embed_value_error(EK_TYPE, "eigs_value_buffer_len: expected a buffer");
         return 0;
     }
+    if (embed_foreign(v)) return 0;
     return v->data.buffer.count;
 }
 
@@ -601,6 +621,7 @@ double eigs_value_buffer_get(EigsValue *v, int i) {
         embed_value_error(EK_TYPE, "eigs_value_buffer_get: expected a buffer");
         return 0.0;
     }
+    if (embed_foreign(v)) return 0.0;
     if (i < 0 || i >= v->data.buffer.count) {
         embed_value_error(EK_INDEX,
                            "eigs_value_buffer_get: buffer index %d out of range (length %d)",
@@ -618,6 +639,7 @@ int eigs_value_buffer_set(EigsValue *v, int i, double x) {
         embed_value_error(EK_TYPE, "eigs_value_buffer_set: expected a buffer");
         return -1;
     }
+    if (embed_foreign(v)) return -1;
     if (i < 0 || i >= v->data.buffer.count) {
         embed_value_error(EK_INDEX,
                            "eigs_value_buffer_set: buffer index %d out of range (length %d)",
@@ -776,6 +798,7 @@ static int register_host_function(const char *name, EigsHostFn fn, int record) {
     eigs_obs_enable_runtime();
     eigs_bool_gate_exempt((BuiltinFn)fn);   /* #1637: host functions are not bool-gated */
     Value *bv = make_builtin((BuiltinFn)fn);
+    bv->data.host = 1;
     if (record) bv->data.tape_name = xstrdup(name);
     /* #1388: a registered function joins the builtin layer too, so module
      * code sees it (and the host's own rebinding of the name stays out of

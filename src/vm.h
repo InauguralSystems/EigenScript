@@ -243,6 +243,13 @@ typedef struct EigsChunk {
      * retain every name when it is requested. Tape output is independent. */
     uint8_t  compiler_scanned;
     uint8_t  observer_elided; /* no sampling ops in this read-free unit */
+    /* #3109: 1 iff the pool holds a list, dict, byte buffer, numeric buffer
+     * or text builder that OP_CONST hands to user code. Such a constant
+     * belongs to the thread that built the chunk, and a function value
+     * carries the chunk to any thread, so CONST checks the owner exactly as
+     * a binding read does. The compiler's literal pages are not counted:
+     * they are read only by the INDEX_GET emitted after them. */
+    uint8_t  confined_consts;
 
     uint8_t *code;              /* bytecode array */
     int      code_len;
@@ -642,6 +649,7 @@ void       chunk_incref(EigsChunk *chunk);
 void       chunk_decref(EigsChunk *chunk);
 int        chunk_add_constant(EigsChunk *chunk, Value *val);
 int        chunk_add_constant_positional(EigsChunk *chunk, Value *val);
+int        chunk_add_literal_page(EigsChunk *chunk, Value *page);
 void       chunk_emit(EigsChunk *chunk, uint8_t byte, int line);
 void       chunk_emit_u16(EigsChunk *chunk, uint16_t val, int line);
 void       chunk_emit_u32(EigsChunk *chunk, uint32_t val, int line);

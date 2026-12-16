@@ -709,6 +709,13 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
             if (!v || (op == OP_INT_CONST && v->type != VAL_INT)) {
                 *stop_op = op; *stop_offset = i; break;
             }
+            /* #3109: an embedded pointer would push a container from the
+             * pool with no owner check. Interpret the push instead, so
+             * CASE(CONST) checks the thread. Compiler chunks never set the
+             * flag (their literal pages stay compiled). */
+            if (chunk->confined_consts && value_confinable(v)) {
+                *stop_op = op; *stop_offset = i; break;
+            }
             i += 3; ops++; non_line_ops++;
         } else if (op == OP_GET_LOCAL) {
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }

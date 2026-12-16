@@ -1,0 +1,78 @@
+# #3109: `keys of M` in a worker must not raise because module M exports a
+# container. Names cross threads; the container's value does not.
+import ck_mod
+define names() as:
+    return [keys of ck_mod, len of ck_mod, ck_mod.count]
+define vals() as:
+    try:
+        return values of ck_mod
+    catch e:
+        return e.message
+define field() as:
+    try:
+        return ck_mod.data
+    catch e:
+        return e.message
+define both() as:
+    # names first, then a value read: the names-only sync must not leave a
+    # null where the value read should raise.
+    k is keys of ck_mod
+    try:
+        return [k, ck_mod.data]
+    catch e:
+        return e.message
+define one_view_of(m) as:
+    # One namespace object: keys first, then every value read on THAT object.
+    # (A parameter, not `m is ck_mod`: with the observer gate forced open the
+    # assignment's snapshot reads the values and raises first, #3123.)
+    out is [keys of m]
+    try:
+        append of [out, m.data]
+    catch e:
+        append of [out, e.message]
+    try:
+        append of [out, m["data"]]
+    catch e:
+        append of [out, e.message]
+    try:
+        append of [out, values of m]
+    catch e:
+        append of [out, e.message]
+    ks is []
+    for k in (keys of m):
+        append of [ks, k]
+    append of [out, ks]
+    return out
+define one_view() as:
+    return one_view_of of ck_mod
+define set_data() as:
+    ck_mod.data is [9, 9]
+    return 0
+n is thread_join of (spawn of names)
+assert of [n[0] == ["data", "count"], "worker keys"]
+assert of [n[1] == 2, "worker len"]
+assert of [n[2] == 3, "worker number export"]
+v is thread_join of (spawn of vals)
+assert of [(index_of of [v, "list belongs to owner thread 0"]) >= 0, "worker values raise"]
+f is thread_join of (spawn of field)
+assert of [(index_of of [f, "list belongs to owner thread 0"]) >= 0, "worker field read raises"]
+b is thread_join of (spawn of both)
+assert of [(index_of of [b, "list belongs to owner thread 0"]) >= 0, "field read after keys raises"]
+o is thread_join of (spawn of one_view)
+assert of [o[0] == ["data", "count"], "one view: keys"]
+for j in [1, 2, 3]:
+    assert of [(index_of of [o[j], "list belongs to owner thread 0"]) >= 0, "one view: value read after keys raises"]
+assert of [o[4] == ["data", "count"], "one view: loop over keys"]
+assert of [(keys of ck_mod) == ["data", "count"], "owner keys"]
+assert of [ck_mod.data == [1, 2], "owner reads its export"]
+# A worker rebinds the export to its own list. After the join the main
+# thread lists the names, then the value read raises (no silent null).
+z is thread_join of (spawn of set_data)
+assert of [(keys of ck_mod) == ["data", "count"], "owner keys after worker rebind"]
+got is "no error"
+try:
+    got is ck_mod.data
+catch e:
+    got is e.message
+assert of [(index_of of [got, "accessed by thread 0"]) >= 0, "owner read of a worker's export raises"]
+print of "confine keys: PASS"
