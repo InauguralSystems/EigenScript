@@ -893,6 +893,9 @@ static void conf_test_access(void) {
     eigs_value_release(v);
     eigs_clear_error();
     CHECK(!eigs_set_global("conf_published", conf_channel), "main can replace the binding");
+    v = eigs_get_global("conf_published");
+    CHECK(v == conf_channel && !eigs_has_error(), "main reads back the replacement channel");
+    eigs_value_release(v);
     eigs_register_function_live("conf_view", conf_view);
     v = eigs_eval_string(
         "define conf_views(x) as:\n"
@@ -985,7 +988,7 @@ static EigsValue *conf_global(EigsValue *arg) {
     return v ? v : eigs_value_new_null();
 }
 static void test_host_confinement(EigsState *state) {
-    eigs_value_release(eigs_eval_string("conf_list is [0]\n"));
+    eigs_value_release(eigs_eval_string("conf_list is [867530901]\n"));
     g_conf_held = eigs_get_global("conf_list");
     CHECK(g_conf_held != NULL, "#3109 owner reads its global");
     pthread_t reader;
@@ -1029,6 +1032,23 @@ static void test_host_confinement(EigsState *state) {
         eigs_value_release(m);
     }
     eigs_value_release(v);
+
+    /* Isolate the worker's recorded return. The catch alone cannot tell
+     * whether the recorder already serialized main's list. */
+    g_tape_len = 0;
+    eigs_set_trace_sink(tape_sink, NULL);
+    v = eigs_eval_string("thread_join of (spawn of [conf_try, 1])");
+    eigs_set_trace_sink(NULL, NULL);
+    CHECK(v && eigs_value_as_string(v) &&
+          strstr(eigs_value_as_string(v), "value: list belongs to owner thread 0"),
+          "worker catches the recorded callback's owner error");
+    eigs_value_release(v);
+    CHECK(g_tape_len < sizeof g_tape, "worker tape fits");
+    g_tape[g_tape_len < sizeof g_tape ? g_tape_len : sizeof g_tape - 1] = 0;
+    CHECK(strstr(g_tape, "conf_get_rec=![\"value\", \"list belongs to owner thread 0,"),
+          "recorded callback tapes the owner raise");
+    CHECK(!strstr(g_tape, "867530901"), "main's list contents stay off the tape");
+    g_tape_len = 0;
     CHECK(eigs_value_list_len(g_conf_held) == 4,
           "#3109 owner appends kept; worker appends refused");
     eigs_value_release(g_conf_held);
