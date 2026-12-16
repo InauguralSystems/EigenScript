@@ -6,8 +6,9 @@
   random keys. A `EIGS_TRACE` tape file is created with mode 0600 (an existing
   file is narrowed to 0600), and its `V` header holds an all-zero placeholder
   until the recording closes, so the recorded program cannot read the live key
-  from its own tape. A tape on a pipe, or one whose process died first, keeps
-  the placeholder and still replays exactly. Embedding hosts can supply the key
+  from its own tape. A complete pipe recording replays with the
+  placeholder key. A killed recording missing its end record is rejected
+  in both replay modes. Embedding hosts can supply the key
   with `eigs_set_hash_key`; the freestanding profile requires it. An entropy
-  failure makes `eigs_open`/`eigs_state_new` return NULL and the CLI exit 1
+  failure makes `eigs_open`/`eigs_state_new` return NULL and CLI script startup exit 1
   instead of calling `abort()`.

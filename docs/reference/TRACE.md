@@ -872,9 +872,13 @@ existing regular file is narrowed to 0600 before recording (#3112). While the
 program runs, the header's key field holds 32 zeros; `trace_shutdown` (normal
 exit, `exit`, or an error exit) writes the real key over them in place. A
 program therefore cannot read its live key from its own tape, through a file
-builtin or a subprocess. A tape written to a pipe or device, or one whose
-process was killed before shutdown, keeps the zeros and replays under the
-all-zero key, with identical output. An embedding sink receives the live key
+builtin or a subprocess. A complete tape written to a pipe or device
+replays under the all-zero key. A process killed before shutdown leaves the
+placeholder in place. Without an end record, both strict and non-strict
+replay reject the cut session with status 3, regardless of the key.
+Use a fresh path in a private directory. Narrowing an existing file's mode
+cannot revoke access through descriptors already open for reading.
+An embedding sink receives the live key
 in its header at once: the host owns those bytes. Keep finished tapes private
 all the same; they hold everything the program read.
 

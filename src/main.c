@@ -205,13 +205,6 @@ int main(int argc, char **argv) {
     if (getenv("EIGS_TSAN_COMPILER_ENV_COUNT_CONTROL"))
         return tsan_compiler_env_count_control();
 #endif
-    /* #3112: fix the process hash key before anything can hash a name (the
-     * lint, fmt, step and dump modes below included). A missing entropy
-     * source is a startup error with a message, not an abort. */
-    if (eigs_hash_key_ensure() != 0) {
-        fprintf(stderr, "eigenscript: cannot initialize hashing: no entropy from /dev/urandom\n");
-        return 1;
-    }
     /* EIGS_SEED_RANDOM=<integer> (#2120): seed the shared random stream before
      * any program code runs, through seed_random's own path, so every run with
      * one value draws one sequence (differential testing, reproduction). A
@@ -320,6 +313,13 @@ int main(int argc, char **argv) {
             "Docs: https://github.com/InauguralSystems/EigenScript\n",
             EIGENSCRIPT_VERSION);
         return 0;
+    }
+
+    /* Pure queries above need no entropy. Establish the key before
+     * runtime setup, including the early lint, fmt, step and dump paths. */
+    if (eigs_hash_key_ensure() != 0) {
+        fprintf(stderr, "eigenscript: cannot initialize hashing: no entropy from /dev/urandom\n");
+        return 1;
     }
 
     /* #413 --bundle: pure file I/O — copies our own binary and appends
