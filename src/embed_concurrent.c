@@ -388,13 +388,23 @@ static int tape_fields(const char *p) {
     return fields;
 }
 
+static int valid_key_field(const char *s, size_t len) {
+    if (len != 32) return 0;
+    for (size_t i = 0; i < len; i++)
+        if (!(s[i] >= '0' && s[i] <= '9') && !(s[i] >= 'a' && s[i] <= 'f')) return 0;
+    return 1;
+}
+
 /* Grammar from docs/reference/TRACE.md. Every pattern is anchored to the WHOLE line
  * and describes EXACTLY one record; two records glued by a tear are
  * malformed. Returns 1 if the line is a well-formed record. */
 static int tape_line_ok(const char *line) {
     if (!line || !line[0]) return 0;
-    if (line[0] == 'V' && line[1] == ' ')       /* V <format> <version> */
-        return tape_fields(line + 2) == 2 && !tape_glued(line);
+    if (line[0] == 'V' && line[1] == ' ') {
+        const char *field = strrchr(line, ' ') + 1;
+        return tape_fields(line + 2) == 3 && !tape_glued(line) &&
+               valid_key_field(field, strlen(field));
+    }
     const char *body = line + 2;
     if (strchr("BLASN", line[0]) && line[1] == ' ') {
         if (*body < '0' || *body > '9') return 0;
@@ -1071,7 +1081,7 @@ static void test_concurrent_close(void) {
  * so a sink embedder has no tail. This case MEASURES that instead of
  * asserting it: two forked children run the identical program through the
  * identical sink, one tearing down properly and one falling out of main(),
- * and their byte streams must be identical.
+ * and only their independently drawn dictionary keys may differ.
  *
  * Runs FIRST, before any thread is created: fork() in a process with live
  * sibling threads can inherit a held lock. */
@@ -1152,7 +1162,14 @@ static long tail_run(int close_first, char **out) {
  * REAL one instead of a re-implementation of it (mechanical-gates §99). */
 static int tail_streams_identical(const char *a, long na,
                                   const char *b, long nb) {
-    return na == nb && na > 0 && memcmp(a, b, EIGS_NARROW(size_t, na)) == 0;
+    if (na != nb || na <= 0) return 0;
+    size_t n = EIGS_NARROW(size_t, na);
+    const char *nl = memchr(a, '\n', n);
+    if (!nl || nl - a < 33 || a[0] != 'V' || nl[-33] != ' ') return 0;
+    size_t prefix = EIGS_NARROW(size_t, nl - a - 32);
+    return memcmp(a, b, prefix) == 0 &&
+           valid_key_field(a + prefix, 32) && valid_key_field(b + prefix, 32) &&
+           memcmp(nl, b + prefix + 32, n - prefix - 32) == 0;
 }
 
 /* #2487: a host can replay its journal even after leaving without
@@ -1201,7 +1218,7 @@ static void test_exit_tail_not_lost(void) {
               "(>=100 well-formed records)");
         check(tail_streams_identical(closed, nc, leaked, nl),
               "exit-tail: a sink embedder that exits without eigs_close "
-              "loses NOTHING (byte-identical streams)");
+              "loses no bytes after the private header key");
         check(tail_replay(leaked, EIGS_NARROW(size_t, nl), 0, 0),
               "exit-tail: the exiting host's journal installs and replays");
         check(tail_replay(leaked, EIGS_NARROW(size_t, nl), 1, 0),

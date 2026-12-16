@@ -808,7 +808,8 @@ The contract now:
   tail**: every record reaches the sink inside the call that emitted it,
   so a host that exits without `eigs_close`/`eigs_trace_shutdown` loses
   nothing (measured by the `exit-tail` case — two forked children, one
-  tearing down and one falling out of `main()`, byte-identical streams).
+  tearing down and one falling out of `main()`, identical streams except
+  for their independent dictionary keys).
   The `atexit(trace_shutdown)` in `trace_init` is the **CLI's** flush of
   the FILE tape's staging buffer and nothing else; `trace_init` has one
   caller in the tree, `src/main.c`, so no embedder ever reaches it.
