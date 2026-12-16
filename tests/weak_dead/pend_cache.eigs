@@ -1,0 +1,13 @@
+define hold(x) as:
+    local f is () => x
+    return f
+r is {"k": 1}
+h is weak_ref of r
+g is hold of r
+i is 0
+loop while i < 30:
+    if weak_get of h:
+        i is i + 1
+r is null
+g is null
+print of ["pend_cache", weak_get of h]

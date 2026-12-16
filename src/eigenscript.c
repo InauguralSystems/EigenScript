@@ -2413,6 +2413,7 @@ static void identity_drop(Value *v) {
             st->weak_checked_slot = 0;
     }
     if (--id->owners == 0) {
+        gc_weak_witness_free(id);
         id->next_free = st->first_free_identity;
         st->first_free_identity = v->identity_slot;
     }
@@ -6720,6 +6721,266 @@ int gc_weak_live_baseline(void) {
         for (int i = 0; i <= u->mask; i++) u->table[i] = -1;
     }
     return 1;
+}
+
+/* ---- #3116: weak-read witnesses -------------------------------------------
+ * Rule. A weak read returns its target without a collection when, at this
+ * read, it follows a chain of counted edges (rows of GC_EDGE_TABLE) from a
+ * root the runtime holds outside the heap to the target:
+ *   - the env or fn_env of an active VM frame,
+ *   - the global env,
+ *   - the env or namespace dict of a cached module,
+ *   - the run env or a saved frame env of a cooperative task.
+ * Each of those carries a reference the collector cannot account to a heap
+ * node (or, for the global env, is never a node), so a full collection treats
+ * it as external and marks everything reachable from it. A node on such a
+ * chain therefore survives gc_collect_cycles, and returning the target equals
+ * collect-then-read, the 2d96b12a semantics. When no chain is found the read
+ * falls back to gc_weak_live_baseline and then to a collection.
+ *
+ * Cost. The chain is kept on the identity as a root descriptor plus one
+ * (row, index) step per edge. The next read follows the same steps on
+ * whatever the slots hold now and checks that it ends at the target, so a
+ * read costs O(steps) whatever the program dropped or allocated since: it
+ * never walks a graph. Only when the steps no longer end at the target (the
+ * target moved, or the reader runs at another frame depth) does the read
+ * search again: a breadth-first search from the roots that stops at the
+ * target. Chunk edges are never followed: they lead only to chunks and to
+ * parked call envs, which hold no values a target can sit in.
+ *
+ * A miss is remembered: after a search that finds no chain, the next
+ * 1, 2, 4, ... reads (capped) skip the search and go straight to the
+ * fallback, so a target held only by some other root does not pay a search
+ * per read. All decisions depend only on the heap's shape and the read
+ * count, so record and replay take the same branches. */
+enum { WR_FRAME = 1, WR_GLOBAL, WR_MODULE, WR_TASK };
+typedef struct { uint8_t row; int32_t idx; } WeakStep;
+typedef struct WeakWitness {
+    uint8_t root_kind;
+    int32_t root_a, root_b;    /* frame/module/task slot, which entry */
+    uint32_t root_gen;         /* task handle generation */
+    int len, cap, valid;
+    WeakStep *steps;
+    uint32_t skip, backoff;    /* searches skipped after a miss */
+} WeakWitness;
+#define WEAK_BACKOFF_MAX 4096u
+
+void gc_weak_witness_free(ObjectIdentity *id) {
+    if (!id->witness) return;
+    free(id->witness->steps);
+    free(id->witness);
+    id->witness = NULL;
+}
+
+/* The child on edge (row, idx) of a node, generated from GC_EDGE_TABLE so
+ * it cannot drift from the collector's edges. Rows are numbered in table
+ * order. Returns 0 if the row does not belong to the node, the index is out
+ * of range, the slot holds no node, or the child is a chunk. */
+#define GC_EDGE_AT(GUARD, COUNT, CHILD, CHILD_KIND, IS_NODE, CLEAR,           \
+                   _x1, _x2, _x3)                                             \
+    if (_row == want_row) {                                                   \
+        if (!(GUARD)) return 0;                                               \
+        int _i = idx;                                                         \
+        if (_i < 0 || _i >= (COUNT) || !(IS_NODE)) return 0;                  \
+        if ((CHILD_KIND) == GC_KIND_CHUNK) return 0;                          \
+        *out = (void *)(CHILD);                                               \
+        *out_kind = (CHILD_KIND);                                             \
+        return 1;                                                             \
+    }                                                                         \
+    _row++;
+
+static int gc_edge_at(void *obj, int kind, int want_row, int idx,
+                      void **out, int *out_kind) {
+    int _k = kind;
+    Env *_e = (Env *)obj;
+    EigsChunk *_c = (EigsChunk *)obj;
+    Value *_v = (Value *)obj;
+    int _row = 0;
+    (void)_c;
+    GC_EDGE_TABLE(GC_EDGE_AT, 0, 0, 0)
+    return 0;
+}
+
+/* GC_EDGE_WALK with the row number visible to BODY as _row. */
+#define GC_EDGE_WALK_ROW(GUARD, COUNT, CHILD, CHILD_KIND, IS_NODE, CLEAR,     \
+                         OUT_OBJ, OUT_KIND, BODY)                             \
+    if (GUARD) {                                                              \
+        for (int _i = 0; _i < (COUNT); _i++) {                                \
+            if (IS_NODE) {                                                    \
+                void *OUT_OBJ = (void *)(CHILD);                              \
+                int OUT_KIND = (CHILD_KIND);                                  \
+                BODY                                                          \
+            }                                                                 \
+        }                                                                     \
+    }                                                                         \
+    _row++;
+
+/* Resolve a root descriptor against the runtime as it stands now. */
+static int weak_root_get(int kind, int a, int b, uint32_t gen,
+                         void **out, int *out_kind) {
+    Env *env = NULL;
+    *out_kind = GC_KIND_ENV;
+    switch (kind) {
+    case WR_FRAME:
+        if (!eigs_current->vm || a < 0 || a >= g_vm.frame_count) return 0;
+        env = b ? g_vm.frames[a].fn_env : g_vm.frames[a].env;
+        break;
+    case WR_GLOBAL:
+        env = g_global_env;
+        break;
+    case WR_MODULE: {
+        EigsState *st = eigs_current->state;
+        if (a < 0 || (size_t)a >= st->module_cache_count) return 0;
+        if (b) {
+            *out = st->module_cache[a].dict;
+            *out_kind = GC_KIND_VAL;
+            return *out != NULL;
+        }
+        env = st->module_cache[a].env;
+        break;
+    }
+    case WR_TASK:
+        if (b < 0 || b >= task_weak_root_count(a, gen)) return 0;
+        env = task_weak_root(a, gen, b);
+        break;
+    default:
+        return 0;
+    }
+    *out = env;
+    return env != NULL;
+}
+
+static int weak_witness_follow(const WeakWitness *w, Value *target) {
+    void *n;
+    int k;
+    if (!weak_root_get(w->root_kind, w->root_a, w->root_b, w->root_gen, &n, &k))
+        return 0;
+    for (int s = 0; s < w->len; s++)
+        if (!gc_edge_at(n, k, w->steps[s].row, w->steps[s].idx, &n, &k))
+            return 0;
+    return k == GC_KIND_VAL && n == (void *)target;
+}
+
+typedef struct { uint8_t kind; int32_t a, b; uint32_t gen; } WeakRootDesc;
+
+static void weak_search_root(GcU *u, WeakRootDesc **descs, int *cap,
+                             int kind, int a, int b, uint32_t gen) {
+    void *obj;
+    int k;
+    if (!weak_root_get(kind, a, b, gen, &obj, &k)) return;
+    if (!gcu_add(u, obj, k)) return;
+    int n = u->count - 1;
+    if (n >= *cap) {
+        *cap = *cap ? *cap * 2 : 64;
+        *descs = xrealloc_array(*descs, *cap, sizeof(WeakRootDesc));
+    }
+    (*descs)[n] = (WeakRootDesc){ EIGS_NARROW(uint8_t, kind), a, b, gen };
+    u->internal[n] = -1;
+}
+
+/* Breadth-first search from the roots for the shortest chain to target.
+ * internal[] holds the parent index, pinned[] the slot index and mark[] the
+ * row of the edge that reached each node. */
+static int weak_witness_search(WeakWitness *w, Value *target) {
+    GcU u = {0};
+    u.table = xmalloc_array(512, sizeof(int));
+    for (int i = 0; i < 512; i++) u.table[i] = -1;
+    u.mask = 511;
+    WeakRootDesc *descs = NULL;
+    int dcap = 0;
+    /* Longest-lived roots first, so a tie between equally short chains
+     * goes to the root a later read still finds: the global env, then the
+     * module cache, then frames from the outermost in, so a reader whose
+     * call depth goes up and down keeps the chain it found. */
+    weak_search_root(&u, &descs, &dcap, WR_GLOBAL, 0, 0, 0);
+    EigsState *st = eigs_current->state;
+    for (size_t m = 0; m < st->module_cache_count && m < INT32_MAX; m++) {
+        weak_search_root(&u, &descs, &dcap, WR_MODULE, EIGS_NARROW(int, m), 0, 0);
+        weak_search_root(&u, &descs, &dcap, WR_MODULE, EIGS_NARROW(int, m), 1, 0);
+    }
+    if (eigs_current->vm)
+        for (int i = 0; i < g_vm.frame_count; i++) {
+            weak_search_root(&u, &descs, &dcap, WR_FRAME, i, 1, 0);
+            weak_search_root(&u, &descs, &dcap, WR_FRAME, i, 0, 0);
+        }
+    for (int slot = 0; slot < HANDLE_TABLE_SIZE; slot++) {
+        uint32_t gen = slot ? st->handle_table[slot].gen : 0;
+        int roots = task_weak_root_count(slot, gen);
+        for (int k = 0; k < roots; k++)
+            weak_search_root(&u, &descs, &dcap, WR_TASK, slot, k, gen);
+    }
+    int found = gcu_find(&u, target);
+    int edge_row = -1, edge_idx = 0;
+    for (int n = 0; found < 0 && n < u.count; n++) {
+        int _row = 0;
+        int _k = u.kind[n];
+        Env *_e = (Env *)u.objs[n];
+        EigsChunk *_c = (EigsChunk *)u.objs[n];
+        Value *_v = (Value *)u.objs[n];
+        (void)_c;
+        if (_k == GC_KIND_CHUNK) continue;
+        GC_EDGE_TABLE(GC_EDGE_WALK_ROW, child, child_kind, {
+            if (found < 0 && child_kind != GC_KIND_CHUNK) {
+                if (child == (void *)target) {
+                    found = n;
+                    edge_row = _row;
+                    edge_idx = _i;
+                } else if (gcu_add(&u, child, child_kind)) {
+                    int ci = u.count - 1;
+                    u.internal[ci] = n;
+                    u.pinned[ci] = _i;
+                    u.mark[ci] = EIGS_NARROW(uint8_t, _row);
+                }
+            }
+        })
+    }
+    int ok = found >= 0;
+    if (ok) {
+        /* Count the chain, then fill it from the target end. */
+        int len = edge_row >= 0 ? 1 : 0;
+        int r = found;
+        while (u.internal[r] >= 0) { len++; r = u.internal[r]; }
+        if (len > w->cap) {
+            w->steps = xrealloc_array(w->steps, len, sizeof(WeakStep));
+            w->cap = len;
+        }
+        w->len = len;
+        int s = len;
+        if (edge_row >= 0)
+            w->steps[--s] = (WeakStep){ EIGS_NARROW(uint8_t, edge_row), edge_idx };
+        for (r = found; u.internal[r] >= 0; r = u.internal[r])
+            w->steps[--s] = (WeakStep){ u.mark[r], u.pinned[r] };
+        WeakRootDesc d = descs[r];
+        w->root_kind = d.kind;
+        w->root_a = d.a;
+        w->root_b = d.b;
+        w->root_gen = d.gen;
+    }
+    w->valid = ok;
+    free(descs);
+    free(u.table); free(u.objs); free(u.kind);
+    free(u.internal); free(u.pinned); free(u.mark);
+    free(u.has_node_children);
+    return ok;
+}
+
+int gc_weak_witness(ObjectIdentity *id, Value *target) {
+    if (g_in_gc || g_vm_multithreaded || !target) return 0;
+    WeakWitness *w = id->witness;
+    if (w && w->valid && weak_witness_follow(w, target)) return 1;
+    if (!w) w = id->witness = xcalloc(1, sizeof(*w));
+    if (w->skip) {
+        w->skip--;
+        return 0;
+    }
+    if (weak_witness_search(w, target)) {
+        w->backoff = 0;
+        return 1;
+    }
+    w->backoff = !w->backoff ? 1
+               : w->backoff < WEAK_BACKOFF_MAX ? w->backoff * 2 : WEAK_BACKOFF_MAX;
+    w->skip = w->backoff;
+    return 0;
 }
 
 /* Only a completed pass can justify skipping a later weak-read scan. */

@@ -69,6 +69,39 @@ typedef struct {
 
 static TaskScheduler *sched_get(void) { return (TaskScheduler *)g_task_sched; }
 
+/* #3116: a task whose slice is not on the VM still owns counted references
+ * to its run env and to the envs of its saved frames, so those are roots of
+ * the heap just like the running frames. Read-only, single-threaded callers
+ * (weak reads hold the single-thread window). */
+static Task *task_weak_slot(int slot, uint32_t gen) {
+    if (slot == 0) {
+        TaskScheduler *s = sched_get();
+        return s ? &s->main_task : NULL;
+    }
+    if (slot < 1 || slot >= HANDLE_TABLE_SIZE) return NULL;
+    EigsHandleSlot *h = &eigs_current->state->handle_table[slot];
+    if (h->type != HANDLE_TASK || !h->ptr || h->gen != gen) return NULL;
+    return (Task *)h->ptr;
+}
+
+int task_weak_root_count(int slot, uint32_t gen) {
+    Task *t = task_weak_slot(slot, gen);
+    if (!t) return 0;
+    int frames = t->state == TASK_SUSPENDED && t->saved_frames ? t->saved_frame_count : 0;
+    return 1 + 2 * frames;
+}
+
+Env *task_weak_root(int slot, uint32_t gen, int k) {
+    Task *t = task_weak_slot(slot, gen);
+    if (!t || k < 0) return NULL;
+    if (k == 0) return t->run_env;
+    if (t->state != TASK_SUSPENDED || !t->saved_frames) return NULL;
+    int i = (k - 1) / 2;
+    if (i >= t->saved_frame_count) return NULL;
+    CallFrame *f = &t->saved_frames[i];
+    return (k - 1) % 2 ? f->fn_env : f->env;
+}
+
 /* A public task handle packs the slot and uint32_t generation into an
  * int64_t end to end. With 256 slots even the largest generation fits below
  * 2^40, and the public values retain their original encoding. */

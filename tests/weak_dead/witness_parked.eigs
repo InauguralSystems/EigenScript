@@ -1,0 +1,15 @@
+# Calling the closure parks its call env on the lambda's chunk, and the
+# parked env's parent link keeps the captured target. The target stays
+# reachable only through a chunk edge, which a witness never follows: the
+# parked env belongs to the pool and may be poisoned. The read must still
+# find the target live, through the collector.
+define hold(x) as:
+    return () => x
+strong is hold of {"k": 1}
+handle is weak_ref of (strong of null)
+strong is null
+i is 0
+loop while i < 20:
+    if weak_get of handle:
+        i is i + 1
+print of ["witness_parked", weak_get of handle]

@@ -640,6 +640,14 @@ int    task_handle_unpack(int64_t packed, int *id, uint32_t *gen);
 /* Inc 4 seeded scheduling strategy (builtins.c task_sched_seed). */
 void   task_sched_set_seed(int64_t seed); /* install a seed → seeded pick; ensures the scheduler */
 
+/* #3116: the environments a cooperative task holds outside the running
+ * slice, as roots for weak reads. Slot 0 is this thread's main task, any
+ * other slot a handle-table task of generation `gen`. Entry 0 is the task's
+ * run env, entry 2i+1 / 2i+2 saved frame i's env / fn_env (suspended tasks
+ * only). task_weak_root_count is 0 when the slot holds no such task. */
+int task_weak_root_count(int slot, uint32_t gen);
+struct Env *task_weak_root(int slot, uint32_t gen, int k);
+
 /* ---- Public API ---- */
 
 /* Chunk lifecycle */

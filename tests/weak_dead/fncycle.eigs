@@ -1,0 +1,14 @@
+define mk() as:
+    local t is {"k": 1}
+    local f is () => t
+    return f
+keep is {"k": 0}
+kh is weak_ref of keep
+g is mk of null
+h is weak_ref of (g of null)
+i is 0
+loop while i < 20:
+    if weak_get of kh:
+        i is i + 1
+g is null
+print of ["fncycle", weak_get of h]

@@ -1,0 +1,33 @@
+# Guard: the cached single-root bound applies only when no other drop is
+# pending (#3111, #3116). The target's count is cached while only the
+# operand stack holds it. A closure environment then holds it too. When
+# the program drops both, the environment's drop is pending: the
+# environment holds the target's only remaining count but is itself
+# garbage. Taking the cached bound anyway would read that count as
+# outside support.
+define hold(x) as:
+    local f is () => x
+    return f
+define take() as:
+    local t is holder[0]
+    holder[0] is 0
+    return t
+define keep(t, ok) as:
+    return t
+define warm(h) as:
+    local i is 0
+    loop while i < 2000:
+        if weak_get of h:
+            i is i + 1
+    return 1
+holder is [{"k": 1}]
+h is weak_ref of holder[0]
+r is keep of [(take of null), (warm of h)]
+g is hold of r
+i is 0
+loop while i < 3:
+    if weak_get of h:
+        i is i + 1
+r is null
+g is null
+print of ["guard_pending", weak_get of h]

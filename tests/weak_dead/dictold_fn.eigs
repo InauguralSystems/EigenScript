@@ -1,0 +1,11 @@
+define go(n) as:
+    r is {"k": 1, "self": 0}
+    h is weak_ref of r
+    i is 0
+    loop while i < 50:
+        if weak_get of h:
+            i is i + 1
+    r.self is r
+    r is null
+    print of ["dictold", weak_get of h]
+go of 0

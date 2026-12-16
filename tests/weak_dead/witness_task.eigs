@@ -1,0 +1,20 @@
+# The target lives only in a suspended task's frame while it is read, then
+# the task ends and leaves it in a garbage cycle.
+shared is []
+define worker(x) as:
+    local t is {"k": 5}
+    t.self is t
+    append of [shared, weak_ref of t]
+    local m is task_recv of null
+    return t.k
+tid is task_spawn of [worker, 1]
+task_yield of null
+h is shared[0]
+shared is null
+i is 0
+loop while i < 20:
+    if weak_get of h:
+        i is i + 1
+task_send of [tid, 1]
+r is task_join of tid
+print of ["witness_task", r, weak_get of h]

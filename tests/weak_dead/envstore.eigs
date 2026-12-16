@@ -1,0 +1,15 @@
+define mk() as:
+    local slot is null
+    define setslot(x) as:
+        slot is x
+        return null
+    return {"k": 1, "f": setslot}
+r is mk of null
+h is weak_ref of r
+i is 0
+loop while i < 30:
+    if weak_get of h:
+        i is i + 1
+r.f of r
+r is null
+print of ["envstore", weak_get of h]

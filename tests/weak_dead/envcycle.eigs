@@ -1,0 +1,12 @@
+define mk() as:
+    local t is {"k": 1}
+    local f is () => t
+    return weak_ref of t
+keep is {"k": 0}
+kh is weak_ref of keep
+i is 0
+loop while i < 20:
+    if weak_get of kh:
+        i is i + 1
+h is mk of null
+print of ["envcycle", weak_get of h]

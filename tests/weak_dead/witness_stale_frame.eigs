@@ -1,0 +1,15 @@
+# The read inside mk proves the target live from mk's own frame. After mk
+# returns, that frame index is past the VM's frame count: the old frame
+# slot still names mk's environment, which now lives only in the garbage
+# cycle t -> f -> env -> t, so it must not count as a root.
+define mk() as:
+    local t is {"k": 5}
+    t.f is () => t
+    local w is weak_ref of t
+    local i is 0
+    loop while i < 20:
+        if weak_get of w:
+            i is i + 1
+    return w
+h is mk of null
+print of ["witness_stale_frame", weak_get of h]

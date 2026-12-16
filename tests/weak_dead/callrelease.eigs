@@ -1,0 +1,19 @@
+define mk() as:
+    local t is {"k": 1}
+    local f is () => t
+    return [f, weak_ref of t]
+define run() as:
+    local p is mk of null
+    local h is p[1]
+    local box is [p[0]]
+    p is null
+    local i is 0
+    loop while i < 20:
+        if weak_get of h:
+            i is i + 1
+    local r is (box[0]) of null
+    r is null
+    box is null
+    return h
+h is run of null
+print of ["callrelease", weak_get of h]

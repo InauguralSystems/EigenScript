@@ -1,0 +1,12 @@
+# The remembered chain reads holder[1]. After the removal the list has one
+# element; the slot past its count must not be read as an edge.
+holder is [0, {"k": 5}]
+holder[1].self is holder[1]
+h is weak_ref of holder[1]
+i is 0
+loop while i < 20:
+    if weak_get of h:
+        i is i + 1
+x is list_remove_at of [holder, 1]
+x is null
+print of ["witness_shrunk", weak_get of h]

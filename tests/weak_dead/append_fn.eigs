@@ -1,0 +1,11 @@
+define go(n) as:
+    r is [0]
+    h is weak_ref of r
+    i is 0
+    loop while i < 50:
+        if weak_get of h:
+            i is i + 1
+    append of [r, r]
+    r is null
+    print of ["append", weak_get of h]
+go of 0

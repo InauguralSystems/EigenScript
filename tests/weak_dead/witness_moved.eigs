@@ -1,0 +1,11 @@
+# The remembered chain ends at holder[0]. Replace that element: the chain
+# now ends at another live dict, and the old target is a garbage cycle.
+holder is [{"k": 5}]
+holder[0].self is holder[0]
+h is weak_ref of holder[0]
+i is 0
+loop while i < 20:
+    if weak_get of h:
+        i is i + 1
+holder[0] is {"k": 6}
+print of ["witness_moved", weak_get of h]

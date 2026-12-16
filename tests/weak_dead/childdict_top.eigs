@@ -1,0 +1,9 @@
+r is {"k": 1, "c": {"z": 0}}
+h is weak_ref of r
+i is 0
+loop while i < 50:
+    if weak_get of h:
+        i is i + 1
+r.c.z is r
+r is null
+print of ["childdict", weak_get of h]
