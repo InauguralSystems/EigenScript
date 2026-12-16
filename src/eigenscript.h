@@ -1108,6 +1108,10 @@ struct EigsState {
      * Only single-threaded drops can extend that proof. */
     int weak_gc_clean;
     struct GcUniverse *weak_pending;
+    /* Upper bound on references to one identity from its own forward
+     * graph. A container edge insertion expires the bound. */
+    uint32_t weak_checked_slot;
+    int weak_internal;
     /* #307, #1862: private candidate buffers are folded into this one
      * under gc_lock. Only the single-threaded collector drains it. */
     GcValueRoots    gc_roots;

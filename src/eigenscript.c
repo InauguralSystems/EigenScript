@@ -2407,7 +2407,11 @@ static void identity_drop(Value *v) {
     EigsState *st = eigs_current->state;
     pthread_mutex_lock(&st->identity_lock);
     ObjectIdentity *id = &st->identities[v->identity_slot];
-    if (v->type != VAL_WEAK) id->target = NULL;
+    if (v->type != VAL_WEAK) {
+        id->target = NULL;
+        if (!g_vm_multithreaded && st->weak_checked_slot == v->identity_slot)
+            st->weak_checked_slot = 0;
+    }
     if (--id->owners == 0) {
         id->next_free = st->first_free_identity;
         st->first_free_identity = v->identity_slot;
@@ -3844,6 +3848,7 @@ void eigs_module_ns_attach(Value *dict, Env *env) {
      * the ONE place a module namespace is born, so it is the one place that
      * has to say so. */
     env_mark_shared(env);
+    gc_weak_edge_inserted();
     dict->module_ns = 1;
     pthread_mutex_unlock(&g_module_ns_mu);
 }
@@ -6623,7 +6628,23 @@ int gc_weak_live_baseline(void) {
     EigsState *st = eigs_current->state;
     if (!st->weak_gc_clean || g_in_gc || g_vm_multithreaded) return 0;
     GcU *u = st->weak_pending;
-    if ((!u || !u->count) && !g_gc_val_count) return 1;
+    /* For a single dropped root, one incoming edge from outside its
+     * forward graph supports every descendant. Reuse the last internal
+     * count only while it remains an upper bound. Subtract the buffer
+     * pin, and never treat another pending drop as external support. */
+    Value *root = NULL;
+    if (!u || !u->count) {
+        if (!g_gc_val_count) return 1;
+        if (g_gc_val_count == 1) root = g_gc_val_buf[0];
+        if (root && st->weak_checked_slot &&
+            root->identity_slot == st->weak_checked_slot &&
+            root->refcount - 1 > st->weak_internal) {
+            root->gc_buffered = 0;
+            root->refcount--;
+            g_gc_val_count = g_gc_val_cursor = g_gc_val_admissions = 0;
+            return 1;
+        }
+    }
     for (int i = 0; i < g_gc_val_count; i++) {
         gc_weak_note(g_gc_val_buf[i], GC_KIND_VAL);
         u = st->weak_pending;
@@ -6634,11 +6655,23 @@ int gc_weak_live_baseline(void) {
 #ifdef EIGS_ASAN_POOL_POISON
     gc_repoison_parked(u, 0);
 #endif
-    for (int n = 0; live && n < u->count; n++)
+    /* Only container graphs have all their new edges covered by the
+     * slot write barrier. An environment, function or chunk requires
+     * fresh accounting because its bindings or parked frame can change. */
+    int cacheable = root && root->identity_slot;
+    for (int n = 0; live && n < u->count; n++) {
         live = u->mark[n];
+        if (u->kind[n] != GC_KIND_VAL || ((Value *)u->objs[n])->type == VAL_FN ||
+            ((Value *)u->objs[n])->module_ns)
+            cacheable = 0;
+    }
     if (!live) {
         st->weak_gc_clean = 0;
         return 0;
+    }
+    if (cacheable) {
+        st->weak_checked_slot = root->identity_slot;
+        st->weak_internal = u->internal[0];
     }
     for (int i = 0; i < g_gc_val_count; i++) {
         Value *v = g_gc_val_buf[i];
@@ -6863,6 +6896,7 @@ static void gc_drain_value_candidates(int include_captured_envs) {
     g_gc_val_admissions = 0;
     g_gc_val_cursor = 0;
     gc_weak_dispose(eigs_current->state);
+    eigs_current->state->weak_checked_slot = 0;
     eigs_current->state->weak_gc_clean = include_captured_envs && completed;
 }
 

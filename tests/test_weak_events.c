@@ -28,9 +28,38 @@ static void inspect_entry(void) {
 int main(void) {
     EigsState *state = eigs_open();
     assert(state);
-    Value *init = eigs_eval_string("probe is weak_ref of [1, 2]\n");
+    Value *init = eigs_eval_string("wide is range of 100000\nprobe is weak_ref of wide\n");
     assert(init && !eigs_has_error());
     eigs_value_release(init);
+
+    /* The first drop computes the number of incoming internal edges.
+     * Subsequent polls must not even allocate a traversal workspace. */
+    Value *wide = env_get(g_global_env, "wide");
+    assert(wide && wide->identity_slot && wide->data.list.count == 100000);
+    expect_clean();
+    val_incref(wide);
+    val_decref(wide);
+    assert(gc_weak_live_baseline());
+    assert(state->weak_checked_slot == wide->identity_slot && state->weak_internal == 0);
+    gc_weak_dispose(state);
+    for (int i = 0; i < 1000; i++) {
+        val_incref(wide);
+        val_decref(wide);
+        assert(gc_weak_live_baseline());
+        assert(!state->weak_pending);
+    }
+    /* Inserting a back edge invalidates the old zero. A subsequent
+     * loss of the external owner leaves just that edge and the pin. */
+    list_append(wide, wide);
+    assert(!state->weak_checked_slot);
+    val_incref(wide);
+    val_decref(wide);
+    assert(gc_weak_live_baseline());
+    assert(state->weak_internal == 1 && state->weak_checked_slot == wide->identity_slot);
+    env_set_local_owned(g_global_env, "wide", make_null());
+    assert(!gc_weak_live_baseline());
+    expect_clean();
+    assert(!state->weak_checked_slot);
 
     Env *env = env_new(g_global_env);
     env_incref(env);

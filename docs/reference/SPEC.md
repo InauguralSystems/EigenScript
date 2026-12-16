@@ -1145,7 +1145,11 @@ delays reclamation. Unreachable cycles and objects held only through
 such pins clear at collection. After a full collection the runtime tracks reference
 drops. Before promotion it checks whether the objects affected by those
 drops are still reachable from outside their graph, excluding collector
-pins. If the check fails, or capture or parallel execution invalidates
+pins. For a single affected container, an earlier internal reference
+count remains an upper bound while its graph contains only ordinary
+containers and no new container edge has been installed. A count above
+that bound after subtracting the pin proves external support.
+If the check fails, or capture or parallel execution invalidates
 the baseline, it collects before reading the target again. These checks use program events and
 current owners, independent of elapsed time and tape position.
 A successful read creates a strong reference. A cleared handle always reads null.
