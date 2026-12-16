@@ -155,7 +155,16 @@ static double finish_worker(Value *handle) {
     return n;
 }
 
-int main(void) {
+/* No pending N can block advancement. The first session's unclaimed
+ * declaration must be checked before its association table is retired. */
+static const char unclaimed[] =
+    "V " TRACE_FORMAT_STR " " EIGENSCRIPT_VERSION " 00000000000000000000000000000001\n"
+    "B 0 1 1 0 root -\nB 1 2 2 0 host 70656572\nE\n"
+    "V " TRACE_FORMAT_STR " " EIGENSCRIPT_VERSION " 00000000000000000000000000000001\n"
+    "B 0 1 1 0 root -\nE\n";
+
+int main(int argc, char **argv) {
+    int strict = argc == 2 && !strcmp(argv[1], "--strict-advance");
     EigsState *root = eigs_open();
     if (!root) return 2;
     /* #1637: a host-recorded name declares its return kinds before replay. */
@@ -168,13 +177,16 @@ int main(void) {
     if (fd < 0) return 2;
     FILE *f = fdopen(fd, "w");
     if (!f) { close(fd); unlink(path); return 2; }
-    int written = fwrite(file_tape, 1, sizeof(file_tape)-1, f) == sizeof(file_tape)-1;
+    const char *fixture = strict ? unclaimed : file_tape;
+    int written = fwrite(fixture, 1, strlen(fixture), f) == strlen(fixture);
     int closed = fclose(f) == 0;
     if (!written || !closed) { unlink(path); return 2; }
     setenv("EIGS_REPLAY", path, 1);
-    setenv("EIGS_REPLAY_STRICT", "0", 1);
+    setenv("EIGS_REPLAY_STRICT", strict ? "1" : "0", 1);
     trace_init();
     unsetenv("EIGS_REPLAY"); unsetenv("EIGS_REPLAY_STRICT"); unlink(path);
+    /* Bypass shutdown so its own strict check cannot satisfy this test. */
+    if (strict) _exit(eigs_replay_advance_session() ? 0 : 2);
     check(take("root") == 11, "file root read queues preceding sibling value");
     EigsState *peer = eigs_state_new();
     if (!eigs_thread_switch(peer)) return 2;

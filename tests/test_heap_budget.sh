@@ -167,6 +167,52 @@ for mib in 8 16 32; do
     diff -u "$d/record" "$d/replay"
     rm "$d/bytes.tape"
 done
+# Keep the 128-append cadence. Retain a fixed buffer so the crossing
+# exercises growth without filling the tape with identical early calls.
+export EIGS_JIT_OFF=1
+cadence() {
+    local name=$1 expr=$2 pad=$3 strict
+    export EIGS_MAX_HEAP=$(($4 * 1048576))
+    {
+        echo "pad is buffer of $pad"
+        sed "s|t is read_text.*|t is $expr|" "$d/large.eigs"
+    } > "$d/cadence.eigs"
+    "$bin" "$d/cadence.eigs" > "$d/plain"
+    grep -Fxq limit "$d/plain"
+    grep -Fxq 'heap cap exceeded' "$d/plain"
+    grep -Eq '^[1-9][0-9]*$' "$d/plain"
+    EIGS_TRACE="$d/cadence.tape" "$bin" "$d/cadence.eigs" > "$d/record"
+    diff -u "$d/plain" "$d/record"
+    grep -q "^N 0 $name=" "$d/cadence.tape"
+    for strict in 1 0; do
+        EIGS_REPLAY_STRICT=$strict EIGS_REPLAY="$d/cadence.tape" "$bin" "$d/cadence.eigs" > "$d/replay"
+        diff -u "$d/plain" "$d/replay"
+    done
+}
+mkdir "$d/names"
+for ((i=0; i<20000; i++)); do
+    printf -v name 'f%07d' "$i"
+    : > "$d/names/$name"
+done
+cadence ls "ls of \"$d/names\"" 196608 8
+grep -Fq 'N 0 ls=!["limit", "heap cap exceeded"' "$d/cadence.tape"
+# Just over a power of two, a doubling list charges for many unused slots.
+cadence random_normal 'random_normal of [2049, 1]' 1441792 16
+
+# The reader frees the input before dispatch rechecks the cap. The
+# transient charge is visible in the peak even when the result fits.
+echo "print of (len of (read_bytes_buf of \"$d/mid.txt\"))" > "$d/buf.eigs"
+EIGS_ALLOC_STATS=1 EIGS_TRACE="$d/buf.tape" "$bin" "$d/buf.eigs" > "$d/record" 2> "$d/buf.live"
+grep -Fxq 65536 "$d/record"
+EIGS_ALLOC_STATS=1 EIGS_REPLAY_STRICT=1 EIGS_REPLAY="$d/buf.tape" "$bin" "$d/buf.eigs" > "$d/replay" 2> "$d/buf.replay"
+diff -u "$d/record" "$d/replay"
+for mode in live replay; do
+    cat "$d/buf.$mode" >&2
+    sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' "$d/buf.$mode" > "$d/peak.$mode"
+done
+test -s "$d/peak.live"
+diff -u "$d/peak.live" "$d/peak.replay"
+
 # Nonseekable readers must hold the same tracked input at conversion.
 # In particular, a failed list build must not record only its short prefix.
 export EIGS_MAX_HEAP=9500000
