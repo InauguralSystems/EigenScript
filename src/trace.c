@@ -1754,7 +1754,8 @@ void trace_init(void) {
  * the same order both runs, not that line numbers line up exactly. */
 
 typedef struct ReplayAssociation {
-    uint64_t id;
+    uint64_t id, order;
+    int claimed;
     TraceAssociation data;
     struct ReplayAssociation *next;
 } ReplayAssociation;
@@ -1765,7 +1766,7 @@ typedef struct ReplayClaim {
     struct ReplayClaim *next;
 } ReplayClaim;
 typedef struct ReplayPending {
-    uint64_t stream_id;
+    uint64_t stream_id, order;
     char *name, *value;
     struct ReplayPending *next;
 } ReplayPending;
@@ -1788,7 +1789,7 @@ typedef struct ReplayContext {
     int raise_on_refusal, refused;
     char refusal[512];
     uint64_t generation, session;
-    uint64_t owner_token, owner_lifetime;
+    uint64_t owner_token, owner_lifetime, record_order;
     ReplayAssociation *associations;
     ReplayClaim *claims;
     ReplayPending *pending;
@@ -2363,8 +2364,11 @@ static void trace_replay_init(void) {
 #endif
 }
 
+static void replay_finish_file_locked(ReplayContext *ctx);
+
 static void replay_shutdown(void) {
     ReplayContext *file = g_replay_file, *memory = g_replay_memory;
+    if (file && file->strict) replay_finish_file_locked(file);
     g_replay_active = g_replay_file = g_replay_memory = NULL;
     dict_hash_replay(g_replay_active ? g_replay_active->session_key : NULL);
     replay_enabled_store(0);
@@ -2403,6 +2407,41 @@ static int read_tape_line(ReplayContext *ctx) {
         }
         ctx->line[len++] = eigs_byte_char(EIGS_NARROW(unsigned char, c));
     }
+}
+
+/* A take can scan past another stream's declaration and values. Compare
+ * their original order before inspecting the untouched suffix. The opener
+ * belongs to the running program even when it never calls a taped builtin. */
+static void replay_finish_file_locked(ReplayContext *ctx) {
+    ReplayAssociation *first = NULL;
+    for (ReplayAssociation *row = ctx->associations; row; row = row->next)
+        if (row->id && !row->claimed && (!first || row->order < first->order))
+            first = row;
+    ReplayPending *pending = ctx->pending;
+    if (first && (!pending || first->order < pending->order))
+        replay_refuse(ctx, "strict replay divergence: unread B %llu",
+                      (unsigned long long)first->id);
+    if (pending)
+        replay_refuse(ctx, "strict replay divergence: unread N %llu %s",
+                      (unsigned long long)pending->stream_id, pending->name);
+
+    /* Preflight checked framing. Do not assemble an unused large value
+     * just to report its name. A continuation belongs to its preceding N. */
+    int opener = !ctx->associations && !ctx->boundary;
+    while (read_tape_line(ctx) >= 0) {
+        if (opener && !strncmp(ctx->line, "B 0 ", 4)) {
+            opener = 0;
+            continue;
+        }
+        if (ctx->line[0] == 'V') opener = 0;
+        if (ctx->line[0] && strchr("NBC", ctx->line[0])) {
+            char *eq = strchr(ctx->line, '=');
+            if (eq) *eq = 0;
+            replay_refuse(ctx, "strict replay divergence: unread %.256s", ctx->line);
+        }
+    }
+    if (ctx->read_failed)
+        replay_refuse(ctx, "strict replay: cannot read end of tape");
 }
 
 /* #411: validate the V record in this context's parser buffer against this
@@ -2729,7 +2768,33 @@ static int parse_buffer_nan_bits(const char **cursor, double *out) {
     return 1;
 }
 
-static Value *parse_value_p(const char **p, int raised) {
+/* The live constructor knows the width of argv, a byte vector or a
+ * normal sample before allocating it. Count only immediate elements.
+ * This is a sizing hint; the parser still validates every token. */
+static int tape_list_width(const char *p) {
+    if (*p == ']') return 0;
+    int n = 1, depth = 0;
+    for (; *p; p++) {
+        if (*p == '"') {
+            while (*++p && *p != '"')
+                if (*p == '\\' && p[1]) p++;
+            if (!*p) return 0;
+        } else if (*p == '[' || *p == '{') {
+            depth++;
+        } else if (*p == ']' || *p == '}') {
+            if (!depth) return n;
+            depth--;
+        } else if (*p == ',' && !depth) {
+            if (n == INT_MAX) return 0;
+            n++;
+        }
+    }
+    return 0;
+}
+
+typedef enum { BUILD_DEFAULT, BUILD_SIZED, BUILD_BYTES, BUILD_BUFFER, BUILD_HTTP } TapeBuild;
+
+static Value *parse_value_p(const char **p, int raised, TapeBuild build) {
     skip_ws(p);
     char c = **p;
     if (c == '\0') return NULL;
@@ -2797,6 +2862,9 @@ static Value *parse_value_p(const char **p, int raised) {
             }
         }
         (*p)++;
+        /* The live byte reader holds its input across result allocation. */
+        void *input = build == BUILD_BUFFER && count && eigs_heap_capped()
+                      ? xmalloc(EIGS_NARROW(size_t, count)) : NULL;
         Value *v = xcalloc(1, sizeof(Value));
         v->type = VAL_BUFFER;
         v->data.buffer.owner = value_owner();
@@ -2805,24 +2873,30 @@ static Value *parse_value_p(const char **p, int raised) {
         v->data.buffer.data = xcalloc(count > 0 ? EIGS_NARROW(size_t, count) : 1, sizeof(double));
         if (count > 0) memcpy(v->data.buffer.data, data, EIGS_NARROW(size_t, count) * sizeof(double));
         free(data);
+        free(input);
         return v;
     }
 
     if (c == '[') {
         (*p)++;
         skip_ws(p);
-        Value *list = make_list(8);
+        int width = build == BUILD_SIZED || build == BUILD_BYTES ? tape_list_width(*p) : 0;
+        /* Include the live reader's temporary bytes at the initial charge.
+         * A refusal here changes which append the program can reach. */
+        void *input = build == BUILD_BYTES && width && eigs_heap_capped()
+                      ? xmalloc(EIGS_NARROW(size_t, width)) : NULL;
+        Value *list = make_list(width);
         if (**p == ']') { (*p)++; return list; }
         for (;;) {
-            Value *elem = parse_value_p(p, raised);
-            if (!elem) { val_decref(list); return NULL; }
-            list_append(list, elem);
-            val_decref(elem);
+            Value *elem = parse_value_p(p, raised, build == BUILD_SIZED ? build : BUILD_DEFAULT);
+            if (!elem) { free(input); val_decref(list); return NULL; }
+            list_append_owned(list, elem);
             skip_ws(p);
             if (**p == ',') { (*p)++; continue; }
             if (**p == ']') break;
-            val_decref(list); return NULL;
+            free(input); val_decref(list); return NULL;
         }
+        free(input);
         (*p)++;
         return list;
     }
@@ -2830,7 +2904,7 @@ static Value *parse_value_p(const char **p, int raised) {
     if (c == '{') {
         (*p)++;
         skip_ws(p);
-        Value *dict = make_dict(8);
+        Value *dict = make_dict(build == BUILD_HTTP ? 0 : 8);
         if (**p == '}') { (*p)++; return dict; }
         for (;;) {
             skip_ws(p);
@@ -2845,7 +2919,7 @@ static Value *parse_value_p(const char **p, int raised) {
             skip_ws(p);
             if (**p != ':') { free(kbuf); val_decref(dict); return NULL; }
             (*p)++;
-            Value *val = parse_value_p(p, raised);
+            Value *val = parse_value_p(p, raised, build == BUILD_HTTP ? build : BUILD_DEFAULT);
             if (!val) { free(kbuf); val_decref(dict); return NULL; }
             dict_set(dict, kbuf, val);
             val_decref(val);
@@ -2893,10 +2967,20 @@ static Value *parse_value_p(const char **p, int raised) {
     return slot_to_value(slot_from_f64(d));
 }
 
-static Value *parse_value(const char *s, int raised) {
+static Value *parse_value(const char *s, int raised, const char *builtin) {
+    /* ls and request headers grow from the minimum. Strings (including
+     * read_text) use their decoded length. Host names can shadow builtins. */
+    TapeBuild build = BUILD_DEFAULT;
+    if (builtin) {
+        if (!strcmp(builtin, "read_bytes")) build = BUILD_BYTES;
+        else if (!strcmp(builtin, "read_bytes_buf")) build = BUILD_BUFFER;
+        else if (!strcmp(builtin, "args") || !strcmp(builtin, "random_normal") ||
+                 !strcmp(builtin, "gfx_read")) build = BUILD_SIZED;
+        else if (!strcmp(builtin, "http_fetch")) build = BUILD_HTTP;
+    }
     const char *p = s;
     skip_ws(&p);
-    Value *v = parse_value_p(&p, raised);
+    Value *v = parse_value_p(&p, raised, build);
     if (!v) return NULL;
     skip_ws(&p);
     if (*p != '\0') { val_decref(v); return NULL; }
@@ -2925,6 +3009,7 @@ static int replay_add_association_locked(ReplayContext *ctx, uint64_t id,
     }
     ReplayAssociation *row = tape_zero(sizeof(*row));
     row->id = id;
+    row->order = ++ctx->record_order;
     row->data = parsed;
     if (parsed.key_hex) row->data.key_hex = tape_strdup(parsed.key_hex);
     row->next = ctx->associations;
@@ -2976,6 +3061,7 @@ static int replay_scan_locked(ReplayContext *ctx) {
         if (*encoded != '@') {
             ReplayPending *pending = tape_zero(sizeof(*pending));
             pending->stream_id = id;
+            pending->order = ++ctx->record_order;
             pending->name = tape_strdup(payload);
             pending->value = tape_strdup(encoded);
             ReplayPending **tail = &ctx->pending;
@@ -2989,6 +3075,7 @@ static int replay_scan_locked(ReplayContext *ctx) {
         if (!first_chunk) return replay_malformed_value(ctx, encoded);
         ReplayPending *pending = tape_zero(sizeof(*pending));
         pending->stream_id = id;
+        pending->order = ++ctx->record_order;
         pending->name = tape_strdup(payload);
         pending->value = eigs_tape_resize(NULL, value_len + 1);
         memcpy(pending->value, first_chunk, have);
@@ -3047,6 +3134,7 @@ static ReplayClaim *replay_claim_association_locked(ReplayContext *ctx,
     claim->state = state;
     claim->id = row->id;
     claim->spawn_next = row->data.spawn_base;
+    row->claimed = 1;
     claim->recorded_lifetime = row->data.lifetime;
     claim->session = ctx->session;
     return claim;
@@ -3206,7 +3294,7 @@ static int replay_take(const char *fn, Value **out, int host) {
     int raised = hit->value[0] == '!';
     ErrKind kind = EK_INTERNAL;
     int64_t origin = 0;
-    v = parse_value(hit->value + raised, raised);
+    v = parse_value(hit->value + raised, raised, host ? NULL : hit->name);
     int marker = replay_value_is_marker(hit->value);
     if (!v && !marker) {
         replay_malformed_value(ctx, hit->value);

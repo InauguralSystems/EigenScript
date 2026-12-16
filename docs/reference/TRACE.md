@@ -687,6 +687,10 @@ contract:
 - **Loud exhaustion.** A missing next value or later `V` boundary raises
   an I/O error by default. With `EIGS_REPLAY_STRICT=1`, file replay exits
   with status 3 even inside a `try`. Neither mode falls back to a live source.
+- **End of run.** Strict file replay reports the first unread `B`, `N` or
+  `C` and exits 3, including when another stream caused read-ahead.
+  The initial root declaration belongs to the opener even without a call.
+  Lenient replay permits a shorter run.
 - **Malformed records** are refused. An explicit non-replayable value marker
   retains its documented live fallback; malformed ordinary values do not.
 
@@ -732,8 +736,8 @@ version that recorded it, and since #411 the runtime enforces that
 mechanically: replaying an archived tape after a version bump refuses loudly
 instead of silently diverging (see [Format Versioning](#format-versioning-411)).
 Archiving jobs need only keep the tape — it names its own version on line 1.
-`EIGS_REPLAY_STRICT=1` additionally turns a name mismatch or missing stream value
-into a fatal error.
+`EIGS_REPLAY_STRICT=1` additionally turns a name mismatch, missing stream value
+or unconsumed input into a fatal error.
 
 ## Threads and states (#1142, #1143)
 

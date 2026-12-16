@@ -915,10 +915,10 @@ static const char *reader_cap_parse(const char *fn, Value *arg, Value **path,
     return "";
 }
 
-/* One raise site shared by all readers and by live and replay paths. */
+/* A replay take already copied the size into any active recording. */
 static void reader_cap_raise(const char *fn, const char *path, long long len,
-                             long long cap) {
-    if (__builtin_expect(g_trace_enabled, 0)) {
+                             long long cap, int live) {
+    if (live && __builtin_expect(g_trace_enabled, 0)) {
         trace_nondet_integer(fn, EIGS_NARROW(int64_t, len));
     }
     rt_error(EK_IO, 0,
@@ -998,7 +998,7 @@ Value* builtin_read_bytes(Value *arg) {
                 return make_null();
             }
             val_decref(replayed);
-            reader_cap_raise("read_bytes", path->data.str, len, cap);
+            reader_cap_raise("read_bytes", path->data.str, len, cap, 0);
             return make_null();
         }
         return replayed;
@@ -1024,7 +1024,7 @@ Value* builtin_read_bytes(Value *arg) {
         fclose(f);
         if (nread > EIGS_NARROW(size_t, cap)) {
             free(buf);
-            reader_cap_raise("read_bytes", path->data.str, EIGS_NARROW(long long, nread), cap);
+            reader_cap_raise("read_bytes", path->data.str, EIGS_NARROW(long long, nread), cap, 1);
             return make_null();
         }
         Value *result = make_list(EIGS_NARROW(int, nread));
@@ -1035,7 +1035,7 @@ Value* builtin_read_bytes(Value *arg) {
     }
     if ((long long)len > cap) {
         fclose(f);
-        reader_cap_raise("read_bytes", path->data.str, (long long)len, cap);
+        reader_cap_raise("read_bytes", path->data.str, (long long)len, cap, 1);
         return make_null();
     }
     unsigned char *buf = xmalloc(len);
@@ -1090,7 +1090,7 @@ Value* builtin_read_bytes_buf(Value *arg) {
                     return make_null();
                 }
                 val_decref(tv);
-                reader_cap_raise("read_bytes_buf", path->data.str, len, cap);
+                reader_cap_raise("read_bytes_buf", path->data.str, len, cap, 0);
                 return make_null();
             }
             return tv;
@@ -1118,7 +1118,7 @@ Value* builtin_read_bytes_buf(Value *arg) {
         if (nread > EIGS_NARROW(size_t, cap)) {
             free(buf);
             reader_cap_raise("read_bytes_buf", path->data.str,
-                             EIGS_NARROW(long long, nread), cap);
+                             EIGS_NARROW(long long, nread), cap, 1);
             return make_null();
         }
         Value *v = xcalloc(1, sizeof(Value));
@@ -1133,7 +1133,7 @@ Value* builtin_read_bytes_buf(Value *arg) {
     }
     if ((long long)len > cap) {
         fclose(f);
-        reader_cap_raise("read_bytes_buf", path->data.str, (long long)len, cap);
+        reader_cap_raise("read_bytes_buf", path->data.str, (long long)len, cap, 1);
         return make_null();
     }
     unsigned char *buf = xmalloc(len);
@@ -1169,7 +1169,7 @@ Value* builtin_read_text(Value *arg) {
                 return make_null();
             }
             val_decref(replayed);
-            reader_cap_raise("read_text", path->data.str, len, cap);
+            reader_cap_raise("read_text", path->data.str, len, cap, 0);
             return make_null();
         }
         return replayed;
@@ -1195,7 +1195,7 @@ Value* builtin_read_text(Value *arg) {
         fclose(f);
         if (nread > EIGS_NARROW(size_t, cap)) {
             free(stream);
-            reader_cap_raise("read_text", path->data.str, EIGS_NARROW(long long, nread), cap);
+            reader_cap_raise("read_text", path->data.str, EIGS_NARROW(long long, nread), cap, 1);
             return make_null();
         }
         Value *result = make_str_len(nread ? (const char *)stream : "", nread);
@@ -1204,7 +1204,7 @@ Value* builtin_read_text(Value *arg) {
     }
     if ((long long)len > cap) {
         fclose(f);
-        reader_cap_raise("read_text", path->data.str, (long long)len, cap);
+        reader_cap_raise("read_text", path->data.str, (long long)len, cap, 1);
         return make_null();
     }
     /* Charge the string once, as replay's make_str_len does. Holding a

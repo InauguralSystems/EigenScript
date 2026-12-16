@@ -175,6 +175,15 @@ still running
   compilation can overshoot before control returns to the VM.
   Capped execution disables JIT compilation. Tape bookkeeping, including N-record
   encoding and continuation buffers, is excluded from the budget. Values returned to the program by replay still count.
+  Recording can use memory above the cap. A string of n bytes can expand to
+  4n + 2 bytes with escaping and quotes. The encoder and output staging
+  buffer can each hold the whole encoding, each rounded up to a power of
+  two. Allow up to about 16 times the input length in extra buffer capacity
+  for a large string, plus record headers, continuation framing and any
+  staged output. This estimate excludes allocator overhead and transient
+  copies during growth. Output capacity persists until shutdown.
+  Strict file replay exits 3 if the run leaves a stream declaration,
+  nondeterministic result or continuation unread.
   Replay recomputes the check without a new tape event. With the same build,
   heap setting, starting state and sequence of program allocations and
   releases, replay refuses at the same allocation as recording. Concurrent

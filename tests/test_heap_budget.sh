@@ -96,4 +96,40 @@ grep -Eq '^N [0-9]+ read_text=@65538:' "$d/large.tape"
 diff -u "$d/plain" "$d/record"
 EIGS_REPLAY_STRICT=1 EIGS_REPLAY="$d/large.tape" "$bin" "$d/large.eigs" > "$d/replay"
 diff -u "$d/plain" "$d/replay"
+# A program that consumes a proper prefix must fail even when it makes
+# no replay calls at all. Lenient replay still accepts the shorter run.
+echo 'print of "nothing read"' > "$d/none.eigs"
+echo "print of (read_text of \"$d/none.eigs\")" > "$d/once.eigs"
+EIGS_TRACE="$d/one" "$bin" "$d/once.eigs" > "$d/out"
+EIGS_REPLAY="$d/one" EIGS_REPLAY_STRICT=0 "$bin" "$d/none.eigs" > "$d/out"
+grep -Fxq 'nothing read' "$d/out"
+unread() {
+    rc=0
+    EIGS_REPLAY="$1" EIGS_REPLAY_STRICT=1 "$bin" "$d/none.eigs" > "$d/out" 2> "$d/err" || rc=$?
+    test "$rc" = 3
+    grep -F "unread $2" "$d/err"
+}
+unread "$d/one" "N 0 read_text"
+EIGS_TRACE="$d/empty" "$bin" "$d/none.eigs" > "$d/out"
+EIGS_REPLAY="$d/empty" EIGS_REPLAY_STRICT=1 "$bin" "$d/none.eigs" > "$d/out"
+for extra in 'B 1 99 1 0 child 0 1' 'C 0 tail'; do
+    sed '$d' "$d/empty" > "$d/extra"
+    printf '%s\nE\n' "$extra" >> "$d/extra"
+    unread "$d/extra" "$extra"
+done
+
+# Reuse the same append cadence with a byte list. Crossing on the same
+# read is insufficient: compare both the caught error and the append count.
+sed 's/read_text/read_bytes/' "$d/large.eigs" > "$d/bytes.eigs"
+for mib in 8 16 32; do
+    export EIGS_MAX_HEAP=$((mib * 1048576))
+    EIGS_TRACE="$d/bytes.tape" "$bin" "$d/bytes.eigs" > "$d/record"
+    grep -Fxq limit "$d/record"
+    grep -Fxq 'heap cap exceeded' "$d/record"
+    grep -Eq '^[1-9][0-9]*$' "$d/record"
+    grep -q '^N 0 read_bytes=@' "$d/bytes.tape"
+    EIGS_REPLAY_STRICT=1 EIGS_REPLAY="$d/bytes.tape" "$bin" "$d/bytes.eigs" > "$d/replay"
+    diff -u "$d/record" "$d/replay"
+    rm "$d/bytes.tape"
+done
 echo "PASS: heap budget"

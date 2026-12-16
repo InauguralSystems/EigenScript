@@ -441,7 +441,8 @@ int trace_name_is_internal(const char *name);
  * a mismatch fatal instead: the process reports the divergence and exits
  * with status 3. Missing correspondence, exhaustion and later V boundaries
  * also exit 3 in strict file replay. Otherwise they raise without consulting
- * a live source. Only explicit non-replayable value markers return 0. */
+ * a live source. Strict file shutdown also refuses unconsumed stream
+ * declarations, outcomes and continuations. Only explicit non-replayable value markers return 0. */
 extern int g_replay_enabled_storage;
 #define g_replay_enabled __atomic_load_n(&g_replay_enabled_storage, __ATOMIC_ACQUIRE)
 #define replay_enabled_store(v) __atomic_store_n(&g_replay_enabled_storage, (v), __ATOMIC_RELEASE)
