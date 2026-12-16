@@ -2,7 +2,7 @@
  * EigenScript Trace — implementation (Phase 1 + 2).
  * ================================================================
  * Tape format (text, one record per line):
- *   V <format> <runtime-ver>    version header — always the first record
+ *   V <format> <runtime-ver> <dict-key>    version header — always the first record
  *   E                           end of a file session (never sent to a sink)
  *   B <stream> <lifetime> <state> <spawn-base> <origin>
  *                               host/causal correspondence metadata (v5)
@@ -30,6 +30,7 @@
  */
 
 #include "eigenscript.h"
+#include "dict_hash.h"
 #include "env_flag.h"
 #include "trace.h"
 #include "vm.h"   /* #539 v2: CallFrame/g_vm for scope-transition S records */
@@ -1595,7 +1596,10 @@ static void emit_scope_transition(void) {
 static void emit_header(void) {
     /* Caller holds g_tape_mu; formats + commits like any other record. */
     g_rec_at = g_out_len;
-    tp_printf("V %d %s\n", TRACE_FORMAT_VERSION, EIGENSCRIPT_VERSION);
+    uint64_t key[2];
+    dict_hash_snapshot(key);
+    tp_printf("V %d %s %016llx%016llx\n", TRACE_FORMAT_VERSION, EIGENSCRIPT_VERSION,
+              (unsigned long long)key[0], (unsigned long long)key[1]);
     sink_flush();
     /* A fresh generation invalidates each attachment's scope and line caches. */
     if (g_tape_session == UINT64_MAX) {
@@ -1758,6 +1762,7 @@ typedef struct ReplayContext {
     char *line;
     size_t line_cap;
     int strict, eof, boundary, read_failed, newline;
+    uint64_t session_key[2], next_key[2];
     /* #3004: set for a host's memory tape (trace_set_replay_mem). A record
      * refused during replay then refuses the tape instead of the process:
      * `refused` stops the scan and every later take raises `refusal`. */
@@ -2241,6 +2246,7 @@ int trace_set_replay_mem(const char *bytes, size_t len, int strict, TraceRefusal
         ReplayContext *old = g_replay_memory;
         g_replay_memory = NULL;
         g_replay_active = g_replay_file;
+        dict_hash_replay(g_replay_active ? g_replay_active->session_key : NULL);
         replay_enabled_store(g_replay_active != NULL);
         replay_context_free(old);
         tape_unlock();
@@ -2270,6 +2276,7 @@ int trace_set_replay_mem(const char *bytes, size_t len, int strict, TraceRefusal
     ReplayContext *old = g_replay_memory;
     g_replay_memory = candidate;
     g_replay_active = candidate;
+    dict_hash_replay(g_replay_active ? g_replay_active->session_key : NULL);
     replay_enabled_store(1);
     replay_context_free(old);
     tape_unlock();
@@ -2331,6 +2338,7 @@ static void trace_replay_init(void) {
     g_replay_file = ctx;
     /* A prior explicit memory source keeps precedence, if present. */
     g_replay_active = g_replay_memory ? g_replay_memory : ctx;
+    dict_hash_replay(g_replay_active ? g_replay_active->session_key : NULL);
     replay_enabled_store(1);
     tape_unlock();
 #endif
@@ -2339,6 +2347,7 @@ static void trace_replay_init(void) {
 static void replay_shutdown(void) {
     ReplayContext *file = g_replay_file, *memory = g_replay_memory;
     g_replay_active = g_replay_file = g_replay_memory = NULL;
+    dict_hash_replay(g_replay_active ? g_replay_active->session_key : NULL);
     replay_enabled_store(0);
     replay_context_free(memory);
     replay_context_free(file);
@@ -2387,8 +2396,8 @@ static int replay_vline_ok(ReplayContext *ctx, TraceRefusal *reason) {
         if (p[0] == 'V') {
             /* A V-shaped line that isn't `V ` is a torn/corrupted header
              * (truncated journal write), not a missing one. */
-            PREFLIGHT_ERROR(reason, "trace: malformed tape version header '%s'; "
-                    "refusing to replay (docs/reference/TRACE.md)\n", p);
+            PREFLIGHT_ERROR(reason, "trace: malformed tape version header; "
+                    "refusing to replay (docs/reference/TRACE.md)\n");
             return 0;
         }
         PREFLIGHT_ERROR(reason, "trace: tape has no version header — recorded by a "
@@ -2399,8 +2408,8 @@ static int replay_vline_ok(ReplayContext *ctx, TraceRefusal *reason) {
     char *end = NULL;
     long fmt = strtol(p + 2, &end, 10);
     if (p[2] < '0' || p[2] > '9' || (p[2] == '0' && end != p + 3) || *end != ' ') {
-        PREFLIGHT_ERROR(reason, "trace: malformed tape version header '%s'; "
-                "refusing to replay (docs/reference/TRACE.md)\n", p);
+        PREFLIGHT_ERROR(reason, "trace: malformed tape version header; "
+                "refusing to replay (docs/reference/TRACE.md)\n");
         return 0;
     }
     if (fmt != TRACE_FORMAT_VERSION) {
@@ -2410,11 +2419,15 @@ static int replay_vline_ok(ReplayContext *ctx, TraceRefusal *reason) {
         return 0;
     }
     const char *ver = end + 1;
-    if (strcmp(ver, EIGENSCRIPT_VERSION) != 0) {
-        PREFLIGHT_ERROR(reason, "trace: tape recorded on EigenScript %s, this binary "
-                "is %s — refusing to replay; a tape is valid only for the "
-                "version that recorded it (docs/reference/TRACE.md)\n",
-                ver, EIGENSCRIPT_VERSION);
+    const char *sep = strchr(ver, ' ');
+    size_t width = sep ? EIGS_NARROW(size_t, sep - ver) : strlen(ver);
+    if (width != strlen(EIGENSCRIPT_VERSION) || memcmp(ver, EIGENSCRIPT_VERSION, width)) {
+        PREFLIGHT_ERROR(reason, "trace: tape recorded on EigenScript %.*s, this binary is %s — refusing to replay\n",
+                EIGS_NARROW(int, width), ver, EIGENSCRIPT_VERSION);
+        return 0;
+    }
+    if (!sep || !dict_hash_parse(sep + 1, ctx->next_key)) {
+        PREFLIGHT_ERROR(reason, "trace: missing or malformed dictionary seed — refusing to replay\n");
         return 0;
     }
     return 1;
@@ -2456,7 +2469,7 @@ int trace_session_check(TraceSessions *s, const char *line, size_t len, int newl
     size_t visible = line ? strlen(line) : 0;
     if (visible != len) {
         PREFLIGHT_ERROR(s->refusal, "%s: NUL byte in tape record '%s' at byte %zu\n",
-                s->reader, line, visible);
+                s->reader, line[0] == 'V' ? "V" : line, visible);
         return 0;
     }
     if (!line || !s->session_index || line[0] == 'V') {
@@ -2472,7 +2485,7 @@ int trace_session_check(TraceSessions *s, const char *line, size_t len, int newl
     if (!newline) {
         if (s->require_end) goto cut;
         PREFLIGHT_ERROR(s->refusal, "%s: torn last record in tape session %zu: '%s'\n",
-                s->reader, s->session_index, line);
+                s->reader, s->session_index, line[0] == 'V' ? "V" : line);
         return 0;
     }
     if (s->remaining && *line != 'C') goto bad_chunk;
@@ -2533,6 +2546,7 @@ static int replay_check_sessions(ReplayContext *ctx, int require_end, TraceRefus
         if (ctx->newline && (!sessions.session_index || ctx->line[0] == 'V') && !replay_vline_ok(ctx, reason))
             return 0;
         if (!sessions.session_index) {
+            memcpy(ctx->session_key, ctx->next_key, sizeof ctx->session_key);
             body = ctx->memory_pos;
 #if !EIGENSCRIPT_FREESTANDING
             if (ctx->file && fgetpos(ctx->file, &pos)) goto io_error;
@@ -2912,8 +2926,8 @@ static int replay_scan_locked(ReplayContext *ctx) {
             if (!replay_vline_ok(ctx, NULL)) {
                 /* replay_vline_ok has printed why. */
                 if (ctx->raise_on_refusal)
-                    return replay_refuse(ctx, "malformed v%d version record '%s'; refusing to replay",
-                                         TRACE_FORMAT_VERSION, ctx->line);
+                    return replay_refuse(ctx, "malformed v%d version record; refusing to replay",
+                                         TRACE_FORMAT_VERSION);
 #if EIGENSCRIPT_FREESTANDING
                 abort();
 #else
@@ -3088,6 +3102,8 @@ int trace_replay_advance_session(void) {
         else slot = &claim->next;
     }
     ctx->session++;
+    memcpy(ctx->session_key, ctx->next_key, sizeof ctx->session_key);
+    dict_hash_replay(ctx->session_key);
     ctx->boundary = 0;
     ctx->eof = 0;
     /* Keep scalar lifetime claims for continuing attachments. Each is

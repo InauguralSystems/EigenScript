@@ -1715,14 +1715,14 @@ int main(void) {
                                      "close_channel of channel_probe\nreceived_probe == [true, 41]");
                 CHECK(r && eigs_value_as_bool(r), "original channel delivers the queued value");
                 eigs_value_release(r);
-                CHECK(g_tape_len >= 5 && !memcmp(g_tape, "V 15 ", 5), "raise tape version");
+                CHECK(g_tape_len >= 5 && !memcmp(g_tape, "V 16 ", 5), "raise tape version");
                 g_tape[3] = '4';
                 CHECK(!eigs_set_replay_tape(g_tape, g_tape_len, 0), "refuse stale handle encoding");
                 CHECK(eigs_last_error_message() &&
-                      strstr(eigs_last_error_message(), "tape format v14, this binary reads v15"),
+                      strstr(eigs_last_error_message(), "tape format v14, this binary reads v16"),
                       "embedder sees the version refusal");
                 eigs_clear_error();
-                g_tape[3] = '5';
+                g_tape[3] = '6';
             }
         }
         CHECK(raise_calls == calls && !strcmp(observed[0], observed[1]), "identical raise without host reentry");

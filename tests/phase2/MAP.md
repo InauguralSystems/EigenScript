@@ -672,13 +672,13 @@ output below.
   -> `float tokens marked`, `float replay identical`
   tag: v6 emits `x=3` and `z=-0`, losing kind. A planted v6-format float writer makes this row fail.
 - `T1.v7-header` [R1.3] (sh row) `EIGS_TRACE=t.tape eigenscript p.eigs; head -1 t.tape | cut -d' ' -f1-2`
-  -> `V 15` (#2487 adds the session end record to v10; the row refuses v8, v9 and v10 before parsing their records)
+  -> `V 16` (#2487 adds the session end record to v10; the row refuses v8, v9 and v10 before parsing their records)
   tag: `V 6`
-- `T1.twice-int` [R1.3] (sh row) the Done-when's "record twice": record `define sq(x) as: return x * x / x is 9007199254740993 / y is sq of 94906267 / print of [x, y]` twice (`EIGS_TRACE=t1.tape`, then `t2.tape`); print whether `cmp t1.tape t2.tape` finds them identical; replay `t1.tape` with `EIGS_REPLAY_STRICT=1` and print whether its stdout byte-equals the live run's (the live run computes `sq` in the leaf, the recording on the generic path); print the A records for `x` and `y`
-  -> `tapes identical`, `replay identical`, `A 0 x=9007199254740993`, `A 0 y=9007199515875289`
+- `T1.twice-int` [R1.3] (sh row) the Done-when's "record twice": record `define sq(x) as: return x * x / x is 9007199254740993 / y is sq of 94906267 / print of [x, y]` twice (`EIGS_TRACE=t1.tape`, then `t2.tape`); compare every byte except the per-process dictionary key; replay `t1.tape` with `EIGS_REPLAY_STRICT=1` and print whether its stdout byte-equals the live run's (the live run computes `sq` in the leaf, the recording on the generic path); print the A records for `x` and `y`
+  -> `tapes identical except for the dictionary key`, `replay identical`, `A 0 x=9007199254740993`, `A 0 y=9007199515875289`
   tag: `A 0 x=9007199254740992`, `A 0 y=9007199515875288` (the tape machinery is deterministic today: two recordings of a program without randomness differ only in recorded nondeterminism, probed main)
 - `T1.twice-float` [R1.7] (sh row) the same procedure for `x is 3.0 / y is 0.1 + 0.2 / z is -0.0 / w is 0.1 / print of [x, y, z, w]`
-  -> `tapes identical`, `replay identical`, `A 0 x=3.0`, `A 0 y=0.30000000000000004`, `A 0 z=-0.0`, `A 0 w=0.1` (R1.7-D3; the kind on the tape; the exact text is N6's, R1.7)
+  -> `tapes identical except for the dictionary key`, `replay identical`, `A 0 x=3.0`, `A 0 y=0.30000000000000004`, `A 0 z=-0.0`, `A 0 w=0.1` (R1.7-D3; the kind on the tape; the exact text is N6's, R1.7)
   tag: `A 0 x=3` and `A 0 z=-0` (read: `%.17g`)
 - `T1.int-replay-kind` [R1.3] (sh row) record a replayed `random_int` draw selecting an int literal; print its exact value and `num_type`, then replay and compare bytes
   -> `int replay identical`, `int assignment exact` (the int is carried by the current assignment record; `random_int` retains the float bridge until R1.6)
@@ -687,10 +687,10 @@ output below.
   -> `rc!=0 names-6`
   tag: rc 0 (the fixture is its own version). **Plant 7's named check.**
 - `T1.twice-inf` [R2.5, invariant] (sh row) the same procedure for `x is 1e308 * 10 / y is -x / print of [x, y]`
-  -> `tapes identical`, `replay identical`, `A 0 x=inf`, `A 0 y=-inf`
+  -> `tapes identical except for the dictionary key`, `replay identical`, `A 0 x=inf`, `A 0 y=-inf`
   tag: `A 0 x=1e+308` (the clamp)
 - `T1.twice-nan` [R2.5, invariant] (sh row) the same procedure for `x is (1e308 * 10) - (1e308 * 10) / print of (x == x)`
-  -> `tapes identical`, `replay identical`, `A 0 x=nan`
+  -> `tapes identical except for the dictionary key`, `replay identical`, `A 0 x=nan`
   tag: `A 0 x=0` (the clamp, then `inf - inf` collapses to 0)
 
 ### O1

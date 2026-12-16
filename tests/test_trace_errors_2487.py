@@ -2,6 +2,7 @@
 import errno
 import os
 from pathlib import Path
+import re
 import resource
 import signal
 import subprocess
@@ -20,6 +21,11 @@ print of i
 LIMIT = 4096
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("EIGS_")}
 ENV["LC_ALL"] = "C"
+
+
+def comparable(data):
+    """Mask only the per-process key, preserving every byte offset."""
+    return re.sub(rb"^(V [0-9]+ [^ \n]+ )[0-9a-f]{32}\n", rb"\g<1>00000000000000000000000000000000\n", data)
 
 
 def limit_file():
@@ -100,12 +106,12 @@ def main(exe, directory):
             limited = data
         expected = diagnostic(errno.EIO if call else errno.EFBIG, len(data))
         check(f"{call or 'size limit'} failure preserves output and reports the exact offset",
-              rc == 3 and out == b"4000\n" and err == expected and size_ok and full.startswith(data),
+              rc == 3 and out == b"4000\n" and err == expected and size_ok and comparable(full).startswith(comparable(data)),
               (rc, out, err, len(data), data[-25:]))
 
     rc, out, err, data = record(exe, directory, limited=True, exit_code=7)
     check("trace failure takes precedence over exit of 7", rc == 3 and out == b"4000\n" and
-          err == diagnostic(errno.EFBIG, LIMIT) and data == limited, (rc, out, err))
+          err == diagnostic(errno.EFBIG, LIMIT) and comparable(data) == comparable(limited), (rc, out, err))
     script = directory / "case.eigs"
     script.write_text(SOURCE)
 

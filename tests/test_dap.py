@@ -21,7 +21,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from test_trace_errors_2487 import LIMIT, cut_tapes, record
+from test_trace_errors_2487 import LIMIT, comparable, cut_tapes, record
 from test_trace_grammar import OBSERVER, insert
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -185,7 +185,7 @@ with tempfile.TemporaryDirectory(prefix="dap-2487-") as tmp:
     check("complete tape control", code == 0 and output == b"4000\n" and not error)
     code, output, error, limited = record(EIGS, Path(tmp), limited=True)
     check("size-limited tape control", code == 3 and len(limited) == LIMIT
-          and limited == intact[:LIMIT] and output == b"4000\n"
+          and comparable(limited) == comparable(intact[:LIMIT]) and output == b"4000\n"
           and error.count(b"\n") == 1 and b"at byte " in error)
     cut_path = Path(tmp) / "cut.tape"
     for name, content, number in cut_tapes(intact, limited):

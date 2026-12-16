@@ -8,6 +8,7 @@
  */
 
 #include "eigenscript.h"
+#include "dict_hash.h"
 #include "trace.h"
 #include "tape_read.h"
 #include <errno.h>
@@ -121,8 +122,8 @@ static ScopeInfo *scope_add(Tape *t, uint32_t serial, const char *name,
 static int vline_ok(const char *p) {
     if (p[0] != 'V' || p[1] != ' ') {
         if (p[0] == 'V')
-            fprintf(stderr, "step: malformed tape version header '%s'; "
-                    "refusing to step (docs/reference/TRACE.md)\n", p);
+            fprintf(stderr, "step: malformed tape version header; "
+                    "refusing to step (docs/reference/TRACE.md)\n");
         else
             fprintf(stderr, "step: tape has no version header — recorded by "
                     "a pre-versioning EigenScript or not a tape; refusing "
@@ -132,8 +133,8 @@ static int vline_ok(const char *p) {
     char *end = NULL;
     long fmt = strtol(p + 2, &end, 10);
     if (p[2] < '0' || p[2] > '9' || (p[2] == '0' && end != p + 3) || *end != ' ') {
-        fprintf(stderr, "step: malformed tape version header '%s'; "
-                "refusing to step (docs/reference/TRACE.md)\n", p);
+        fprintf(stderr, "step: malformed tape version header; "
+                "refusing to step (docs/reference/TRACE.md)\n");
         return 0;
     }
     if (fmt != TRACE_FORMAT_VERSION) {
@@ -142,11 +143,17 @@ static int vline_ok(const char *p) {
                 "(docs/reference/TRACE.md)\n", fmt, TRACE_FORMAT_VERSION);
         return 0;
     }
-    if (strcmp(end + 1, EIGENSCRIPT_VERSION) != 0) {
-        fprintf(stderr, "step: tape recorded on EigenScript %s, this binary "
-                "is %s — refusing to step; a tape is valid only for the "
-                "version that recorded it (docs/reference/TRACE.md)\n",
-                end + 1, EIGENSCRIPT_VERSION);
+    const char *ver = end + 1;
+    const char *sep = strchr(ver, ' ');
+    size_t width = sep ? EIGS_NARROW(size_t, sep - ver) : strlen(ver);
+    if (width != strlen(EIGENSCRIPT_VERSION) || memcmp(ver, EIGENSCRIPT_VERSION, width)) {
+        fprintf(stderr, "step: tape recorded on EigenScript %.*s, this binary is %s — refusing to step\n",
+                EIGS_NARROW(int, width), ver, EIGENSCRIPT_VERSION);
+        return 0;
+    }
+    uint64_t ignored[2];
+    if (!sep || !dict_hash_parse(sep + 1, ignored)) {
+        fprintf(stderr, "step: missing or malformed dictionary seed — refusing to step\n");
         return 0;
     }
     return 1;

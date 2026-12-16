@@ -2272,8 +2272,9 @@ void env_bind_fresh_param_slot(Env *env, const char *interned,
                                uint32_t h, EigsSlot s);
 /* Raw insert into env hash (exposed for vm.c inline call-site fast paths). */
 void env_hash_insert(EnvHash *ht, uint32_t h, int idx);
-/* #1055: slot index of `key` in a dict's hash, or -1. Consumers outside this
- * TU (the AOT's inline caches) were relying on an implicit declaration. */
+/* Return the insertion slot, or -1. The VM and AOT pass the precomputed
+ * environment hash for ABI compatibility. Only namespace bindings can use
+ * that hash. Dict probes always use the dictionary's private key. */
 int      env_hash_find_dict(Value *dict, const char *key, uint32_t h);
 EigsSlot env_get_hashed_slot(Env *env, const char *name, uint32_t h, int *found);
 /* Rebind slot `idx` (resolved out-of-band): the store, the displaced value's

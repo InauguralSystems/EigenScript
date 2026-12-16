@@ -114,7 +114,7 @@ The tape is plain text, one record per line:
 
 | Record | Meaning |
 |--------|---------|
-| `V <format> <runtime>` | Version header — always the first record (e.g. `V 15 <version>`). Here `<version>` is the version of the binary writing the tape. Stamped once per tape-open; a journal appended across sessions carries one per session. See [Format Versioning](#format-versioning-411). |
+| `V <format> <runtime> <dict-key>` | Version header — always the first record (e.g. `V 16 <version> <dict-key>`). Here `<version>` is the version of the binary writing the tape. Stamped once per tape-open; a journal appended across sessions carries one per session. See [Format Versioning](#format-versioning-411). |
 | `B <stream_id> <lifetime> <state> <spawn_base> <origin>` | Stream association, before that stream's events. Describes state grouping and host/causal correspondence; folded as metadata by stepping, never a source-line stop. See below. |
 | `L <stream_id> <line>` | Source-line event (from `OP_LINE`, and when native code that ran EigenScript — a builtin's callback, an embedder's eval — gets control back: the line it entered with, so an assignment it makes next is filed under the same line on the tape as in live history, #1434; v5 carries the stream ID shown here). Duplicate lines within the same stream with no intervening `A`/`N` in that stream are deduped — the compiler emits per-statement LINEs and bare repeats are noise. |
 | `S <stream_id> <fn> <depth> <serial>` | Scope transition (#539 v2): the `A` records that follow belong to this frame instance — `<fn>` is the chunk name (`<module>`, `<lambda>`, or the function name), `<depth>` the 0-based frame depth, `<serial>` a per-thread monotonically increasing frame-instance id stamped at frame push. Emitted lazily with the same dedup discipline as `L`: only when the frame owning the next assignment differs from the last `S`, so the byte cost lands at call boundaries that actually assign. Two invocations of the same function carry different serials — their local streams never merge. Skipped on replay; folded by `--step`. |
@@ -808,7 +808,8 @@ The contract now:
   tail**: every record reaches the sink inside the call that emitted it,
   so a host that exits without `eigs_close`/`eigs_trace_shutdown` loses
   nothing (measured by the `exit-tail` case — two forked children, one
-  tearing down and one falling out of `main()`, byte-identical streams).
+  tearing down and one falling out of `main()`, identical streams except
+  for their independent dictionary keys).
   The `atexit(trace_shutdown)` in `trace_init` is the **CLI's** flush of
   the FILE tape's staging buffer and nothing else; `trace_init` has one
   caller in the tree, `src/main.c`, so no embedder ever reaches it.
@@ -851,6 +852,15 @@ single-threaded reading of the staging buffer's capacity before and after
 
 ## Format Versioning (#411)
 
+Format **v16** requires a 32-digit lowercase hexadecimal dictionary key in
+each V header. Hosted runs draw one 128-bit key per process from the OS.
+Replay restores the session key for newly created dictionaries. Existing
+dictionaries keep their indexes across embedded session changes. The
+freestanding profile has no OS entropy and uses a fixed live key.
+Keep tapes private, outside any file access granted to untrusted code.
+The key controls lookup placement only. Iteration, printing and JSON
+encoding follow insertion order.
+
 Format **v15** records a registered host callback that raises as
 `N <stream_id> <name>=!["kind","message",payload,line,"diagnostic"]`. The leading `!`
 distinguishes a raise from any returned value. The list uses the usual
@@ -877,7 +887,7 @@ frames and explicit causes from execution, so a reader needs replay to
 inspect a chain.
 
 **Before 1.0**, replay requires an exact match for both format and runtime
-in `V <format> <runtime>`. A mismatch requires recording again. There is no
+in `V <format> <runtime> <dict-key>`. A mismatch requires recording again. There is no
 migration.
 
 **From 1.0**, each runtime reads every format from the one frozen at the
@@ -901,7 +911,7 @@ Their readers continue to reject incompatible versions.
 
 **Current 0.x behavior and format history**
 
-- Every tape's first record is `V <format> <runtime>`. The format integer
+- Every tape's first record is `V <format> <runtime> <dict-key>`. The format integer
   (`TRACE_FORMAT_VERSION` in `src/trace.h`) bumps on **any** change to the
   tape encoding; the runtime string is the recording binary's version.
   History: **v2** (#539) added the scope-transition `S` records; **v3**
@@ -929,7 +939,7 @@ Their readers continue to reject incompatible versions.
   [file session](#file-sessions-and-recording-failures). The same v11
   development cycle added escaped scope and assignment labels and aligned
   UTF-8 chunk boundaries with EigenCore (#2334). Replay, stepping
-  and DAP refuse tapes older than v15.
+  and DAP refuse tapes older than v16.
   Within a current-format tape, replay also refuses a recorded value of a kind its builtin cannot
   return, with exit 3 and a message naming the record, the builtin, the kinds
   it returns and the tape version. Every taped builtin declares its return
