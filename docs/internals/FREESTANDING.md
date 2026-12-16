@@ -57,7 +57,7 @@ them.
 | `clock_ns` | HAL (TSC/PIT) | `clock_gettime` `time` `usleep` |
 | `spawn` / `yield` / `park`+`unpark` + atomic CAS | HAL (scheduler) | `pthread_mutex_*` `pthread_cond_*` `pthread_once` `pthread_self` |
 | `map_exec` (RX pages) | HAL (deferrable) | `mmap` `mprotect` `munmap` |
-| entropy (`RDRAND`/TSC) | HAL/hardware | `rand` `srand` `drand48` `lrand48` `srand48` `seed48` |
+| entropy (`RDRAND`/TSC) | HAL/hardware | `rand` `srand` `drand48` `lrand48` `srand48` `seed48`; the 16-byte hash key the host passes to `eigs_set_hash_key` before its first state (#3112) |
 | `halt` / `panic` | HAL | `exit` `_exit` `abort` `atexit` |
 | `memcpy` `memset` `memcmp` | compiler/hardware intrinsic (near-root) | the rest of `mem*`/`str*` byte ops |
 | atomic libcalls wider than the ISA | HAL (interrupt mask) | `__atomic_*` operations the compiler cannot emit lock-free |

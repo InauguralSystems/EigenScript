@@ -141,13 +141,10 @@ int g_compile_module_slots = 0;
 
 /* ---- NameSet helpers ---- */
 
+/* Keyed (#3112): `eval` and `sandbox_run` compile runtime text, so a name
+ * set can hold names an input chose. */
 static uint32_t name_set_hash(const char *name) {
-    uint32_t h = 2166136261u;    /* FNV-1a */
-    for (const char *p = name; *p; p++) {
-        h ^= eigs_char_byte(*p);
-        h *= 16777619u;
-    }
-    return h;
+    return env_hash_name(name);
 }
 
 static void name_set_index_insert(NameSet *s, uint32_t h, int idx) {

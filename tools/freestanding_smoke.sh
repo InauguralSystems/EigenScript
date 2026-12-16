@@ -84,6 +84,9 @@ strict off setter works
 strict on setter works
 strict one-property setters work" '--strict-api'
 
+# #3112: no OS entropy here, so a host that supplies no hash key gets NULL.
+check_line "no host hash key: eigs_open and eigs_state_new refuse" 0 "refused without a key" '--no-key'
+
 # The program checks run twice: as the caller's environment has it, and with
 # EIGS_STRICT=0 (both flags off: the state they ran in before #2439).
 program_checks() {

@@ -34,6 +34,23 @@ static int strict_probe(int start, int arithmetic, const char *src) {
 
 int main(int argc, char **argv) {
     if (argc < 2) { fprintf(stderr, "usage: %s '<eigenscript source>'\n", argv[0]); return 2; }
+    /* #3112: the profile has no OS entropy; like EigenOS's HAL, the host
+     * supplies the hash key before its first state. --no-key checks that a
+     * host which forgets gets NULL back, not a fixed key or an abort. */
+    if (argv[1][0] == '-' && argv[1][1] == '-' && argv[1][2] == 'n' && argv[1][3] == 'o' &&
+        argv[1][4] == '-' && argv[1][5] == 'k' && argv[1][6] == 'e' && argv[1][7] == 'y' &&
+        argv[1][8] == 0) {
+        if (eigs_open() != NULL || eigs_state_new() != NULL) { printf("opened without a key\n"); return 1; }
+        printf("refused without a key\n");
+        return 0;
+    }
+    {
+        /* A fixed key is fine for a smoke: only placement depends on it. */
+        static const unsigned char key[16] = { 0x31, 0x12, 0x5e, 0xed, 0x0f, 0x5e, 0xed, 0x31,
+                                               0x12, 0x5e, 0xed, 0x0f, 0x5e, 0xed, 0x31, 0x12 };
+        if (eigs_set_hash_key(key) != 0) { fprintf(stderr, "eigs_set_hash_key failed\n"); return 2; }
+        if (eigs_set_hash_key(key) != -1) { fprintf(stderr, "eigs_set_hash_key accepted a second key\n"); return 2; }
+    }
     if (argc == 2 && argv[1][0] == '-' && argv[1][1] == '-' &&
         argv[1][2] == 's' && argv[1][3] == 't' && argv[1][4] == 'r' &&
         argv[1][5] == 'i' && argv[1][6] == 'c' && argv[1][7] == 't' &&

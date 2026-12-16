@@ -858,13 +858,25 @@ single-threaded reading of the staging buffer's capacity before and after
 ## Format Versioning (#411)
 
 Format **v16** requires a 32-digit lowercase hexadecimal dictionary key in
-each V header. Hosted runs draw one 128-bit key per process from the OS.
+each V header. Hosted runs draw one 128-bit key per process from the OS; an
+embedding host may supply it first with `eigs_set_hash_key`, and the
+freestanding profile, which has no OS entropy, requires that (#3112). The
+same key places names in environments and module namespaces.
 Replay restores the session key for newly created dictionaries. Existing
-dictionaries keep their indexes across embedded session changes. The
-freestanding profile has no OS entropy and uses a fixed live key.
-Keep tapes private, outside any file access granted to untrusted code.
+dictionaries keep their indexes across embedded session changes.
 The key controls lookup placement only. Iteration, printing and JSON
-encoding follow insertion order.
+encoding follow insertion order, so replay is exact under any key.
+
+An `EIGS_TRACE` file is created with mode 0600 whatever the umask, and an
+existing regular file is narrowed to 0600 before recording (#3112). While the
+program runs, the header's key field holds 32 zeros; `trace_shutdown` (normal
+exit, `exit`, or an error exit) writes the real key over them in place. A
+program therefore cannot read its live key from its own tape, through a file
+builtin or a subprocess. A tape written to a pipe or device, or one whose
+process was killed before shutdown, keeps the zeros and replays under the
+all-zero key, with identical output. An embedding sink receives the live key
+in its header at once: the host owns those bytes. Keep finished tapes private
+all the same; they hold everything the program read.
 
 Format **v15** records a registered host callback that raises as
 `N <stream_id> <name>=!["kind","message",payload,line,"diagnostic"]`. The leading `!`

@@ -43,8 +43,22 @@ typedef struct Value      EigsValue;
 
 /* ---- Lifecycle ---------------------------------------------------- */
 
+/* #3112: dictionaries, module namespaces and environments hash their string
+ * keys with SipHash under one 128-bit process key, so input that a program
+ * stores as keys cannot force colliding chains. Hosted builds draw the key
+ * from the OS at the first eigs_open / eigs_state_new. A host may supply its
+ * own 16 bytes of entropy first; the freestanding profile has no OS source
+ * and REQUIRES this call before its first state. Returns 0 when the key is
+ * set, -1 when key is NULL or a key is already fixed (the first state or a
+ * previous call fixed it; it never changes during a process). Keep the bytes
+ * secret: anyone who knows the key can build colliding input.
+ * EIGS_EMBED_HASH_KEY lets a host test for this call at compile time. */
+#define EIGS_EMBED_HASH_KEY 1
+int         eigs_set_hash_key(const unsigned char key[16]);
+
 /* One-shot: state_new + thread_attach + register builtins. Returns NULL on
- * failure (already attached, OOM). The returned state must be closed with
+ * failure (already attached, OOM, no hash key: OS entropy unavailable or, in
+ * the freestanding profile, none supplied by eigs_set_hash_key). The returned state must be closed with
  * eigs_close from the same OS thread.
  *
  * #1143: eigs_close tears down THIS state. It shuts the process-wide trace
@@ -57,7 +71,8 @@ void        eigs_close(EigsState *st);
 void        eigs_trace_shutdown(void);
 
 /* Finer-grained lifecycle for hosts that need to attach multiple threads
- * to the same state, or build the state in stages. */
+ * to the same state, or build the state in stages. eigs_state_new returns
+ * NULL when no hash key can be fixed, exactly as eigs_open does. */
 EigsState  *eigs_state_new(void);
 void        eigs_state_destroy(EigsState *st);
 EigsThread *eigs_thread_attach(EigsState *st);

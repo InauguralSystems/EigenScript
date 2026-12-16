@@ -1533,9 +1533,10 @@ static Value *fetch_answer_headers(FetchAnswer *a) {
         if (end > line && end[-1] == '\r') end--;
         char *colon = memchr(line, ':', EIGS_NARROW(size_t, end - line));
         if (!colon) continue; /* malformed lines remain the library's decision */
-        uint32_t hash = 2166136261u;
-        for (char *p = line; p < colon; p++) { *p = eigs_byte_char(EIGS_NARROW(unsigned char, fetch_lower(eigs_char_byte(*p)))); hash = (hash ^ eigs_char_byte(*p)) * 16777619u; }
+        for (char *p = line; p < colon; p++) *p = eigs_byte_char(EIGS_NARROW(unsigned char, fetch_lower(eigs_char_byte(*p))));
         *colon = '\0';
+        /* Keyed (#3112): a server chooses these names. */
+        uint32_t hash = env_hash_name(line);
         char *value = colon + 1;
         while (value < end && (*value == ' ' || *value == '\t')) value++;
         while (end > value && (end[-1] == ' ' || end[-1] == '\t')) end--;

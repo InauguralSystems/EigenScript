@@ -138,6 +138,29 @@ eigs_state_destroy(st);
 the state; `eigs_thread_detach` is called from the same thread before
 the state is destroyed or the thread exits.
 
+### The hash key (#3112)
+
+Dictionaries, module namespaces and environments hash string keys with
+SipHash under one 128-bit key per process, so a program's input cannot pick
+keys that collide. Hosted builds draw the key from `/dev/urandom` at the
+first `eigs_open` or `eigs_state_new`. A host with its own entropy source can
+supply the key first:
+
+```c
+unsigned char key[16];
+fill_from_host_entropy(key, sizeof key);   /* the host's own source */
+if (eigs_set_hash_key(key) != 0) { /* a key is already fixed */ }
+EigsState *st = eigs_open();
+```
+
+`eigs_set_hash_key` returns 0 when it sets the key and -1 when `key` is NULL
+or a key is already fixed; the key never changes during a process. The
+freestanding profile has no OS entropy, so its host must make this call
+before the first state. When no key can be fixed (the OS source failed, or a
+freestanding host supplied none), `eigs_open` and `eigs_state_new` return
+NULL; the runtime never aborts the host for it. `EIGS_EMBED_HASH_KEY` is
+defined when the header has the call.
+
 ### Diagnostic builds
 
 At creation, each state in an inline-cache hit-count build samples

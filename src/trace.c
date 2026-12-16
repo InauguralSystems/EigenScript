@@ -36,6 +36,11 @@
 #include "vm.h"   /* #539 v2: CallFrame/g_vm for scope-transition S records */
 
 #include <errno.h>
+#if !EIGENSCRIPT_FREESTANDING
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -880,6 +885,18 @@ static int   g_trace_error;    /* first recording error, retained after shutdown
 #if !EIGENSCRIPT_FREESTANDING
 static char *g_trace_path;
 static uint64_t g_trace_bytes;
+/* #3112: a FILE tape's header carries an all-zero key while the program
+ * runs; trace_shutdown writes the real key over it in place. The recorded
+ * program (or a subprocess it starts) can read the tape file, so it must
+ * not find the live key there. Only a regular file is patched (its header
+ * sits at offset 0 of a file this process truncated); a pipe or device
+ * keeps the placeholder, which replays exactly because the key only places
+ * buckets. */
+static int g_key_defer;
+static int g_key_patchable;
+static int g_key_deferred;      /* the header was written with the placeholder */
+static off_t g_key_offset;      /* byte offset of the 32 hex digits */
+static uint64_t g_key_value[2];
 #endif
 
 int trace_recording_failed(void) {
@@ -1618,6 +1635,24 @@ static void emit_header(void) {
     g_rec_at = g_out_len;
     uint64_t key[2];
     dict_hash_snapshot(key);
+#if !EIGENSCRIPT_FREESTANDING
+    if (g_key_defer && g_trace_fp) {
+        /* Replay is exact under any key (it only places buckets), so a tape
+         * whose process died before trace_shutdown still replays. Only the
+         * first header, at offset 0, is patched at close; the CLI writes
+         * no other. */
+        if (!g_key_deferred && g_trace_bytes == 0 && g_out_len == 0) {
+            memcpy(g_key_value, key, sizeof g_key_value);
+            int key_at = snprintf(NULL, 0, "V %d %s ", TRACE_FORMAT_VERSION,
+                                  EIGENSCRIPT_VERSION);
+            if (key_at > 0) {
+                g_key_offset = key_at;
+                g_key_deferred = 1;
+            }
+        }
+        key[0] = key[1] = 0;
+    }
+#endif
     tp_printf("V %d %s %016llx%016llx\n", TRACE_FORMAT_VERSION, EIGENSCRIPT_VERSION,
               (unsigned long long)key[0], (unsigned long long)key[1]);
     sink_flush();
@@ -1690,17 +1725,29 @@ void trace_init(void) {
     const char *path = getenv("EIGS_TRACE");
     if (!path || !*path) return;
 
-    /* NB: bare fopen("w") here means the trace file's mode is 0666 & ~umask
-     * — under a permissive umask it could land world-writable (CodeQL
-     * cpp/world-writable-file-creation #101). Left as-is because the path
-     * comes from the EIGS_TRACE env var, which already carries the accepted
-     * cpp/path-injection alert #107 at this line; any rewrite that uses
-     * open() instead of fopen() moves the sink line and CodeQL files a
-     * "new" path-injection alert in addition to keeping #107 open. The
-     * trace file is opt-in (env var off by default) and the surrounding
-     * filesystem is operator-controlled, so the residual exposure is
-     * limited. */
-    g_trace_fp = fopen(path, "w");
+    /* #3112: the header holds the dictionary key, so the tape is private
+     * whatever the umask: created 0600, and a regular file that already
+     * exists is narrowed to 0600 before anything is written. A device or
+     * pipe keeps its own mode and never receives the key. CodeQL's path-injection alert on this line
+     * stays accepted: the path is the operator's EIGS_TRACE. */
+    int trace_fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    struct stat trace_st;
+    if (trace_fd >= 0 && fstat(trace_fd, &trace_st) == 0 && S_ISREG(trace_st.st_mode)) {
+        if ((trace_st.st_mode & 07777) != 0600 && fchmod(trace_fd, 0600) != 0) {
+            int err = errno;
+            close(trace_fd);
+            trace_fd = -1;
+            errno = err;
+        }
+        g_key_patchable = 1;
+    }
+    g_key_defer = 1;
+    g_trace_fp = trace_fd >= 0 ? fdopen(trace_fd, "w") : NULL;
+    if (!g_trace_fp && trace_fd >= 0) {
+        int err = errno;
+        close(trace_fd);
+        errno = err;
+    }
     if (!g_trace_fp) {
         fprintf(stderr, "trace: cannot open EIGS_TRACE=%s: %s\n",
                 path, strerror(errno));
@@ -3604,6 +3651,19 @@ void trace_shutdown(void) {
          * exit without shutdown and must see exactly the same bytes. */
         if (fflush(g_trace_fp) != 0) file_error_locked();
         file_write_locked("E\n", 2);
+        if (g_key_deferred && g_key_patchable && !g_trace_error) {
+            /* #3112: the key reaches the file only now, after the program
+             * has stopped running. */
+            char hex[33];
+            snprintf(hex, sizeof hex, "%016llx%016llx",
+                     (unsigned long long)g_key_value[0], (unsigned long long)g_key_value[1]);
+            if (pwrite(fileno(g_trace_fp), hex, 32, g_key_offset) != 32)
+                file_error_locked();
+        }
+        g_key_deferred = 0;
+        g_key_defer = 0;
+        g_key_patchable = 0;
+        memset(g_key_value, 0, sizeof g_key_value);
         if (fclose(g_trace_fp) != 0) file_error_locked();
         g_trace_fp = NULL;
         if (g_trace_error) {
