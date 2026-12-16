@@ -241,11 +241,12 @@ int main(void) {
           "R25-1 matrix normal samples cannot produce NaN from finite scale");
     check(child_verdict("net_recv", "b[bits(-1)]", REFUSED_RC, "trace: net_recv: non-finite replay value"),
           "R25-1 raw buffer NaN bits cannot bypass a byte domain");
+    check(!eigs_has_error(), "encoding and decoding leave no arithmetic error");
     char old[128];
     int old_n = snprintf(old, sizeof old, "V 9 %s\n", EIGENSCRIPT_VERSION);
-    check(old_n > 0 && (size_t)old_n < sizeof old && !eigs_set_replay_tape(old, (size_t)old_n, 1),
+    check(old_n > 0 && (size_t)old_n < sizeof old && !eigs_set_replay_tape(old, (size_t)old_n, 1) &&
+          eigs_last_error_message() && strstr(eigs_last_error_message(), "tape format v9"),
           "old v9 tape refused before parsing");
-    check(!eigs_has_error(), "encoding and decoding leave no arithmetic error");
     eigs_close(st);
     printf("nonfinite-tape: values=%d raw_buffer_cells=%zu malformed=%zu recordings=2 checks=%d failures=%d\n",
            NVALUES, sizeof cells / sizeof cells[0], sizeof invalid / sizeof invalid[0], checks, failures);

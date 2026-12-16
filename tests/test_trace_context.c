@@ -182,9 +182,18 @@ int main(void) {
     if (!eigs_thread_switch(root)) return 2;
     check(eigs_set_replay_tape(memory_tape, sizeof(memory_tape)-1, 1), "memory source suspends file");
     check(take("root") == 101, "memory uses its own namespace and pending queue");
-    check(!eigs_set_replay_tape(refused, sizeof(refused)-1, 0), "refused replacement leaves memory source installed");
-    check(!eigs_set_replay_tape(unknown, sizeof(unknown)-1, 0), "unknown journal kind refused at install");
-    check(!eigs_set_replay_tape(torn, sizeof(torn)-1, 0), "torn journal value refused at install");
+    check(!eigs_set_replay_tape(refused, sizeof(refused)-1, 0) &&
+          eigs_last_error_message() && strstr(eigs_last_error_message(), "tape format v5"),
+          "refused replacement leaves memory source installed");
+    eigs_clear_error();
+    check(!eigs_set_replay_tape(unknown, sizeof(unknown)-1, 0) &&
+          eigs_last_error_message() && strstr(eigs_last_error_message(), "unknown tape record"),
+          "unknown journal kind refused at install");
+    eigs_clear_error();
+    check(!eigs_set_replay_tape(torn, sizeof(torn)-1, 0) &&
+          eigs_last_error_message() && strstr(eigs_last_error_message(), "torn last record"),
+          "torn journal value refused at install");
+    eigs_clear_error();
     check(take("root") == 103, "refusal preserves current memory cursor");
     check(!eigs_replay_advance_session(), "advance refuses queued sibling outcome");
     if (!eigs_thread_switch(peer)) return 2;
