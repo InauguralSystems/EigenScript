@@ -203,24 +203,17 @@ void chunk_patch_jump(EigsChunk *chunk, int offset, int operand_bytes) {
  * and NaN payloads. Integers and strings keep their existing value keys;
  * numeric kinds stay distinct. */
 static uint32_t const_hash_value(const Value *v) {
+    /* Runtime compilation shares this index. Hash the same bytes that
+     * const_equal compares, including the sign bit of floating zero.
+     * The caller indexes only numbers and strings. */
     if (v->type == VAL_FLOAT) {
         double d = VAL_F64_RAW(v);
-        uint64_t bits;
-        memcpy(&bits, &d, sizeof bits);
-        bits ^= bits >> 33;
-        bits *= 0xff51afd7ed558ccdULL;
-        bits ^= bits >> 33;
-        return EIGS_NARROW(uint32_t, bits & UINT32_MAX);
+        return eigs_hash_bytes((const char *)&d, sizeof d);
     }
     if (v->type == VAL_INT) {
         uint64_t bits = eigs_i64_bits(VAL_I64_RAW(v));
-        bits ^= bits >> 33;
-        bits *= 0xff51afd7ed558ccdULL;
-        bits ^= bits >> 33;
-        return EIGS_NARROW(uint32_t, bits & UINT32_MAX) ^ 0x9e3779b9u;   /* kind is part of a constant's key */
+        return eigs_hash_bytes((const char *)&bits, sizeof bits) ^ 0x9e3779b9u;
     }
-    /* Keyed (#3112): `eval`, `sandbox_run` and `vm_run_bytecode` descriptors
-     * fill a constant pool from runtime text. */
     return eigs_hash_bytes(v->data.str, val_str_len(v));
 }
 

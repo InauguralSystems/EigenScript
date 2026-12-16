@@ -14,7 +14,7 @@
 #           an HTTP build. The 64 KiB header cap allows about 3,900 names, so
 #           this row uses 3,900 keys rather than 20,000.
 #
-# Also: with the EIGS_TEST_HOOKS CLI, an entropy failure exits 1 with a
+# Also: with the EIGS_TEST_HOOKS CLI, an entropy failure during script startup exits 1 with a
 # message instead of calling abort().
 #
 # Restoring the unseeded hash on any of these paths makes its row take
@@ -133,10 +133,18 @@ check_row "json object 20000 keys" json 20000 "$WORK/random.txt" "$WORK/collide.
 check_row "module namespace 20000 keys" module 20001 "$WORK/random.txt" "$WORK/collide.txt"
 
 # The entropy-failure seam exists only in the make-built EIGS_TEST_HOOKS CLI
-# (tests/fsync_test_hook.c): the CLI must refuse with a message and exit 1,
+# (tests/fsync_test_hook.c): script startup must fail with a message and exit 1,
 # not abort (SIGABRT would be 134).
 HOOK_EIGS="${HOOK_EIGS:-$SRC_DIR/../build/test/eigenscript_fsync_hooks}"
 if [ -x "$HOOK_EIGS" ]; then
+    for flag in --version -v --help -h --build-info; do
+        if expected=$("$HOOK_EIGS" "$flag" 2>&1) && [ -n "$expected" ] &&
+           actual=$(EIGS_TEST_ENTROPY=fail "$HOOK_EIGS" "$flag" 2>&1) && [ "$actual" = "$expected" ]; then
+            ok "$flag works without entropy"
+        else
+            fail "$flag without entropy" "expected successful, unchanged output"
+        fi
+    done
     printf 'print of "ran"\n' > "$WORK/ran.eigs"
     ENT_OUT=$(EIGS_TEST_ENTROPY=fail "$HOOK_EIGS" "$WORK/ran.eigs" 2>&1); ENT_RC=$?
     if [ "$ENT_RC" = 1 ] && grep -q 'cannot initialize hashing' <<< "$ENT_OUT" && ! grep -qx ran <<< "$ENT_OUT"; then
