@@ -4,6 +4,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from sanitizer_diagnostic import hard_diagnostic
+
 
 def check(binary, root, worker, tier):
     script = root / "main.eigs"
@@ -17,13 +19,18 @@ def check(binary, root, worker, tier):
             env.pop(key, None)
         env.update(tier)
         if mode == "record":
+            if tape.exists():
+                tape.unlink()
             env["EIGS_TRACE"] = str(tape)
         elif mode == "replay":
+            if not tape.stat().st_size:
+                raise SystemExit("empty main error recording")
             env.update(EIGS_REPLAY=str(tape), EIGS_REPLAY_STRICT="1")
         run = subprocess.run([binary, script], cwd=root, env=env, timeout=1,
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True)
-        if (run.returncode != 1 or "code" not in run.stdout or
+        if (hard_diagnostic(run.stdout) or run.returncode != 1 or
+                "code" not in run.stdout or
                 "WORKER_RAN" in run.stdout or marker.exists()):
             raise SystemExit(f"{tier} {mode} rc={run.returncode}: {run.stdout}")
 

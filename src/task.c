@@ -591,9 +591,8 @@ static Value *task_start(Task *t) {
 /* Record a task that just finished (returned or errored) and wake any joiner
  * blocked on it. `r` is the value vm_run returned (NULL on suspend — not this
  * path). g_has_error distinguishes a normal end from an uncaught error. */
-/* Release the slot of a detached task or an abandoned evaluation's
- * cancelled task — a reaped id reads as unknown afterwards
- * (task_alive 0, task_join null) and the slot is immediately reusable. */
+/* Release detached tasks and workers retired when an evaluation stops.
+ * A reaped id reads as unknown and its slot is immediately reusable. */
 static void task_reap(Task *t) {
     int id = t->id;
     uint32_t gen = t->hgen;
