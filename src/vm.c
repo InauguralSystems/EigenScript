@@ -1369,6 +1369,9 @@ int vm_leaf_accessor_exec(EigsChunk *c, int argc) {
             if (!slot_is_ptr(ts)) return 0;
             Value *target = slot_as_ptr(ts);
             if (!target || target->type != VAL_DICT) return 0;
+            /* A namespace projection can mutate its mirror, and a missing
+             * member on either view can raise. Keep speculative reads pure. */
+            if (target->module_ns || target->handle_kind) return 0;
             const char *key = c->const_interns[name_idx];
             uint32_t h = c->const_hashes[name_idx];
             if (h == 0) {
@@ -1377,7 +1380,7 @@ int vm_leaf_accessor_exec(EigsChunk *c, int argc) {
             }
             EigsSlot v = slot_read_value(vm_dict_slot_cached(target, key, h));
             if (slot_is_null(v)) {
-                /* Missing field is null in the interpreter too. NOTE:
+                /* An ordinary dictionary miss yields null. NOTE:
                  * slot_from_value would TAKE OWNERSHIP (decref) of a
                  * null/num input — these are borrows, so wrap by hand. */
                 mini[msp++] = slot_null();

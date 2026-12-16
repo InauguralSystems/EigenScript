@@ -5,10 +5,19 @@ define read_field() as:
         return holder.payload
     catch e:
         return [e.kind, e.message]
+define payload_of(h) as:
+    return h.payload
+define read_local() as:
+    h is holder
+    try:
+        return payload_of of h
+    catch e:
+        return [e.kind, e.message]
 define read_identity() as:
     return [holder._channel_id, holder._channel_gen]
 result is thread_join of (spawn of read_field)
 assert of [result == ["value", "channel handle field 'payload' is unavailable in this thread"], "captured field"]
+assert of [(thread_join of (spawn of read_local)) == result, "handle parameter"]
 identity is thread_join of (spawn of read_identity)
 assert of [identity == [holder._channel_id, holder._channel_gen], "channel identity"]
 assert of [holder.payload == [1], "owner field"]
