@@ -104,6 +104,7 @@ static void state_destroy_body(EigsState *st, int already_released) {
     free(st->exe_path);
     /* #307: value-candidate buffer pins were drained at gc_collect_at_exit;
      * free the (now-empty) backing array. NULL if no cycle ever parked. */
+    gc_weak_dispose(st);
     free(st->gc_roots.items);
     /* Values/envs/chunks have already been drained by normal close. */
     env_intern_release_all_values(st);

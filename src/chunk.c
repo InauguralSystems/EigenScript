@@ -87,9 +87,10 @@ void chunk_decref(EigsChunk *chunk) {
     else
         rc = --chunk->refcount;
     if (rc > 0) {
-        if (!g_vm_multithreaded) eigs_current->state->weak_gc_clean = 0;
+        if (!g_vm_multithreaded) gc_weak_chunk_drop(chunk);
         return;
     }
+    gc_weak_forget(chunk);
     jit_unregister_chunk(chunk);   /* drop the hotness registry's bare ptr */
     free(chunk->code);
     for (int i = 0; i < chunk->const_count; i++)

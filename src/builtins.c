@@ -1080,55 +1080,6 @@ static Value *builtin_weak_ref(Value *arg) {
     return handle;
 }
 
-/* A short strong path from an active binding proves liveness even
- * before a full drain. Bound both fanout and total child probes across
- * all frames. A miss says nothing about reachability. */
-static int weak_path(Value *v, Value *target, int depth, int *budget) {
-    if (v == target) return 1;
-    if (!v || !depth || !*budget) return 0;
-    Env *closure = v->type == VAL_FN ? v->data.fn.closure : NULL;
-    int count = closure ? closure->count :
-                v->type == VAL_LIST ? v->data.list.count :
-                v->type == VAL_DICT ? v->data.dict.used : 0;
-    for (int i = 0; i < count && i < 3 && *budget; ++i) {
-        --*budget;
-        Value *child;
-        if (closure) {
-            EigsSlot slot = closure->values[i];
-            if (!slot_is_heap(slot)) continue;
-            child = slot_as_ptr(slot);
-        } else {
-            child = v->type == VAL_LIST ? list_get_ref(v, i) : dict_value_get_ref(v, i);
-        }
-        if (weak_path(child, target, depth - 1, budget)) return 1;
-    }
-    return 0;
-}
-
-static int weak_env_holds(Env *env, Value *target, int *budget) {
-    for (int i = env->count - 1; i >= 0; --i) {
-        EigsSlot slot = env->values[i];
-        if (slot_is_heap(slot) && weak_path(slot_as_ptr(slot), target, 2, budget))
-            return 1;
-    }
-    return 0;
-}
-
-static int weak_target_bound(Value *target) {
-    int budget = 48;
-    if (g_builtin_call_env && weak_env_holds(g_builtin_call_env, target, &budget)) return 1;
-    /* Dynamic callers need not be lexical parents of the reader. */
-    if (eigs_current->vm) {
-        for (int i = g_vm.frame_count - 2; i >= 0; --i) {
-            Env *env = g_vm.frames[i].env;
-            if (env && weak_env_holds(env, target, &budget)) return 1;
-        }
-    }
-    for (Env *env = g_builtin_call_env ? g_builtin_call_env->parent : NULL; env; env = env->parent)
-        if (weak_env_holds(env, target, &budget)) return 1;
-    return 0;
-}
-
 static Value *builtin_weak_get(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_WEAK, "weak_get", "a weak reference", make_null());
     /* Replayed weak placeholders have no target in this state. */
@@ -1136,7 +1087,7 @@ static Value *builtin_weak_get(Value *arg) {
     if (!identity_begin("weak_get")) return make_null();
     ObjectIdentity *id = &eigs_current->state->identities[arg->identity_slot];
     Value *target = id->target;
-    if (target && !eigs_current->state->weak_gc_clean && !weak_target_bound(target)) {
+    if (target && !gc_weak_live_baseline()) {
         /* A candidate pin on an indirect owner can keep the target alive.
          * The argument owns the identity entry through collection, but its
          * borrowed target may clear. Read it again before promotion. */

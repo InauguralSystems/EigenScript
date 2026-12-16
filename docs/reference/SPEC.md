@@ -1142,16 +1142,11 @@ do not retain objects. Scalar arguments to `identity_key` raise a type error.
 A weak handle has type `weak`. Only the same handle compares equal.
 The last strong drop clears an acyclic target unless a collector pin
 delays reclamation. Unreachable cycles and objects held only through
-such pins clear at collection. A read can promote a target directly if a binding
-in an active caller or the reader's lexical chain holds it, either
-directly or along a short path through containers or closure bindings.
-The search has a fixed budget for child slots across all bindings.
-A read can also reuse a completed full collection while no potential
-cycle root has lost an owner and no capture or parallel execution has
-intervened. Releasing a temporary promotion consumed immediately by
-a field read, for example, leaves the original owners intact. Otherwise the
-read collects before promotion so an indirect pin cannot make an
-unreachable target observable. These checks use program events and
+such pins clear at collection. After a full collection the runtime tracks reference
+drops. Before promotion it checks whether the objects affected by those
+drops are still reachable from outside their graph, excluding collector
+pins. If the check fails, or capture or parallel execution invalidates
+the baseline, it collects before reading the target again. These checks use program events and
 current owners, independent of elapsed time and tape position.
 A successful read creates a strong reference. A cleared handle always reads null.
 Suspended frames and retained history count as owners. Sending a handle

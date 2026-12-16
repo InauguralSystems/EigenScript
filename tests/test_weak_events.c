@@ -11,7 +11,7 @@ static void expect_clean(void) {
 }
 
 static void expect_dirty(void) {
-    assert(!eigs_current->state->weak_gc_clean);
+    assert(!eigs_current->state->weak_gc_clean || eigs_current->state->weak_pending || g_gc_val_count);
 }
 
 /* Stop inside the native callee before return drops its env and chunk.
@@ -28,7 +28,7 @@ static void inspect_entry(void) {
 int main(void) {
     EigsState *state = eigs_open();
     assert(state);
-    Value *init = eigs_eval_string("null\n");
+    Value *init = eigs_eval_string("probe is weak_ref of [1, 2]\n");
     assert(init && !eigs_has_error());
     eigs_value_release(init);
 
@@ -65,6 +65,19 @@ int main(void) {
     expect_clean();
     val_decref(fn);
     expect_dirty();
+
+    /* A second drop must be observed after a successful proof. Equal
+     * counts do not imply equal ownership when a self edge replaces a root. */
+    Value *cycle = make_list(1);
+    val_incref(cycle);
+    expect_clean();
+    val_decref(cycle);
+    assert(gc_weak_live_baseline());
+    assert(!cycle->gc_buffered && cycle->refcount == 1);
+    list_append(cycle, cycle);
+    val_decref(cycle);
+    assert(!gc_weak_live_baseline());
+    expect_clean();
 
     chunk->jit_state = 2;
     chunk->jit_code = (void *)inspect_entry;

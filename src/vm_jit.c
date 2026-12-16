@@ -612,10 +612,10 @@ int jit_helper_call(EigsChunk *caller_chunk, int argc, int resume_off) {
         CallFrame *frame = &g_vm.frames[g_vm.frame_count++];
         vm_callframe_init(frame, fn_chunk, call_env, fn_val, 1, argc);
         /* The MT refusal above lets us specialize slot_decref for
-         * a single-threaded VAL_FN. A surviving closure invalidates
-         * weak reads but needs no separate candidate pin. */
+         * a single-threaded VAL_FN. Report the same surviving drop
+         * as the interpreter so a call can release the last owner. */
         if (--fn_val->refcount <= 0) free_value(fn_val);
-        else eigs_current->state->weak_gc_clean = 0;
+        else gc_note_possible_root(fn_val);
         g_loop_stall_count = 0;
         g_loop_iterations  = 0;
         g_sandbox_loop_iterations = 0;
@@ -676,7 +676,6 @@ int jit_helper_call(EigsChunk *caller_chunk, int argc, int resume_off) {
     if (!result) {
         result = make_null();
     } else {
-        vm_weak_temp(arg, result, caller_chunk, caller_chunk->code + resume_off);
         /* Borrow protocol (#546/#720) — see vm_borrow_compensate. */
         vm_borrow_compensate(arg, result, 1, fn_val, frame->env);
     }

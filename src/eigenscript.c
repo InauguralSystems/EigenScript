@@ -2417,6 +2417,7 @@ static void identity_drop(Value *v) {
 
 void free_value(Value *v) {
     if (!v) return;
+    if (v->type == VAL_FN) gc_weak_forget(v);
     if (v->identity_slot) identity_drop(v);
     env_intern_release_value(v);
     if (v->type == VAL_FLOAT) {   /* this list recycles float boxes; an int box has its own, in case VAL_INT below */
@@ -5946,6 +5947,8 @@ void env_set_local_owned(Env *env, const char *name, Value *val) {
  * collector below). Safe to call on unregistered envs. */
 static void gc_unregister_env(Env *env);
 
+static void gc_weak_env_drop(Env *env);
+
 void env_decref(Env *env) {
     if (!env) return;
     int newrc;
@@ -5954,9 +5957,10 @@ void env_decref(Env *env) {
     else
         newrc = --env->env_refcount;
     if (newrc > 0) {
-        if (!g_vm_multithreaded) eigs_current->state->weak_gc_clean = 0;
+        if (!g_vm_multithreaded) gc_weak_env_drop(env);
         return;
     }
+    gc_weak_forget(env);
     /* Destructor: drop bindings, drop the parent link's owned ref,
      * and free the struct. */
     gc_unregister_env(env);
@@ -6021,6 +6025,7 @@ void env_decref(Env *env) {
  * env_clear + gc_collect_cycles + env_decref instead; this remains for
  * paths that must hard-destroy an env regardless of live references.) */
 void env_destroy_final(Env *env) {
+    if (env) gc_weak_forget(env);
     if (!env) return;
     gc_unregister_env(env);
     EigsSlot *vals = env->values;
@@ -6152,7 +6157,7 @@ void env_mark_captured(Env *env) {
 #define GC_KIND_VAL   0
 #define GC_KIND_ENV   1
 #define GC_KIND_CHUNK 2
-typedef struct {
+typedef struct GcUniverse {
     void    **objs;
     uint8_t  *kind;
     int32_t  *internal;
@@ -6501,6 +6506,155 @@ static void gc_repoison_parked(GcU *u, int survivors_only) {
 }
 #endif
 
+/* Discover the forward closure of the seeds and mark all nodes with
+ * external support, without breaking edges or releasing any pins. */
+static int gc_mark_reachable(GcU *u, uint64_t *work) {
+    for (int n = 0; n < u->count; n++) {
+        GC_FOR_EACH_CHILD(u, n, child, child_kind, {
+            gcu_add(u, child, child_kind);
+#ifdef EIGS_ASAN_POOL_POISON
+            /* A chunk's only Env edge is its parked env_cache: the collector
+             * reads it from here on, so lift the park poison (eigenscript.h);
+             * gc_repoison_parked restores it before returning. */
+            if (child_kind == GC_KIND_ENV && u->kind[n] == GC_KIND_CHUNK)
+                eigs_env_park_unpoison((Env *)child);
+#endif
+            /* gcu_add may reallocate the arrays; retain indices, not pointers
+             * into them. The target is now present even on a forward edge. */
+            int ci = gcu_find(u, child);
+            u->internal[ci]++;
+            u->has_node_children[n] = 1;
+        });
+    }
+
+    /* 3. Roots: refcount > internal + collector pins. Sanity: accounted
+     * refs exceeding the refcount means an uncounted edge got traversed —
+     * abort the whole collection (leak, never free). */
+    int *stack = xmalloc_array(u->count ? u->count : 1, sizeof(int));
+    int sp = 0, bad = 0;
+    for (int n = 0; n < u->count; n++) {
+        int rc = u->kind[n] == GC_KIND_ENV   ? ((Env *)u->objs[n])->env_refcount
+               : u->kind[n] == GC_KIND_CHUNK ? ((EigsChunk *)u->objs[n])->refcount
+                                            : ((Value *)u->objs[n])->refcount;
+        int accounted = u->internal[n] + u->pinned[n];
+        if (accounted > rc) { bad = 1; break; }
+        if (rc > accounted) {
+            u->mark[n] = 1;
+            stack[sp++] = n;
+        }
+    }
+    if (bad) {
+        free(stack);
+        return 0;
+    }
+    /* 4. Mark everything reachable from the roots within U. */
+    uint64_t survivor_work = 0;
+    while (sp > 0) {
+        int n = stack[--sp];
+        survivor_work += gc_node_work(u->objs[n], u->kind[n]);
+        if (!u->has_node_children[n]) continue;
+        GC_FOR_EACH_CHILD(u, n, child, child_kind, {
+            (void)child_kind;
+            int ci = gcu_find(u, child);
+            if (ci >= 0 && !u->mark[ci]) {
+                u->mark[ci] = 1;
+                stack[sp++] = ci;
+            }
+        });
+    }
+    free(stack);
+
+    *work = survivor_work;
+    return 1;
+}
+
+/* Lists and dictionaries already have candidate pins. Other nodes must
+ * stay borrowed: retaining a call environment changes frame recycling.
+ * Forget a borrowed address before it can be freed, reused or parked.
+ * Once invalidated the entire set is ignored until the next full drain. */
+static void gc_weak_note(void *obj, int kind) {
+    EigsState *st = eigs_current->state;
+    if (!st->weak_gc_clean || g_in_gc) return;
+    if (!st->identities) {
+        st->weak_gc_clean = 0;
+        return;
+    }
+    if (!st->weak_pending) {
+        st->weak_pending = xcalloc(1, sizeof(GcU));
+        gcu_rehash(st->weak_pending, 16);
+    }
+    gcu_add(st->weak_pending, obj, kind);
+}
+
+static void gc_weak_env_drop(Env *env) {
+    if (gc_env_is_node(env)) gc_weak_note(env, GC_KIND_ENV);
+}
+
+void gc_weak_chunk_drop(EigsChunk *chunk) {
+    gc_weak_note(chunk, GC_KIND_CHUNK);
+}
+
+void gc_weak_forget(void *node) {
+    if (g_vm_multithreaded) return;
+    EigsState *st = eigs_current->state;
+    if (st->weak_gc_clean && st->weak_pending &&
+        gcu_find(st->weak_pending, node) >= 0)
+        st->weak_gc_clean = 0;
+}
+
+void gc_weak_dispose(EigsState *st) {
+    GcU *u = st->weak_pending;
+    if (!u) return;
+    free(u->table); free(u->objs); free(u->kind);
+    free(u->internal); free(u->pinned); free(u->mark);
+    free(u->has_node_children);
+    free(u);
+    st->weak_pending = NULL;
+}
+
+/* After a full drain a newly unreachable component must contain a
+ * surviving drop, or be downstream of one. A zero-count destructor
+ * reports its children's drops in turn. Thus outside the forward closure
+ * of the drops every owner is still live. Count internal edges and pins
+ * exactly as in the full collector. If every node is supported we can
+ * release the pins without a destructor; otherwise let the full collector
+ * decide. No assumption about the source or destination of a reference. */
+int gc_weak_live_baseline(void) {
+    EigsState *st = eigs_current->state;
+    if (!st->weak_gc_clean || g_in_gc || g_vm_multithreaded) return 0;
+    GcU *u = st->weak_pending;
+    if ((!u || !u->count) && !g_gc_val_count) return 1;
+    for (int i = 0; i < g_gc_val_count; i++) {
+        gc_weak_note(g_gc_val_buf[i], GC_KIND_VAL);
+        u = st->weak_pending;
+        u->pinned[gcu_find(u, g_gc_val_buf[i])]++;
+    }
+    uint64_t work;
+    int live = gc_mark_reachable(u, &work);
+#ifdef EIGS_ASAN_POOL_POISON
+    gc_repoison_parked(u, 0);
+#endif
+    for (int n = 0; live && n < u->count; n++)
+        live = u->mark[n];
+    if (!live) {
+        st->weak_gc_clean = 0;
+        return 0;
+    }
+    for (int i = 0; i < g_gc_val_count; i++) {
+        Value *v = g_gc_val_buf[i];
+        v->gc_buffered = 0;
+        v->refcount--;
+    }
+    g_gc_val_count = g_gc_val_cursor = g_gc_val_admissions = 0;
+    /* Reuse the small traversal workspace across reads. */
+    if (u->cap > 256) gc_weak_dispose(st);
+    else {
+        u->count = 0;
+        for (int i = 0; i <= u->mask; i++) u->table[i] = -1;
+    }
+    return 1;
+}
+
 /* Only a completed pass can justify skipping a later weak-read scan. */
 static int gc_collect_impl(Value **seeds, int seed_count,
                            int include_captured_envs) {
@@ -6529,41 +6683,8 @@ static int gc_collect_impl(Value **seeds, int seed_count,
         gcu_add(&u, seeds[s], GC_KIND_VAL);
         u.pinned[gcu_find(&u, seeds[s])]++;
     }
-    for (int n = 0; n < u.count; n++) {
-        GC_FOR_EACH_CHILD(&u, n, child, child_kind, {
-            gcu_add(&u, child, child_kind);
-#ifdef EIGS_ASAN_POOL_POISON
-            /* A chunk's only Env edge is its parked env_cache: the collector
-             * reads it from here on, so lift the park poison (eigenscript.h);
-             * gc_repoison_parked restores it before returning. */
-            if (child_kind == GC_KIND_ENV && u.kind[n] == GC_KIND_CHUNK)
-                eigs_env_park_unpoison((Env *)child);
-#endif
-            /* gcu_add may reallocate the arrays; retain indices, not pointers
-             * into them. The target is now present even on a forward edge. */
-            int ci = gcu_find(&u, child);
-            u.internal[ci]++;
-            u.has_node_children[n] = 1;
-        });
-    }
-
-    /* 3. Roots: refcount > internal + collector pins. Sanity: accounted
-     * refs exceeding the refcount means an uncounted edge got traversed —
-     * abort the whole collection (leak, never free). */
-    int *stack = xmalloc_array(u.count ? u.count : 1, sizeof(int));
-    int sp = 0, bad = 0;
-    for (int n = 0; n < u.count; n++) {
-        int rc = u.kind[n] == GC_KIND_ENV   ? ((Env *)u.objs[n])->env_refcount
-               : u.kind[n] == GC_KIND_CHUNK ? ((EigsChunk *)u.objs[n])->refcount
-                                            : ((Value *)u.objs[n])->refcount;
-        int accounted = u.internal[n] + u.pinned[n];
-        if (accounted > rc) { bad = 1; break; }
-        if (rc > accounted) {
-            u.mark[n] = 1;
-            stack[sp++] = n;
-        }
-    }
-    if (bad) {
+    uint64_t survivor_work;
+    if (!gc_mark_reachable(&u, &survivor_work)) {
         if (eigs_env_flag("EIGS_GC_DEBUG"))
             fprintf(stderr, "[gc] accounting mismatch — collection aborted\n");
         /* The graph is unchanged: recover its discovery work only on abort,
@@ -6574,7 +6695,6 @@ static int gc_collect_impl(Value **seeds, int seed_count,
 #ifdef EIGS_ASAN_POOL_POISON
         gc_repoison_parked(&u, 0);
 #endif
-        free(stack);
         free(u.table); free(u.objs); free(u.kind);
         free(u.internal); free(u.pinned); free(u.mark);
         free(u.has_node_children);
@@ -6584,23 +6704,6 @@ static int gc_collect_impl(Value **seeds, int seed_count,
         g_in_gc = 0;
         return 0;
     }
-
-    /* 4. Mark everything reachable from the roots within U. */
-    uint64_t survivor_work = 0;
-    while (sp > 0) {
-        int n = stack[--sp];
-        survivor_work += gc_node_work(u.objs[n], u.kind[n]);
-        if (!u.has_node_children[n]) continue;
-        GC_FOR_EACH_CHILD(&u, n, child, child_kind, {
-            (void)child_kind;
-            int ci = gcu_find(&u, child);
-            if (ci >= 0 && !u.mark[ci]) {
-                u.mark[ci] = 1;
-                stack[sp++] = ci;
-            }
-        });
-    }
-    free(stack);
 
     /* 5-7. Unmarked nodes are cyclic garbage: pin, clear edges, unpin.
      * Single-threaded by construction, so plain ++ pins are fine. */
@@ -6722,13 +6825,12 @@ void gc_flush_thread_roots(void) {
 void gc_note_possible_root(Value *v) {
     if (g_vm_multithreaded || !g_gc_enabled || g_in_gc || v->gc_buffered) return;
     EigsState *st = eigs_current->state;
-    if (st->weak_temp_slot) {
-        int paired = st->weak_temp_slot == v->identity_slot;
-        st->weak_temp_slot = 0;
-        if (paired && st->weak_gc_clean) return;
+    if (v->type == VAL_FN) {
+        gc_weak_note(v, GC_KIND_VAL);
+        return;
     }
-    st->weak_gc_clean = 0;
-    if (v->type == VAL_FN) return;
+    /* The candidate buffer itself records list and dictionary drops. */
+    if (!st->identities) st->weak_gc_clean = 0;
     v->gc_buffered = 1;
     v->refcount++;
     gc_append_root(&eigs_current->state->gc_roots, v, 0);
@@ -6760,7 +6862,7 @@ static void gc_drain_value_candidates(int include_captured_envs) {
      * The early MT/in_gc return above must leave live debt/cursor intact. */
     g_gc_val_admissions = 0;
     g_gc_val_cursor = 0;
-    eigs_current->state->weak_temp_slot = 0;
+    gc_weak_dispose(eigs_current->state);
     eigs_current->state->weak_gc_clean = include_captured_envs && completed;
 }
 

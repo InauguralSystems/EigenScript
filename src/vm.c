@@ -521,6 +521,8 @@ int vm_park_call_env(EigsChunk *chunk, Env *env) {
      * Overflow or an unexpectedly larger table takes the destructive path. */
     int obs_retain_cap = expected <= INT_MAX - 7 ? expected + 7 : -1;
     observer_slot_reset_bounded(env, obs_retain_cap);
+    /* Parked slots cannot be read directly by a pending traversal. */
+    gc_weak_forget(env);
     chunk->env_cache = env;
     eigs_env_park_poison(env);   /* ASan: parked until take (eigenscript.h) */
     return 1;
@@ -3393,7 +3395,6 @@ vm_budget_dispatch:
             if (!result) {
                 result = make_null();
             } else {
-                vm_weak_temp(arg, result, chunk, ip);
                 /* Borrow protocol (#546/#720) — see vm_borrow_compensate. */
                 vm_borrow_compensate(arg, result, 1, fn_val, frame->env);
             }
