@@ -994,9 +994,9 @@ static Value *scheduler_trampoline(TaskScheduler *s) {
  * Allocate only on failure so the VM entry stack stays small. */
 static Value *drain_after_error(TaskScheduler *s) {
     struct MainError {
-        char message[sizeof g_error_msg], raw[sizeof g_error_raw], file[sizeof g_error_file];
+        char display[sizeof g_error_msg], raw[sizeof g_error_raw], file[sizeof g_error_file];
     } *saved = xmalloc(sizeof *saved);
-    memcpy(saved->message, g_error_msg, sizeof g_error_msg);
+    memcpy(saved->display, g_error_msg, sizeof g_error_msg);
     memcpy(saved->raw, g_error_raw, sizeof g_error_raw);
     memcpy(saved->file, g_error_file, sizeof g_error_file);
     int kind = g_error_kind, line = g_error_line, pending = g_error_print_pending;
@@ -1009,7 +1009,7 @@ static Value *drain_after_error(TaskScheduler *s) {
     g_error_kind = kind;
     g_error_line = line;
     g_error_print_pending = pending;
-    memcpy(g_error_msg, saved->message, sizeof g_error_msg);
+    memcpy(g_error_msg, saved->display, sizeof g_error_msg);
     memcpy(g_error_raw, saved->raw, sizeof g_error_raw);
     memcpy(g_error_file, saved->file, sizeof g_error_file);
     free(saved);
