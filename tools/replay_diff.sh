@@ -45,6 +45,32 @@ TMO=""
 if command -v timeout >/dev/null 2>&1; then TMO="timeout 300"
 elif command -v gtimeout >/dev/null 2>&1; then TMO="gtimeout 300"; fi
 
+# Exercise teardown with both channel operations refused. Either diagnostic
+# may arrive first, but the process must report both and exit with an error.
+if [ "$#" -eq 0 ] && [ -z "${REPLAY_DIFF_CORPUS:-}" ] && [ -n "$TMO" ]; then
+    (
+        cd "$ROOT/tests" || exit 1
+        unset EIGS_JIT_OFF EIGS_REPLAY EIGS_TRACE
+        for mode in on off; do
+            if [ "$mode" = off ]; then export EIGS_JIT_OFF=1; fi
+            for ((i=1; i<=100; i++)); do
+                rm -f "$T/channel.tape" || exit 1
+                EIGS_TRACE="$T/channel.tape" ${TMO% *} 10 ../src/eigenscript test_channel_capacity.eigs >"$T/record" 2>&1 ||
+                    { cat "$T/record"; echo "channel record failed JIT=$mode run=$i"; exit 1; }
+                EIGS_REPLAY="$T/channel.tape" ${TMO% *} 10 ../src/eigenscript test_channel_capacity.eigs >"$T/replay" 2>&1
+                rc=$?
+                if [ "$rc" -ne 1 ] || ! grep -Fq 'recv: not replayable under EIGS_REPLAY' "$T/replay" ||
+                   ! grep -Fq 'send: not replayable under EIGS_REPLAY' "$T/replay"; then
+                    cat "$T/replay"
+                    echo "channel replay failed JIT=$mode run=$i rc=$rc"
+                    exit 1
+                fi
+            done
+            echo "channel replay JIT=$mode: 100/100 exited 1 with both boundary errors within 10s"
+        done
+    ) </dev/null || exit 1
+fi
+
 # Each program runs under its run conditions from the one shared loader
 # (tests/suite_program_env.sh: the suite's, jit_diff's and the Phase 2
 # differential's), so a fail-soft test is replayed past its first strict raise.
