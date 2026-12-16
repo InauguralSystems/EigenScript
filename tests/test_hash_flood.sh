@@ -14,11 +14,21 @@
 #           an HTTP build. The 64 KiB header cap allows about 3,900 names, so
 #           this row uses 3,900 keys rather than 20,000.
 #
+# Compile-time tables (#3143): `eval` and `sandbox_run` compile text the
+# program supplies, so 20,000 separate statements reach the constant pool's
+# dedup index and the compiler's name sets. These rows allow under 5x.
+#
+#   eval int     eval of "a is <n> + 0" lines   (const_hash_value, integers;
+#                the keys invert the old unkeyed 64-bit mix)
+#   sandbox int  sandbox_run of the same source (the same index, sandbox path)
+#   eval name    eval of "<name> is 0" lines    (name_set_hash)
+#   eval string  eval of "a is \"<key>\"" lines (const_hash_value, strings)
+#
 # Also: with the EIGS_TEST_HOOKS CLI, an entropy failure during script startup exits 1 with a
 # message instead of calling abort().
 #
 # Restoring the unseeded hash on any of these paths makes its row take
-# hundreds of times longer (quadratic insertion), far past 3x.
+# tens to hundreds of times longer (quadratic insertion), far past its limit.
 set -u
 TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 SRC_DIR="$(cd "$TESTS_DIR/.." && pwd)/src"
@@ -43,13 +53,14 @@ if ! "$CC" ${WERROR_FLAGS:-} -O2 -o "$WORK/fnv_collide" "$TESTS_DIR/fnv_collide.
     fail "build fnv_collide" "$(cat "$WORK/cc.err")"
     finish
 fi
-if ! "$WORK/fnv_collide" 20000 > "$WORK/collide.txt" || ! "$WORK/fnv_collide" 20000 random > "$WORK/random.txt"; then
+if ! "$WORK/fnv_collide" 20000 > "$WORK/collide.txt" || ! "$WORK/fnv_collide" 20000 random > "$WORK/random.txt" ||
+   ! "$WORK/fnv_collide" 20000 int > "$WORK/int_collide.txt" || ! "$WORK/fnv_collide" 20000 intrandom > "$WORK/int_random.txt"; then
     fail "generate keys"
     finish
 fi
-# The generator checks each key's FNV-1a itself; also check that the sets are
-# what the rows assume: 20,000 distinct keys each.
-for set in collide random; do
+# The generator checks each key's old hash itself; also check that the sets
+# are what the rows assume: 20,000 distinct keys each.
+for set in collide random int_collide int_random; do
     n=$(sort -u "$WORK/$set.txt" | wc -l | tr -d ' ')
     if [ "$n" = 20000 ]; then ok "20000 distinct $set keys"; else fail "$set key count" "$n"; fi
 done
@@ -87,27 +98,66 @@ if mode == "module":
         i is i + 1
     t1 is monotonic_ms of null
     table is flood_mod
+if mode == "evalint" or mode == "sandboxint" or mode == "evalname" or mode == "evalstring":
+    # One statement per key, then the last binding as the program's value.
+    parts is []
+    i is 0
+    loop while i < n:
+        if mode == "evalname":
+            append of [parts, ks[i] + " is 0"]
+        else:
+            if mode == "evalstring":
+                append of [parts, "a is \"" + ks[i] + "\""]
+            else:
+                append of [parts, "a is " + ks[i] + " + 0"]
+        i is i + 1
+    want is ks[n - 1]
+    if mode == "evalname":
+        append of [parts, ks[n - 1]]
+        want is "0"
+    else:
+        append of [parts, "a"]
+    src is join of [parts, "\n"]
+    t0 is monotonic_ms of null
+    if mode == "sandboxint":
+        answer is sandbox_run of [src]
+    else:
+        answer is eval of src
+    t1 is monotonic_ms of null
+    if mode == "sandboxint":
+        if answer["ok"] != true:
+            print of f"sandbox_run failed: {answer}"
+            exit of 1
+        answer is answer["result"]
+    if (str of answer) != want:
+        print of f"wrong value: {answer} want {want}"
+        exit of 1
+    table is null
+    count is len of parts
 if mode == "http":
     t0 is monotonic_ms of null
     answer is http_fetch of {"url": env_get of "FLOOD_URL"}
     t1 is monotonic_ms of null
     table is answer["headers"]
-print of f"{len of (keys of table)} {t1 - t0}"
+if table != null:
+    count is len of (keys of table)
+print of f"{count} {t1 - t0}"
 EOF
 
-# run_mode MODE KEYS [URL] -> "count ms" from one run; status nonzero on error.
+# run_mode MODE KEYS -> "count ms" from one run; status nonzero on error.
 run_mode() {
-    FLOOD_MODE=$1 FLOOD_KEYS=$2 FLOOD_URL=${3:-} "$EIGS" "$WORK/flood.eigs" 2>&1
+    FLOOD_MODE=$1 FLOOD_KEYS=$2 "$EIGS" "$WORK/flood.eigs" 2>&1
 }
 
-# check_row LABEL MODE WANT_COUNT RANDOM_KEYS COLLIDE_KEYS [URL]
+# check_row LABEL MODE WANT_COUNT RANDOM_KEYS COLLIDE_KEYS [LIMIT]
+# LIMIT is the allowed ratio of colliding to random time (default 3).
 check_row() {
-    local label=$1 mode=$2 want=$3 rkeys=$4 ckeys=$5 url=${6:-}
+    local label=$1 mode=$2 want=$3 rkeys=$4 ckeys=$5 limit=${6:-3}
     local best_r= best_c= out rc count ms trial which keys
     for trial in 1 2 3 4 5; do
         for which in r c; do
             if [ "$which" = r ]; then keys=$rkeys; else keys=$ckeys; fi
-            out=$(run_mode "$mode" "$keys" "$url"); rc=$?
+            out=$(run_mode "$mode" "$keys"); rc=$?
             count=${out%% *}; ms=${out#* }
             if [ "$rc" != 0 ] || [ "$count" != "$want" ]; then
                 fail "$label run" "rc=$rc want $want keys, got: $out"
@@ -120,10 +170,10 @@ check_row() {
             fi
         done
     done
-    if awk -v r="$best_r" -v c="$best_c" 'BEGIN { exit !(c < 3 * r) }'; then
-        ok "$label: colliding keys ${best_c} ms vs random ${best_r} ms (under 3x)"
+    if awk -v r="$best_r" -v c="$best_c" -v l="$limit" 'BEGIN { exit !(c < l * r) }'; then
+        ok "$label: colliding keys ${best_c} ms vs random ${best_r} ms (under ${limit}x)"
     else
-        fail "$label: colliding keys ${best_c} ms vs random ${best_r} ms (3x or more)"
+        fail "$label: colliding keys ${best_c} ms vs random ${best_r} ms (${limit}x or more)"
     fi
 }
 
@@ -131,6 +181,11 @@ check_row "dict 20000 keys" dict 20000 "$WORK/random.txt" "$WORK/collide.txt"
 check_row "json object 20000 keys" json 20000 "$WORK/random.txt" "$WORK/collide.txt"
 # The module namespace also holds its own binding x.
 check_row "module namespace 20000 keys" module 20001 "$WORK/random.txt" "$WORK/collide.txt"
+# Compile-time tables (#3143). The count is the statements plus the last line.
+check_row "eval 20000 integer constants" evalint 20001 "$WORK/int_random.txt" "$WORK/int_collide.txt" 5
+check_row "sandbox_run 20000 integer constants" sandboxint 20001 "$WORK/int_random.txt" "$WORK/int_collide.txt" 5
+check_row "eval 20000 names" evalname 20001 "$WORK/random.txt" "$WORK/collide.txt" 5
+check_row "eval 20000 string constants" evalstring 20001 "$WORK/random.txt" "$WORK/collide.txt" 5
 
 # The entropy-failure seam exists only in the make-built EIGS_TEST_HOOKS CLI
 # (tests/fsync_test_hook.c): script startup must fail with a message and exit 1,
