@@ -5364,7 +5364,7 @@ static void wake_channels_for_exit(EigsState *st) {
 
 /* Validate the tag and private identity before consulting the table.
  * Only a valid handle can report a missing channel as closed. */
-static Channel *resolve_channel(Value *v, const char *who, int missing_is_closed) {
+static Channel *get_channel_why(Value *v, const char *who, int missing_is_closed) {
     if (!has_handle_tag(v, HANDLE_CHANNEL)) {
         rt_error(EK_TYPE, 0, "%s: expected a tagged channel handle from channel", who);
         return NULL;
@@ -5377,18 +5377,22 @@ static Channel *resolve_channel(Value *v, const char *who, int missing_is_closed
     int64_t gen = 0;
     if (gv && val_is_number(gv)) eigs_int_arg_range(gv, 0, UINT32_MAX, &gen, who);
     if (g_has_error) return NULL;
-    if (!channel_identity_matches(v, id, EIGS_NARROW(uint32_t, gen))) {
-        handle_raise_unresolved(who, "channel", id, HANDLE_CLAIM_STALE, "closed");
-        return NULL;
+    int why = HANDLE_CLAIM_STALE;
+    if (channel_identity_matches(v, id, EIGS_NARROW(uint32_t, gen))) {
+        Channel *ch = (Channel *)handle_lookup(id, EIGS_NARROW(uint32_t, gen), HANDLE_CHANNEL, &why);
+        if (ch || missing_is_closed) return ch;
     }
-    int why = 0;
-    Channel *ch = (Channel *)handle_lookup(id, EIGS_NARROW(uint32_t, gen), HANDLE_CHANNEL, &why);
-    if (!ch && !missing_is_closed) handle_raise_unresolved(who, "channel", id, why, "closed");
-    return ch;
+    handle_raise_unresolved(who, "channel", id, why, "closed");
+    return NULL;
+}
+
+/* Only channel_closed can answer a failed table lookup with true. */
+static Channel *get_channel(Value *arg) {
+    return get_channel_why(arg, "channel_closed", 1);
 }
 
 static Channel *channel_arg(Value *v, const char *who) {
-    return resolve_channel(v, who, 0);
+    return get_channel_why(v, who, 0);
 }
 
 /* On Linux (and most other POSIX targets) use CLOCK_MONOTONIC for the
@@ -5690,7 +5694,7 @@ unsigned handle_table_live_kinds(EigsState *st) {
 
 Value* builtin_channel_closed(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_DICT, "channel_closed", "a channel", make_bool(1));
-    Channel *ch = resolve_channel(arg, "channel_closed", 1);
+    Channel *ch = get_channel(arg);
     if (!ch) return make_bool(1);   /* a reclaimed channel counts as closed */
     /* Read ch->closed under the mutex: close_channel writes it while holding
      * the lock, so a bare read here is a data race (caught by the #401 TSan
