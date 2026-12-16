@@ -797,6 +797,10 @@ refuses, so released lists and dicts return their capacity. This excludes
 stacks, tape bookkeeping (including N-record encoding) and other untracked allocations. The separate `sandbox_run` byte allowance counts cumulative
 growth and reports `sandbox` on exhaustion.
 
+With `EIGS_REPLAY_STRICT=1`, file replay exits 3 and identifies the first
+unread stream declaration (`B`), result (`N`) or continuation (`C`) when
+the run ends early. Lenient replay permits a shorter run.
+
 `vm_run_bytecode` raises a catchable `value` error naming a rejected chunk descriptor; a valid program may still return `null`. `sandbox_run` reports descriptor rejection in its structured `{ok: false, error: ...}` result. Its optional fourth limit, `max_work`, bounds cumulative bytecode instructions across function calls and callback re-entry (default 10,000,000), independently of loop and allocation limits. This meters VM work, not elapsed time: a blocking native callback must return before the sandbox can stop.
 
 A hard allocation failure in the runtime’s checked allocator prints

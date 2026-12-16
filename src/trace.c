@@ -926,8 +926,8 @@ static int  trace_out_active(void);
 /* Fields borrow their storage through the synchronous write. Only the
  * payload already owned by the program needs a runtime Value. */
 typedef struct {
-    enum { TF_VALUE, TF_STRING, TF_INT, TF_BOOL } type;
-    union { Value *value; const char *text; int64_t number; };
+    enum { TF_VALUE, TF_STRING, TF_INT, TF_BOOL, TF_BYTE_LIST } type;
+    union { Value *value; const unsigned char *bytes; const char *text; int64_t number; };
     size_t len;
 } TapeField;
 
@@ -939,6 +939,7 @@ static TapeField tape_integer(int64_t n) {
     return (TapeField){TF_INT, {.number = n}, 0};
 }
 
+static void trace_encoded_locked(const char *fn, const char *data, size_t len);
 static int trace_fields_locked(const char *fn, const TapeField *fields,
                                int count, int list, int raised);
 static void trace_outcome(const char *fn, const TapeField *fields,
@@ -1754,7 +1755,8 @@ void trace_init(void) {
  * the same order both runs, not that line numbers line up exactly. */
 
 typedef struct ReplayAssociation {
-    uint64_t id;
+    uint64_t id, order;
+    int claimed;
     TraceAssociation data;
     struct ReplayAssociation *next;
 } ReplayAssociation;
@@ -1765,7 +1767,7 @@ typedef struct ReplayClaim {
     struct ReplayClaim *next;
 } ReplayClaim;
 typedef struct ReplayPending {
-    uint64_t stream_id;
+    uint64_t stream_id, order;
     char *name, *value;
     struct ReplayPending *next;
 } ReplayPending;
@@ -1788,7 +1790,7 @@ typedef struct ReplayContext {
     int raise_on_refusal, refused;
     char refusal[512];
     uint64_t generation, session;
-    uint64_t owner_token, owner_lifetime;
+    uint64_t owner_token, owner_lifetime, record_order;
     ReplayAssociation *associations;
     ReplayClaim *claims;
     ReplayPending *pending;
@@ -2363,8 +2365,11 @@ static void trace_replay_init(void) {
 #endif
 }
 
+static void replay_finish_file_locked(ReplayContext *ctx);
+
 static void replay_shutdown(void) {
     ReplayContext *file = g_replay_file, *memory = g_replay_memory;
+    if (file && file->strict) replay_finish_file_locked(file);
     g_replay_active = g_replay_file = g_replay_memory = NULL;
     dict_hash_replay(g_replay_active ? g_replay_active->session_key : NULL);
     replay_enabled_store(0);
@@ -2403,6 +2408,44 @@ static int read_tape_line(ReplayContext *ctx) {
         }
         ctx->line[len++] = eigs_byte_char(EIGS_NARROW(unsigned char, c));
     }
+}
+
+/* A take can scan past another stream's declaration and values. Compare
+ * their original order before inspecting the untouched suffix. The opener
+ * belongs to the running program even when it never calls a taped builtin. */
+static void replay_check_pending_locked(ReplayContext *ctx) {
+    ReplayAssociation *first = NULL;
+    for (ReplayAssociation *row = ctx->associations; row; row = row->next)
+        if (row->id && !row->claimed && (!first || row->order < first->order))
+            first = row;
+    ReplayPending *pending = ctx->pending;
+    if (first && (!pending || first->order < pending->order))
+        replay_refuse(ctx, "strict replay divergence: unread B %llu",
+                      (unsigned long long)first->id);
+    if (pending)
+        replay_refuse(ctx, "strict replay divergence: unread N %llu %s",
+                      (unsigned long long)pending->stream_id, pending->name);
+}
+
+static void replay_finish_file_locked(ReplayContext *ctx) {
+    replay_check_pending_locked(ctx);
+    /* Preflight checked framing. Do not assemble an unused large value
+     * just to report its name. A continuation belongs to its preceding N. */
+    int opener = !ctx->associations && !ctx->boundary;
+    while (read_tape_line(ctx) >= 0) {
+        if (opener && !strncmp(ctx->line, "B 0 ", 4)) {
+            opener = 0;
+            continue;
+        }
+        if (ctx->line[0] == 'V') opener = 0;
+        if (ctx->line[0] && strchr("NBC", ctx->line[0])) {
+            char *eq = strchr(ctx->line, '=');
+            if (eq) *eq = 0;
+            replay_refuse(ctx, "strict replay divergence: unread %.256s", ctx->line);
+        }
+    }
+    if (ctx->read_failed)
+        replay_refuse(ctx, "strict replay: cannot read end of tape");
 }
 
 /* #411: validate the V record in this context's parser buffer against this
@@ -2729,7 +2772,34 @@ static int parse_buffer_nan_bits(const char **cursor, double *out) {
     return 1;
 }
 
-static Value *parse_value_p(const char **p, int raised) {
+/* The live constructor knows the width of argv, a byte vector or a
+ * normal sample before allocating it. Count only immediate elements.
+ * This is a sizing hint; the parser still validates every token. */
+static int tape_list_width(const char *p) {
+    if (*p == ']') return 0;
+    int n = 1, depth = 0;
+    while (*p) {
+        if (*p == '"') {
+            while (*++p && *p != '"')
+                if (*p == '\\' && p[1]) p++;
+            if (!*p) return 0;
+        } else if (*p == '[' || *p == '{') {
+            depth++;
+        } else if (*p == ']' || *p == '}') {
+            if (!depth) return n;
+            depth--;
+        } else if (*p == ',' && !depth) {
+            if (n == INT_MAX) return 0;
+            n++;
+        }
+        p++;
+    }
+    return 0;
+}
+
+typedef enum { BUILD_DEFAULT, BUILD_SIZED, BUILD_BYTES, BUILD_BUFFER, BUILD_HTTP } TapeBuild;
+
+static Value *parse_value_p(const char **p, int raised, TapeBuild build, Value *into) {
     skip_ws(p);
     char c = **p;
     if (c == '\0') return NULL;
@@ -2797,6 +2867,9 @@ static Value *parse_value_p(const char **p, int raised) {
             }
         }
         (*p)++;
+        /* The live byte reader holds its input across result allocation. */
+        void *input = build == BUILD_BUFFER && count && eigs_heap_capped()
+                      ? xmalloc(EIGS_NARROW(size_t, count)) : NULL;
         Value *v = xcalloc(1, sizeof(Value));
         v->type = VAL_BUFFER;
         v->data.buffer.owner = value_owner();
@@ -2805,24 +2878,31 @@ static Value *parse_value_p(const char **p, int raised) {
         v->data.buffer.data = xcalloc(count > 0 ? EIGS_NARROW(size_t, count) : 1, sizeof(double));
         if (count > 0) memcpy(v->data.buffer.data, data, EIGS_NARROW(size_t, count) * sizeof(double));
         free(data);
+        free(input);
         return v;
     }
 
     if (c == '[') {
         (*p)++;
         skip_ws(p);
-        Value *list = make_list(8);
+        int width = build == BUILD_SIZED || build == BUILD_BYTES ? tape_list_width(*p) : 0;
+        /* Include the live reader's temporary bytes at the initial charge.
+         * A refusal here changes which append the program can reach. */
+        void *input = build == BUILD_BYTES && width && eigs_heap_capped()
+                      ? xmalloc(EIGS_NARROW(size_t, width)) : NULL;
+        Value *list = into ? into : make_list(width);
+        if (into) val_incref(list);
         if (**p == ']') { (*p)++; return list; }
         for (;;) {
-            Value *elem = parse_value_p(p, raised);
-            if (!elem) { val_decref(list); return NULL; }
-            list_append(list, elem);
-            val_decref(elem);
+            Value *elem = parse_value_p(p, raised, build == BUILD_SIZED ? build : BUILD_DEFAULT, NULL);
+            if (!elem) { free(input); val_decref(list); return NULL; }
+            list_append_owned(list, elem);
             skip_ws(p);
             if (**p == ',') { (*p)++; continue; }
             if (**p == ']') break;
-            val_decref(list); return NULL;
+            free(input); val_decref(list); return NULL;
         }
+        free(input);
         (*p)++;
         return list;
     }
@@ -2830,7 +2910,7 @@ static Value *parse_value_p(const char **p, int raised) {
     if (c == '{') {
         (*p)++;
         skip_ws(p);
-        Value *dict = make_dict(8);
+        Value *dict = make_dict(build == BUILD_HTTP ? 0 : 8);
         if (**p == '}') { (*p)++; return dict; }
         for (;;) {
             skip_ws(p);
@@ -2845,7 +2925,7 @@ static Value *parse_value_p(const char **p, int raised) {
             skip_ws(p);
             if (**p != ':') { free(kbuf); val_decref(dict); return NULL; }
             (*p)++;
-            Value *val = parse_value_p(p, raised);
+            Value *val = parse_value_p(p, raised, build == BUILD_HTTP ? build : BUILD_DEFAULT, NULL);
             if (!val) { free(kbuf); val_decref(dict); return NULL; }
             dict_set(dict, kbuf, val);
             val_decref(val);
@@ -2893,10 +2973,20 @@ static Value *parse_value_p(const char **p, int raised) {
     return slot_to_value(slot_from_f64(d));
 }
 
-static Value *parse_value(const char *s, int raised) {
+static Value *parse_value(const char *s, int raised, const char *builtin, Value *into) {
+    /* ls and request headers grow from the minimum. Strings (including
+     * read_text) use their decoded length. Host names can shadow builtins. */
+    TapeBuild build = BUILD_DEFAULT;
+    if (builtin) {
+        if (!strcmp(builtin, "read_bytes")) build = BUILD_BYTES;
+        else if (!strcmp(builtin, "read_bytes_buf")) build = BUILD_BUFFER;
+        else if (!strcmp(builtin, "args") || !strcmp(builtin, "random_normal") ||
+                 !strcmp(builtin, "gfx_read")) build = BUILD_SIZED;
+        else if (!strcmp(builtin, "http_fetch")) build = BUILD_HTTP;
+    }
     const char *p = s;
     skip_ws(&p);
-    Value *v = parse_value_p(&p, raised);
+    Value *v = parse_value_p(&p, raised, build, into);
     if (!v) return NULL;
     skip_ws(&p);
     if (*p != '\0') { val_decref(v); return NULL; }
@@ -2925,6 +3015,7 @@ static int replay_add_association_locked(ReplayContext *ctx, uint64_t id,
     }
     ReplayAssociation *row = tape_zero(sizeof(*row));
     row->id = id;
+    row->order = ++ctx->record_order;
     row->data = parsed;
     if (parsed.key_hex) row->data.key_hex = tape_strdup(parsed.key_hex);
     row->next = ctx->associations;
@@ -2976,6 +3067,7 @@ static int replay_scan_locked(ReplayContext *ctx) {
         if (*encoded != '@') {
             ReplayPending *pending = tape_zero(sizeof(*pending));
             pending->stream_id = id;
+            pending->order = ++ctx->record_order;
             pending->name = tape_strdup(payload);
             pending->value = tape_strdup(encoded);
             ReplayPending **tail = &ctx->pending;
@@ -2989,6 +3081,7 @@ static int replay_scan_locked(ReplayContext *ctx) {
         if (!first_chunk) return replay_malformed_value(ctx, encoded);
         ReplayPending *pending = tape_zero(sizeof(*pending));
         pending->stream_id = id;
+        pending->order = ++ctx->record_order;
         pending->name = tape_strdup(payload);
         pending->value = eigs_tape_resize(NULL, value_len + 1);
         memcpy(pending->value, first_chunk, have);
@@ -3047,6 +3140,7 @@ static ReplayClaim *replay_claim_association_locked(ReplayContext *ctx,
     claim->state = state;
     claim->id = row->id;
     claim->spawn_next = row->data.spawn_base;
+    row->claimed = 1;
     claim->recorded_lifetime = row->data.lifetime;
     claim->session = ctx->session;
     return claim;
@@ -3113,6 +3207,9 @@ int trace_replay_advance_session(void) {
         tape_unlock();
         return 0;
     }
+    /* Advancing retires the association table, including any stream
+     * declaration read ahead but never claimed by a caller. */
+    if (ctx == g_replay_file && ctx->strict) replay_check_pending_locked(ctx);
     replay_associations_clear(ctx);
     ReplayClaim **slot = &ctx->claims;
     while (*slot) {
@@ -3133,17 +3230,45 @@ int trace_replay_advance_session(void) {
 
 __thread unsigned trace_host_depth;
 
-static int replay_take(const char *fn, Value **out, int host);
+/* A logical list can span several independently ordered N records. Size
+ * it from this stream's tape, since the live device rate can differ. Leave
+ * every following record queued for the normal name and domain checks. */
+static int replay_list_width_locked(ReplayContext *ctx, ReplayPending *hit, int chunk) {
+    ReplayPending **slot = &ctx->pending;
+    ReplayPending *part = hit;
+    int total = 0;
+    while (part->value[0] == '[') {
+        int count = tape_list_width(part->value + 1);
+        if (count > chunk || count > INT_MAX - total) break;
+        total += count;
+        if (count < chunk) break;
+        for (;;) {
+            while (*slot && (*slot)->stream_id != hit->stream_id) slot = &(*slot)->next;
+            if (*slot || !replay_scan_locked(ctx)) break;
+        }
+        if (!*slot || strcmp((*slot)->name, hit->name)) break;
+        part = *slot;
+        slot = &part->next;
+    }
+    return total;
+}
+
+static int replay_take(const char *fn, Value **out, int host, int chunk, Value *prefix, int *taken);
 
 int trace_replay_take(const char *fn, Value **out) {
-    return replay_take(fn, out, 0);
+    return replay_take(fn, out, 0, 0, NULL, NULL);
+}
+
+int trace_replay_list_chunk(const char *fn, Value **out, int chunk, Value *prefix, int *taken) {
+    return replay_take(fn, out, 0, chunk, prefix, taken);
 }
 
 int trace_replay_host(const char *fn, Value **out) {
-    return replay_take(fn, out, 1);
+    return replay_take(fn, out, 1, 0, NULL, NULL);
 }
 
-static int replay_take(const char *fn, Value **out, int host) {
+static int replay_take(const char *fn, Value **out, int host, int chunk, Value *prefix, int *taken) {
+    if (taken) *taken = 0;
     if (trace_host_depth || !out) return 0;
     replay_take_lock();
     ReplayContext *ctx = g_replay_active;
@@ -3206,7 +3331,18 @@ static int replay_take(const char *fn, Value **out, int host) {
     int raised = hit->value[0] == '!';
     ErrKind kind = EK_INTERNAL;
     int64_t origin = 0;
-    v = parse_value(hit->value + raised, raised);
+    /* The retained count can be smaller after a heap refusal. The tape
+     * width still determines whether another chunk follows. */
+    if (taken) *taken = hit->value[0] == '[' ? tape_list_width(hit->value + 1) : 0;
+    int start = prefix ? prefix->data.list.count : 0;
+    Value *into = prefix;
+    if (chunk && !prefix && hit->value[0] == '[') {
+        int total = replay_list_width_locked(ctx, hit, chunk);
+        if (ctx->refused) goto refused;
+        into = make_list(total);
+    }
+    v = parse_value(hit->value + raised, raised, host ? NULL : hit->name, into);
+    if (into && !prefix) val_decref(into);
     int marker = replay_value_is_marker(hit->value);
     if (!v && !marker) {
         replay_malformed_value(ctx, hit->value);
@@ -3245,7 +3381,15 @@ static int replay_take(const char *fn, Value **out, int host) {
     }
     /* Validate the requested consumer after parsing/kind validation, before
      * publishing or re-recording. The common parser accepts IEEE words. */
-    if (!raised && v && !replay_consumer_numbers_valid(fn ? fn : hit->name, v)) {
+    /* Previously served samples have already passed validation and been
+     * copied to the new recording. Keep the original chunk boundaries. */
+    Value slice = {0};
+    Value *served = v;
+    if (prefix && v == prefix) {
+        list_slice_view(&slice, v, start, v->data.list.count - start);
+        served = &slice;
+    }
+    if (!raised && v && !replay_consumer_numbers_valid(fn ? fn : hit->name, served)) {
         replay_refuse(ctx, "%s: non-finite replay value '%s'; refusing to replay",
                       fn ? fn : hit->name, hit->value);
         goto refused;
@@ -3255,8 +3399,9 @@ static int replay_take(const char *fn, Value **out, int host) {
      * lock still orders the take.  The recorded name, rather than a leniently
      * mismatched caller name, preserves the input stream exactly. */
     if (v && g_trace_enabled && tape_emit_begin_locked()) {
-        TapeField field = {.type = TF_VALUE, .value = v};
-        trace_fields_locked(hit->name, &field, 1, 0, raised);
+        /* Reframe the validated input itself. A heap refusal can leave a
+         * partial list, which would shrink the next replay's request. */
+        trace_encoded_locked(hit->name, hit->value, strlen(hit->value));
         tape_emit_end();
     } else {
         replay_take_unlock();
@@ -3672,10 +3817,7 @@ typedef struct WfAncestor {
 
 /* Length-delimited scratch, never a program string. Growth under the tape
  * lock must neither raise a heap limit nor run the collector. */
-typedef struct {
-    char *data;
-    size_t len, cap;
-} TapeBuffer;
+typedef TraceSamples TapeBuffer;
 
 static void wf_putc(TapeBuffer *buf, int c) {
     if (buf->len == buf->cap) {
@@ -3688,6 +3830,33 @@ static void wf_putc(TapeBuffer *buf, int c) {
 
 static void wf_puts(TapeBuffer *buf, const char *s) {
     while (*s) wf_putc(buf, eigs_char_byte(*s++));
+}
+
+static void sample_separator(TraceSamples *buf) {
+    if (buf->len && buf->data[buf->len - 1] != '[') wf_puts(buf, ", ");
+}
+
+void trace_samples_open(TraceSamples *buf) {
+    sample_separator(buf);
+    wf_putc(buf, '[');
+}
+
+void trace_samples_add(TraceSamples *buf, double sample) {
+    char digits[32];
+    sample_separator(buf);
+    tape_float_text(digits, sizeof digits, sample);
+    wf_puts(buf, digits);
+}
+
+void trace_samples_close(TraceSamples *buf, const char *name) {
+    wf_putc(buf, ']');
+    if (!name) return;
+    if (!trace_host_depth && tape_emit_begin()) {
+        trace_encoded_locked(name, buf->data, buf->len);
+        tape_emit_end();
+    }
+    free(buf->data);
+    *buf = (TraceSamples){0};
 }
 
 static void write_string_full_len(TapeBuffer *buf, const char *s, size_t len) {
@@ -3816,6 +3985,11 @@ void trace_nondet_value(const char *fn, Value *v) {
     trace_outcome(fn, &field, 1, 0, 0);
 }
 
+void trace_nondet_byte_list(const unsigned char *bytes, size_t len) {
+    TapeField field = {.type = TF_BYTE_LIST, .bytes = bytes, .len = len};
+    trace_outcome("read_bytes", &field, 1, 0, 0);
+}
+
 void trace_nondet_string(const char *fn, const char *text) {
     TapeField field = tape_text(text);
     trace_outcome(fn, &field, 1, 0, 0);
@@ -3893,6 +4067,22 @@ void trace_host_raise(const char *fn) {
     trace_outcome(fn, fields, 5, 1, 1);
 }
 
+static void trace_encoded_locked(const char *fn, const char *data, size_t len) {
+    emit_scope_transition();
+    size_t off = 0;
+    emit_tag("N");
+    tp_puts(fn); tp_putc('=');
+    size_t n = trace_chunk_size(data, len);
+    if (len > TRACE_NONDET_MAX) tp_printf("@%zu:", len);
+    tp_write(data, n); off = n; tp_putc('\n');
+    while (off < len) {
+        emit_tag("C");
+        n = trace_chunk_size(data + off, len - off);
+        tp_write(data + off, n); off += n; tp_putc('\n');
+    }
+    g_emit_stream->line_dirty = 1;
+}
+
 /* Returns 1 when emitted, -1 for a cycle, -2 for an opaque value.
  * Release the tape lock before raising either error. */
 static int trace_fields_locked(const char *fn, const TapeField *fields,
@@ -3905,6 +4095,16 @@ static int trace_fields_locked(const char *fn, const TapeField *fields,
         const TapeField *field = &fields[i];
         if (i) wf_puts(&buf, ", ");
         switch (field->type) {
+            case TF_BYTE_LIST:
+                wf_putc(&buf, '[');
+                for (size_t j = 0; j < field->len; j++) {
+                    if (j) wf_puts(&buf, ", ");
+                    char number[21];
+                    eigs_int_text(number, sizeof number, field->bytes[j]);
+                    wf_puts(&buf, number);
+                }
+                wf_putc(&buf, ']');
+                break;
             case TF_STRING:
                 write_string_full_len(&buf, field->text, field->len);
                 break;
@@ -3928,19 +4128,7 @@ static int trace_fields_locked(const char *fn, const TapeField *fields,
         }
     }
     if (list) wf_putc(&buf, ']');
-    emit_scope_transition();
-    size_t off = 0;
-    emit_tag("N");
-    tp_puts(fn); tp_putc('=');
-    size_t n = trace_chunk_size(buf.data, buf.len);
-    if (buf.len > TRACE_NONDET_MAX) tp_printf("@%zu:", buf.len);
-    tp_write(buf.data, n); off = n; tp_putc('\n');
-    while (off < buf.len) {
-        emit_tag("C");
-        n = trace_chunk_size(buf.data + off, buf.len - off);
-        tp_write(buf.data + off, n); off += n; tp_putc('\n');
-    }
+    trace_encoded_locked(fn, buf.data, buf.len);
     free(buf.data);
-    g_emit_stream->line_dirty = 1;
     return 1;
 }

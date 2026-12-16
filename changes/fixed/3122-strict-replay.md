@@ -1,0 +1,1 @@
+- Strict file replay reports unread tape inputs and exits 3. Replay sizes byte lists and normal samples like the live builtins, and recording a replay copies reader size errors once.

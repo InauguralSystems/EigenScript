@@ -1911,31 +1911,31 @@ Value* builtin_random_normal(Value *arg) {
         cols = EIGS_NARROW(int, c);
     }
     TRACE_NONDET_TAKE("random_normal");
-    if (argc == 3) {
-        Value *outer = make_list(rows);
-        for (int r = 0; r < rows; r++) {
-            Value *row = make_list(cols);
-            for (int c = 0; c < cols; c++) {
-                double u1 = 1.0 - eigs_random_double();
-                double u2 = eigs_random_double();
-                double z = sqrt(-2.0 * log(u1)) * cos(2.0 * M_PI * u2);
-                list_append_owned(row, make_float(eigs_math_result(z * scale)));
-            }
-            list_append_owned(outer, row);
-        }
-        TRACE_NONDET_RECORD("random_normal", outer);
-    }
-    if (argc == 2) {
-        Value *out = make_list(rows);
-        for (int i = 0; i < rows; i++) {
+    /* Keep the full shape even if the cap refuses a list and only a
+     * prefix survives. Replay must attempt the same initial allocation. */
+    TraceSamples samples = {0};
+    int recording = g_trace_enabled && !trace_host_depth;
+    int matrix = argc == 3;
+    Value *out = make_list(rows);
+    if (recording) trace_samples_open(&samples);
+    for (int r = 0; r < (matrix ? rows : 1); r++) {
+        Value *row = matrix ? make_list(cols) : out;
+        if (recording && matrix) trace_samples_open(&samples);
+        for (int c = 0; c < (matrix ? cols : rows); c++) {
             double u1 = 1.0 - eigs_random_double();
             double u2 = eigs_random_double();
             double z = sqrt(-2.0 * log(u1)) * cos(2.0 * M_PI * u2);
-            list_append_owned(out, make_float(eigs_math_result(z * scale)));
+            double sample = eigs_math_result(z * scale);
+            list_append_owned(row, make_float(sample));
+            if (recording) trace_samples_add(&samples, sample);
         }
-        TRACE_NONDET_RECORD("random_normal", out);
+        if (matrix) {
+            list_append_owned(out, row);
+            if (recording) trace_samples_close(&samples, NULL);
+        }
     }
-    TRACE_NONDET_RECORD("random_normal", make_null());
+    if (recording) trace_samples_close(&samples, "random_normal");
+    return out;
 }
 
 /* ==== BUILTIN: shape ==== */

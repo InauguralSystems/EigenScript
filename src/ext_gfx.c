@@ -3206,18 +3206,8 @@ Value* builtin_audio_sweep(Value *arg) {
  * AUDIO_NOISE_TAPE_CHUNK each. The first record shorter than a full chunk
  * ends the call -- an empty one when the count is a multiple of the chunk --
  * so replay reads the call's extent off the tape, not off the count, which
- * depends on the rate audio_open negotiated. The synchronous writer borrows the
- * sample slots so even a full chunk needs no temporary runtime list. */
-static void audio_noise_record(Value *samples) {
-    int n = samples->data.list.count;
-    for (int at = 0;; at += AUDIO_NOISE_TAPE_CHUNK) {
-        int m = n - at < AUDIO_NOISE_TAPE_CHUNK ? n - at : AUDIO_NOISE_TAPE_CHUNK;
-        Value chunk = {0};
-        list_slice_view(&chunk, samples, at, m);
-        trace_nondet_value("audio_noise", &chunk);
-        if (m < AUDIO_NOISE_TAPE_CHUNK) return;
-    }
-}
+ * depends on the rate audio_open negotiated. Encode draws directly so a
+ * refused list allocation cannot shorten the recorded input. */
 
 /* Replay half: one call's samples, rebuilt from its records. Returns 1 with
  * *out set -- the samples, or the null of a take that raised (its error is
@@ -3226,11 +3216,11 @@ static void audio_noise_record(Value *samples) {
  * record raises instead: half a list cannot be finished from a live stream. */
 static int audio_noise_take(Value **out) {
     Value *all;
-    if (!trace_replay_take("audio_noise", &all)) return 0;
-    int last = all->type == VAL_LIST ? all->data.list.count : 0;
-    while (last >= AUDIO_NOISE_TAPE_CHUNK) {
+    int last;
+    if (!trace_replay_list_chunk("audio_noise", &all, AUDIO_NOISE_TAPE_CHUNK, NULL, &last)) return 0;
+    while (all->type == VAL_LIST && last >= AUDIO_NOISE_TAPE_CHUNK) {
         Value *more;
-        if (!trace_replay_take("audio_noise", &more)) {
+        if (!trace_replay_list_chunk("audio_noise", &more, AUDIO_NOISE_TAPE_CHUNK, all, &last)) {
             rt_error(EK_IO, 0, "audio_noise: a recorded sample record is not replayable");
             more = make_null();
         }
@@ -3239,9 +3229,6 @@ static int audio_noise_take(Value **out) {
             *out = more;
             return 1;
         }
-        last = more->data.list.count;
-        for (int i = 0; i < last; i++)
-            list_append_slot(all, list_slot(more, i));
         val_decref(more);
     }
     *out = all;
@@ -3255,7 +3242,7 @@ static int audio_noise_take(Value **out) {
  *
  * #1803: the samples are a nondeterministic return. They are drawn from the
  * shared drand48 stream behind `random` (eigs_random_double), so `seed_random`
- * pins them, and they are recorded on the tape (audio_noise_record), so
+ * pins them, and they are recorded on the tape, so
  * EIGS_REPLAY serves the recorded samples. They used to come from the C
  * library's default generator (the one tools/freestanding_check.sh refuses
  * by name), seeded by main from the clock and recorded nowhere, so a replay
@@ -3295,7 +3282,7 @@ Value* builtin_audio_noise(Value *arg) {
     if (!audio_generator_sample_count(dur, rate, "audio_noise", &n)) return make_null();
     /* The tape seam: below every refusal, because a rejected or refused call
      * is deterministic and must consume no record (#1007, #1767). Nothing
-     * below it may return without audio_noise_record, the empty answer
+     * below it may return without the final short record, the empty answer
      * included. Replay serves the samples and their extent off the tape,
      * whatever rate audio_open negotiated; n above only decided whether to
      * refuse. */
@@ -3304,20 +3291,22 @@ Value* builtin_audio_noise(Value *arg) {
         if (trace_replay_refuse_off_owner("audio_noise")) return make_null();
         if (audio_noise_take(&taped)) return taped;
     }
-    Value *list;
-    if (n <= 0) {
-        list = make_list(0);
-    } else {
-        list = make_list(n);
-        for (int i = 0; i < n; i++) {
-            double s = (eigs_random_double() * 2.0 - 1.0) * amp;
-            list_append_owned(list, make_float(s));
+    Value *list = make_list(n);
+    TraceSamples samples = {0};
+    int recording = g_trace_enabled && !trace_host_depth;
+    if (recording) trace_samples_open(&samples);
+    for (int i = 0; i < n; i++) {
+        double s = (eigs_random_double() * 2.0 - 1.0) * amp;
+        list_append_owned(list, make_float(s));
+        if (recording) {
+            trace_samples_add(&samples, s);
+            if ((i + 1) % AUDIO_NOISE_TAPE_CHUNK == 0) {
+                trace_samples_close(&samples, "audio_noise");
+                trace_samples_open(&samples);
+            }
         }
     }
-    /* Every live answer is recorded, the empty one included: replay takes a
-     * record for every call that is not refused, whatever its count, so a
-     * call that recorded nothing would take the next call's records. */
-    if (__builtin_expect(g_trace_enabled, 0)) audio_noise_record(list);
+    if (recording) trace_samples_close(&samples, "audio_noise");
     return list;
 }
 

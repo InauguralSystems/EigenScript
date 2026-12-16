@@ -130,6 +130,9 @@ def main(exe, directory):
                 message = f"cut tape session {session}:".encode()
                 ok = (p.returncode == 3 and not p.stdout and len(p.stderr.splitlines()) == 1
                       and message in p.stderr)
+            elif reader == "strict":
+                # The CLI has no second run to consume the next session.
+                ok = p.returncode == 3 and b"unread B 0 " in p.stderr
             else:
                 output_ok = b"step 1/" in p.stdout if reader == "step" else p.stdout == b"4000\n"
                 ok = p.returncode == 0 and not p.stderr and output_ok
