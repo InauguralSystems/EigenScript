@@ -136,10 +136,19 @@ fi
 # round to finish. Leave space for the larger source in the variants.
 rounds=${HEAP_ROUNDS:-200}
 block=$(printf '%*s' 8192 '' | tr ' ' k)
+# The chains are sized for the default build, whose empty program peaks
+# at 165,240 tracked bytes. Builds with more startup state (the server
+# extensions add about 34 KB) shorten them by that much, at about 150
+# bytes a node, so the setup outside the try still fits under the cap.
+echo 'x is 1' > "$d/empty.eigs"
+base0=$(EIGS_ALLOC_STATS=1 "$bin" "$d/empty.eigs" 2>&1 | sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p')
+startup=0
+[ -n "$base0" ] && [ "$base0" -gt 165240 ] && startup=$(( (base0 - 165240 + 149) / 150 ))
 for shape in retry keep nested handler; do
     nodes=25000
     [ "$shape" = retry ] && nodes=25542
     [ "$shape" = keep ] && nodes=24000
+    nodes=$((nodes - startup))
     {
         cat <<EIGS
 base is []
