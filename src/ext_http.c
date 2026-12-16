@@ -3257,8 +3257,12 @@ static int route_authenticate(int fd, RouteResponse *response) {
     TokenList auth_tl = tokenize(auth_src);
     ASTNode *auth_ast = parse(&auth_tl);
     Env *auth_env = env_new(g_global_env);
-    EigsChunk *auth_chunk = compile_ast(auth_ast, auth_env, auth_src, "<embed>");
-    Value *auth_result = vm_execute(auth_chunk, auth_env);
+    /* Never run a unit the front end rejected (a parse or compile error,
+     * or a heap-cap stop, for which compile_ast returns NULL). */
+    EigsChunk *auth_chunk = g_parse_errors ? NULL
+        : compile_ast(auth_ast, auth_env, auth_src, "<embed>");
+    Value *auth_result = auth_chunk && !g_parse_errors
+        ? vm_execute(auth_chunk, auth_env) : NULL;
     int auth_failed = g_has_error || g_parse_errors;
     route_response_clear(response);
     chunk_free(auth_chunk);
@@ -3403,8 +3407,11 @@ static void handle_request(int fd) {
             TokenList tl = tokenize(r->payload);
             ASTNode *ast = parse(&tl);
             Env *req_env = env_new(g_global_env);
-            EigsChunk *req_chunk = compile_ast(ast, req_env, r->payload, "<embed>");
-            Value *result = vm_execute(req_chunk, req_env);
+            /* As for the auth unit: a rejected unit is a 500, never run. */
+            EigsChunk *req_chunk = g_parse_errors ? NULL
+                : compile_ast(ast, req_env, r->payload, "<embed>");
+            Value *result = req_chunk && !g_parse_errors
+                ? vm_execute(req_chunk, req_env) : NULL;
             /* #2622: a code-route evaluation is the request worker's
              * whole run. Drain spawn workers before choosing or sending
              * its response, just as main.c does before choosing the

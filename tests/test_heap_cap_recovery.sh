@@ -368,6 +368,30 @@ if [ "$rc" -ne 0 ] || [ "$(tail -n 1 <<< "$out")" != limit ]; then
     fail=1
 fi
 
+# Fail closed: a unit the stop cut short never runs, not even the
+# statements compiled before the cap. The first and last statements
+# have visible effects; neither may appear, at the CLI or via import.
+{
+    echo 'print of "PREFIX-RAN"'
+    awk 'BEGIN{for(j=0;j<2000;j++) printf "define cut_%d(a) as:\n    return a + %d\n", j, j}'
+    echo 'print of "TAIL-RAN"'
+} > "$d/cut.eigs"
+out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/cut.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "cut unit at the CLI"
+if [ "$rc" -ne 1 ] || grep -q 'RAN' <<< "$out" || ! grep -q 'heap cap exceeded' <<< "$out"; then
+    printf 'FAIL: a cut unit ran at the CLI (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+printf 'try:\n    import cut\ncatch e:\n    print of e.kind\n' > "$d/front.eigs"
+out=$(cd "$d" && EIGS_MAX_HEAP=4194304 "$bin" "$d/front.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "cut unit through import"
+if [ "$rc" -ne 0 ] || grep -q 'RAN' <<< "$out" || [ "$(tail -n 1 <<< "$out")" != limit ]; then
+    printf 'FAIL: a cut unit ran through import (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+
 # A refusal between full scans retires sole pins. A parent buffered
 # before its child exposes the child only after the parent goes, so the
 # retirement repeats until a pass frees nothing.

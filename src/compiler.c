@@ -4422,9 +4422,17 @@ static EigsChunk *compile_ast_unit(ASTNode *ast, Env *env, const char *src,
  * compilation into a front-end stop (eigs_heap_compile_stop). */
 EigsChunk *compile_ast(ASTNode *ast, Env *env, const char *src,
                        const char *file) {
-    if (eigs_current) eigs_current->front_end_depth++;
+    if (!eigs_current) return compile_ast_unit(ast, env, src, file);
+    eigs_current->front_end_depth++;
     EigsChunk *chunk = compile_ast_unit(ast, env, src, file);
-    if (eigs_current) eigs_current->front_end_depth--;
+    eigs_current->front_end_depth--;
+    /* Fail closed: a unit the heap-cap stop cut short is never returned,
+     * so no caller can run a prefix of it. The stop also counted as a
+     * front-end error, which every caller checks before running. */
+    if (eigs_current->compile_heap_stop) {
+        chunk_free(chunk);
+        return NULL;
+    }
     return chunk;
 }
 
