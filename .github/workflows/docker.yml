@@ -29,7 +29,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Build runtime image
-        run: docker build .
+        run: docker build --build-arg DEBIAN_REGISTRY=mirror.gcr.io/library/ .
 
   build:
     if: github.event_name != 'pull_request'
