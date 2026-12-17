@@ -6,6 +6,9 @@
 # locals (`i`, `n`) were read and written in freed memory, and the
 # interpreter, which resumes after the string `+` below bails, read the
 # values frozen at the move. DeslanStudio's frame loop spun forever on it.
+# The third case grows the env through a CALL: `eval` binds into the
+# caller's env, so the thunk must reload after the call returns too.
+load_file of "lib/test.eigs"
 
 define grow(limit) as:
     local n is 0
@@ -107,19 +110,50 @@ define dashed(x0, y0, x1, y1, r, g, b) as:
         y is y + step
     return y
 
-local bad is 0
+define grow_by_call(limit) as:
+    local n is 0
+    local i is 0
+    loop while i < limit:
+        eval of "q1 is 1"
+        eval of "q2 is 2"
+        eval of "q3 is 3"
+        eval of "q4 is 4"
+        eval of "q5 is 5"
+        eval of "q6 is 6"
+        eval of "q7 is 7"
+        eval of "q8 is 8"
+        eval of "q9 is 9"
+        eval of "q10 is 10"
+        eval of "q11 is 11"
+        eval of "q12 is 12"
+        eval of "q13 is 13"
+        eval of "q14 is 14"
+        eval of "q15 is 15"
+        eval of "q16 is 16"
+        eval of "q17 is 17"
+        eval of "q18 is 18"
+        n is n + 1
+        i is i + 1
+    local tag is "n" + "!"
+    return n
+
+local bad_grow is 0
+local bad_dashed is 0
+local bad_call is 0
 local k is 0
 loop while k < 120:
     local got is grow of 10
     if got != 10:
-        bad is bad + 1
+        bad_grow is bad_grow + 1
     local before is segments
     local last_y is dashed of [10, 20, 300, 200, 1, 2, 3]
     if last_y != 202 or segments - before != 68:
-        bad is bad + 1
+        bad_dashed is bad_dashed + 1
+    if (grow_by_call of 10) != 10:
+        bad_call is bad_call + 1
     k is k + 1
 
-if bad == 0:
-    print of "jit env cache reload: all passed"
-else:
-    print of f"jit env cache reload: {bad} bad calls"
+assert_eq of [bad_grow, 0, "branch-first locals growing the env mid-loop"]
+assert_eq of [bad_dashed, 0, "DeslanStudio dashed-rect shape"]
+assert_eq of [bad_call, 0, "a call that binds into the caller's env"]
+test_summary of null
