@@ -1633,6 +1633,7 @@ static void emit_scope_transition(void) {
 static void emit_header(void) {
     /* Caller holds g_tape_mu; formats + commits like any other record. */
     g_rec_at = g_out_len;
+    int format = eigs_heap_capped() ? TRACE_CAPPED_FORMAT_VERSION : TRACE_FORMAT_VERSION;
     uint64_t key[2];
     dict_hash_snapshot(key);
 #if !EIGENSCRIPT_FREESTANDING
@@ -1643,7 +1644,7 @@ static void emit_header(void) {
          * no other. */
         if (!g_key_deferred && g_trace_bytes == 0 && g_out_len == 0) {
             memcpy(g_key_value, key, sizeof g_key_value);
-            int key_at = snprintf(NULL, 0, "V %d %s ", TRACE_FORMAT_VERSION,
+            int key_at = snprintf(NULL, 0, "V %d %s ", format,
                                   EIGENSCRIPT_VERSION);
             if (key_at > 0) {
                 g_key_offset = key_at;
@@ -1653,7 +1654,7 @@ static void emit_header(void) {
         key[0] = key[1] = 0;
     }
 #endif
-    tp_printf("V %d %s %016llx%016llx\n", TRACE_FORMAT_VERSION, EIGENSCRIPT_VERSION,
+    tp_printf("V %d %s %016llx%016llx\n", format, EIGENSCRIPT_VERSION,
               (unsigned long long)key[0], (unsigned long long)key[1]);
     sink_flush();
     /* A fresh generation invalidates each attachment's scope and line caches. */
@@ -2521,10 +2522,10 @@ static int replay_vline_ok(ReplayContext *ctx, TraceRefusal *reason) {
                 "refusing to replay (docs/reference/TRACE.md)\n");
         return 0;
     }
-    if (fmt != TRACE_FORMAT_VERSION) {
-        PREFLIGHT_ERROR(reason, "trace: tape format v%ld, this binary reads v%d — "
+    if (fmt != TRACE_FORMAT_VERSION && fmt != TRACE_CAPPED_FORMAT_VERSION) {
+        PREFLIGHT_ERROR(reason, "trace: tape format v%ld, this binary reads v%d or v%d — "
                 "refusing to replay; re-record on this version "
-                "(docs/reference/TRACE.md)\n", fmt, TRACE_FORMAT_VERSION);
+                "(docs/reference/TRACE.md)\n", fmt, TRACE_FORMAT_VERSION, TRACE_CAPPED_FORMAT_VERSION);
         return 0;
     }
     const char *ver = end + 1;
@@ -3393,7 +3394,7 @@ static int replay_take(const char *fn, Value **out, int host, int chunk, Value *
     /* The marker is outside the value grammar so no successful return,
      * including a list of the same shape, can be mistaken for a raise. */
     int raised = hit->value[0] == '!';
-    int64_t pending = 0, room = -1;
+    int64_t pending = 0, room = -1, scans = -1, traffic = 0;
     ErrKind kind = EK_INTERNAL;
     int64_t origin = 0;
     /* The retained count can be smaller after a heap refusal. The tape
@@ -3417,7 +3418,10 @@ static int replay_take(const char *fn, Value **out, int host, int chunk, Value *
         if ((!host && !records_container_limit(fn)) || !replay_expected_kinds(fn) ||
             !v || v->type != VAL_LIST ||
             (v->data.list.count != 5 &&
-             (host || v->data.list.count != 7 ||
+             (host || (v->data.list.count != 7 && v->data.list.count != 9) ||
+              (v->data.list.count == 9 &&
+               (!list_get_int(v, 7, &scans) || scans < 0 || scans == INT64_MAX ||
+                !list_get_int(v, 8, &traffic) || traffic < 0 || traffic > EIGS_HEAP_SCAN_INTERVAL)) ||
               !list_get_int(v, 5, &pending) || pending < 0 || pending > 1 ||
               !list_get_int(v, 6, &room) || room < 0 || room > EIGS_HEAP_MAX_RECOVERY)) ||
             !list_get_int(v, 3, &origin) ||
@@ -3500,7 +3504,8 @@ static int replay_take(const char *fn, Value **out, int host, int chunk, Value *
             /* The failed growth ran the collector before reporting the
              * refusal. It can retire pins to previous results, changing
              * live bytes even though the failed result never escapes. */
-            vm_heap_exceeds_after_collect(0, 1);
+            if (scans >= 0) vm_replay_heap_refusal(scans, traffic);
+            else vm_heap_exceeds_after_collect(0, 1);
             eigs_current->heap_pending = EIGS_NARROW(unsigned short, pending);
             if (room < 0) eigs_heap_arm_recovery(); /* legacy five-field raise */
             else eigs_heap_restore_recovery(EIGS_NARROW(uint64_t, room));
@@ -4169,14 +4174,17 @@ static void trace_raise(const char *fn, int container_limit) {
         val_decref(g_error_value);
         g_error_value = snapshot;
     }
+    int64_t scans = 0, traffic = 0;
+    if (container_limit) eigs_heap_scan_state(&scans, &traffic);
     TapeField fields[] = {
         tape_text(err_kind_name(EIGS_NARROW(unsigned, g_error_kind))),
         tape_text(g_error_raw), {.type = TF_VALUE, .value = g_error_value},
         tape_integer(g_error_line), tape_text(g_error_msg),
         tape_integer(container_limit ? eigs_current->heap_pending : 0),
-        tape_integer(container_limit ? eigs_heap_recovery_bytes() : 0)
+        tape_integer(container_limit ? eigs_heap_recovery_bytes() : 0),
+        tape_integer(scans), tape_integer(traffic)
     };
-    trace_outcome(fn, fields, container_limit ? 7 : 5, 1, 1);
+    trace_outcome(fn, fields, container_limit ? 9 : 5, 1, 1);
 }
 
 static void trace_encoded_locked(const char *fn, const char *data, size_t len) {

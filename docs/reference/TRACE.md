@@ -889,18 +889,28 @@ value encoding and continuation framing. The payload is the saved catch
 value when present and `null` otherwise. The original line and formatted
 host diagnostic survive nested calls.
 
-The format number stays **v15**. A heap refusal while building the result
+Uncapped tapes use **v16**. With a heap cap the writer uses **v17**,
+so a v16-only reader refuses the tape before it can expose an unsorted
+listing. Both readers accept v16 and v17 with a matching runtime version.
+
+A heap refusal while building the result
 of `ls`, `args`, `gfx_read`, `http_request_header` or `http_fetch` extends
-the raise with two integers, `pending` (0 or 1) and `room` (bytes above
-the cap, zero when disarmed, at most eight 64 KiB slices). For example,
-`!["limit", "heap cap exceeded", null, 10, "heap cap exceeded", 0, 131072]`.
-Replay releases the decoded diagnostic, repeats the refusal's reclamation
-pass and restores both fields relative to the replay process's cap.
+the five diagnostic fields with four integers, `pending` (0 or 1), `room` (bytes above
+the cap, zero when disarmed, at most eight 64 KiB slices), the cumulative
+number of full refusal scans and the bytes of
+program allocation since the last scan (saturated at 4 MiB). For example,
+`!["limit", "heap cap exceeded", null, 10, "heap cap exceeded", 0, 131072, 1, 4096]`.
+Replay releases the decoded diagnostic and restores the allocation interval.
+It runs cycle collection if the scan count advanced and retires sole pins
+otherwise.
+The pending bit and recovery allowance apply to the replay process's cap.
+Seven-field v16 raises carry only the pending bit and allowance.
 The partial result is discarded on live unwind and never built on replay.
 Older five-field builtin raises lack this state and retain the single
 recovery step as a best effort. Older readers reject the extended raise.
 Successful capped `ls` records preserve directory order so growth charges
-see the same filename lengths. Both paths sort before returning to the program.
+see the same filename lengths. Live sorts after writing the record.
+Replay sorts after decoding it. The program sees sorted names in both modes.
 
 Only raised payloads admit opaque placeholders. `<fn>` and `<builtin>` raise a value error on invocation.
 `<bytes>` and `<text>` restore empty byte buffers and text builders. In both recording

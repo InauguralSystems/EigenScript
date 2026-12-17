@@ -28,9 +28,11 @@ typedef union { double d_; uint64_t u; } EigsSlot;   /* d_: read via SLOT_F64_RA
  *   V <format> <runtime-version> <dict-key>
  * Bump this integer on ANY change to the tape encoding — record kinds,
  * value serialization, escaping, truncation markers, the header itself.
- * Replay refuses a tape whose format or runtime version differs from the
- * running binary: version-and-reject, never migrate (docs/reference/TRACE.md). */
+ * Readers accept the base and capped formats with a matching runtime.
+ * Older readers must refuse the capped format before serving a listing
+ * in construction order (docs/reference/TRACE.md). */
 #define TRACE_FORMAT_VERSION 16  /* mandatory dictionary key in the session header */
+#define TRACE_CAPPED_FORMAT_VERSION 17  /* construction order and refusal schedule */
 #define TRACE_STREAM_KEY_MAX 1024
 
 /* Parse one v10 float token (finite decimal, inf, -inf, nan). Advances only

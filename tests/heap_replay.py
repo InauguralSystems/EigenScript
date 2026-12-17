@@ -1,5 +1,7 @@
 """Compare the observable heap boundary across all four execution modes."""
+import json
 import os
+from collections import Counter
 import random
 import subprocess
 import sys
@@ -12,6 +14,14 @@ MIB = 1 << 20
 
 
 def cases():
+    # Leave unreachable cycles on both sides of the failed listing.
+    for pad in (196608, 131072, 163840, 0, 262144, 327680):
+        yield "ls", 1500, 4 * MIB, pad, 16, "cycles"
+    # Force a refusal building argv, then cross the recovery allowance
+    # copying the long tail. Sweep the headroom
+    # because the runtime's initial live set depends on the build.
+    for i in range(32):
+        yield "args", 4096, (4 + i % 4) * MIB, 204800 + i * 1024, 16, "pending"
     rng = random.Random(SEED)
     for i in range(54):
         for name in ("ls", "args", "read_bytes", "read_text", "random_normal", "read_bytes_buf"):
@@ -28,9 +38,17 @@ def cases():
 
 def program(expr, cap, pad, cadence, where):
     # Keep large caps affordable while varying the distance to the first refusal.
-    ballast = max(0, cap - 2 * MIB)
-    if expr == "args of null":
+    ballast = cap - 2 * MIB
+    if where == "pending":
+        ballast = cap - pad
+        pad = 0
+    elif expr == "args of null":
         ballast = cap - pad - 500000 - (pad % 100000)
+    elif where != "cycles":
+        ballast = max(0, ballast - (pad % (MIB // 2)))
+    cycle = ""
+    if where == "cycles":
+        cycle = f'cy is ["{"c" * 512}" + (str of i)]\nappend of [cy, cy]\n'
     source = f'''ballast is buffer of {ballast // 8}
 pad is buffer of {pad // 8}
 xs is []
@@ -39,7 +57,7 @@ i is 0
 j is 0
 try:
     loop while i < 5000:
-        if (i % {cadence}) == 0:
+{textwrap.indent(cycle, "        ")}        if (i % {cadence}) == 0:
             t is {expr}
         xs is append of [xs, "{'x' * 1024}" + (str of i)]
         i is i + 1
@@ -48,14 +66,14 @@ catch e:
     print of i
 '''
     probe = f'''loop while j < 50000:
-    ys is append of [ys, "{'y' * 53}" + (str of j)]
+{textwrap.indent(cycle, "    ")}    ys is append of [ys, "{'y' * 53}" + (str of j)]
     j is j + 1
     if (j % 10) == 0:
         print of j
 '''
     if where == "nested":
         return source + "    try:\n" + textwrap.indent(probe, "        ") + "    catch inner:\n        print of inner.kind\n        print of j\n"
-    return source + textwrap.indent(probe, "    " if where == "handler" else "")
+    return source + textwrap.indent(probe, "    " if where != "after" else "")
 
 
 def check(binary, script, tape, path, case):
@@ -66,7 +84,11 @@ def check(binary, script, tape, path, case):
     elif name == "random_normal":
         arg = f"[{size}, 1]"
     script.write_text(program(f"{name} of {arg}", cap, pad, cadence, where))
-    cmd = [binary, str(script)] + (["abc"] * size if name == "args" else [])
+    cmd = [binary, str(script)]
+    if name == "args":
+        cmd.extend(["a" if where == "pending" else "abc"] * size)
+        if where == "pending":
+            cmd[-3:] = ["b" * 58000] * 3
     env = dict(os.environ, EIGS_MAX_HEAP=str(cap), EIGS_JIT_OFF="1")
     for key in ("EIGS_TRACE", "EIGS_REPLAY", "EIGS_REPLAY_STRICT"):
         env.pop(key, None)
@@ -87,14 +109,22 @@ def check(binary, script, tape, path, case):
             raise AssertionError((case, mode, expected[0], expected[1][-80:], run.returncode,
                                   run.stdout[-80:], run.stderr[-500:]))
     prefix = f"N 0 {name}=".encode()
-    data = tape.read_bytes()
-    if prefix not in data:
+    values = [line[len(prefix):] for line in tape.read_bytes().splitlines()
+              if line.startswith(prefix)]
+    if not values:
         raise AssertionError(("missing producer", case))
-    return prefix + b"!" in data
+    for value in values:
+        if value.startswith(b"!"):
+            fields = json.loads(value[1:])
+            if len(fields) != 9 or fields[:2] != ["limit", "heap cap exceeded"]:
+                raise AssertionError(("unexpected raise", case, fields))
+            return fields[5]
+    return None
 
 
 def main(binary):
-    raised = set()
+    raised = Counter()
+    shapes = Counter()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         for index, case in enumerate(cases()):
@@ -109,14 +139,26 @@ def main(binary):
             elif name.startswith("read_"):
                 path.write_bytes(b"a" * size)
             try:
-                if check(binary, root / "test.eigs", root / "run.tape", path, case):
-                    raised.add((name, where))
+                pending = check(binary, root / "test.eigs", root / "run.tape", path, case)
+                if pending is not None:
+                    raised[name] += 1
+                    shapes[name, where] += 1
+                    if where == "pending":
+                        shapes["pending=1"] += pending
             except Exception as exc:
                 raise RuntimeError(f"seed={SEED} case={index} {case}") from exc
+    for name in ("ls", "args", "read_bytes", "read_text", "random_normal", "read_bytes_buf"):
+        print(f"{name}: {raised[name]} recorded raises")
+    # The other four producers deliver a pending crossing at dispatch.
     for name in ("ls", "args"):
+        if raised[name] < 10:
+            raise AssertionError(("too few recorded raises", name, raised[name]))
         for where in ("handler", "after", "nested"):
-            if (name, where) not in raised:
+            if not shapes[name, where]:
                 raise AssertionError(("missing recorded limit", name, where))
+    print(f"pending=1: {shapes['pending=1']}, cycles: {shapes['ls', 'cycles']}")
+    if shapes["pending=1"] < 20 or not shapes["ls", "cycles"]:
+        raise AssertionError(("missing raise shape", shapes))
     print(f"PASS: {index + 1} heap replay programs (seed {SEED})")
 
 

@@ -1231,6 +1231,16 @@ int vm_heap_exceeds_after_collect(size_t bytes, int use_room) {
     return eigs_heap_exceeds_ex(bytes, use_room);
 }
 
+/* Replay skips the partial result. Its diagnostic allocations cannot
+ * tell us whether the skipped growth collected cycles. */
+void vm_replay_heap_refusal(int64_t scans, int64_t traffic) {
+    int ran = eigs_heap_restore_scans(scans, traffic);
+    if (!g_gc_enabled || g_in_gc) return;
+    if (g_vm_multithreaded) gc_collect_value_candidates();
+    else if (ran) gc_collect_cycles();
+    else gc_retire_sole_pins();
+}
+
 /* A front end stopped at the heap cap (eigs_heap_compile_stop). The
  * caller has freed the partial unit; raise the catchable cap error with
  * the recovery room of any other raise. */
