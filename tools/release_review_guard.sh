@@ -34,17 +34,27 @@ if ! git merge-base --is-ancestor "$reviewed" "$release"; then
     exit 1
 fi
 
-# The release procedure commits the review record after reviewing the
-# candidate.  Its only other documented cut outputs are VERSION and
-# CHANGELOG.md; code (and every other path) must be part of the reviewed range.
-bad_paths=$(git diff --name-only "$reviewed..$release" -- . \
+bad_paths=$(git diff --no-renames --name-only "$reviewed..$release" -- . \
     ':(exclude)docs/release-reviews/**' \
+    ':(exclude)changes/**' \
     ':(exclude)VERSION' \
     ':(exclude)CHANGELOG.md')
 if [ -n "$bad_paths" ]; then
     echo "::error::unreviewed changes after Range candidate $reviewed:" >&2
     printf '%s\n' "$bad_paths" >&2
     exit 1
+fi
+
+# The cut consumes the candidate's fragments. Reuse the PR gate to
+# validate their deletion and reproduce CHANGELOG.md from that candidate.
+# It checks the working tree, so require a clean release checkout first.
+if ! git diff --quiet "$reviewed..$release" -- changes; then
+    git diff --quiet "$release" -- . || { echo "::error::dirty release checkout" >&2; exit 1; }
+    if git diff --quiet "$reviewed..$release" -- VERSION || [ "v$(cat VERSION)" != "$TAG" ]; then
+        echo "::error::fragment changes require a version cut for $TAG" >&2
+        exit 1
+    fi
+    bash tools/changelog_fragments.sh check "$reviewed"
 fi
 
 if grep -Eq 'CANDIDATE_SHA|CRITIC_PENDING|REVIEW_PR' "$rec"; then
