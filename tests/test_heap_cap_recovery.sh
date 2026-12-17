@@ -548,17 +548,19 @@ done <<ROWS
 6291456|$big5|str of s
 5242880|$big4|regex_match of [s, "^(.*)\$"]
 ROWS
-{ printf '%s\n' "$mk"
-  printf 'try:\n    r is task_join of (task_spawn of mk)\n    print of "ok"\ncatch e:\n    print of e.kind\nprint of "after"\n'
-} > "$d/taskres.eigs"
-out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/taskres.eigs" 2>&1)
-rc=$?
-sanitizer_check "$out" "task result past the bound"
-# The task's own uncaught error is reported where it ends (one line).
-if [ "$rc" -ne 0 ] || [ "$(sed -E 's/^Error <native>:[0-9]+: heap cap exceeded$/worker error/' <<< "$out")" != $'worker error\nlimit\nafter' ]; then
-    printf 'FAIL: task result past the hard bound (rc=%d)\n%s\n' "$rc" "$out"
-    fail=1
-fi
+for op in 'task_join of (task_spawn of mk)' 'thread_join of (spawn of mk)'; do
+    { printf '%s\n' "$mk"
+      printf 'try:\n    r is %s\n    print of "ok"\ncatch e:\n    print of e.kind\nprint of "after"\n' "$op"
+    } > "$d/taskres.eigs"
+    out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/taskres.eigs" 2>&1)
+    rc=$?
+    sanitizer_check "$out" "result of $op past the bound"
+    # The worker's own uncaught error is reported where it ends (one line).
+    if [ "$rc" -ne 0 ] || [ "$(sed -E 's/^Error <native>:[0-9]+: heap cap exceeded$/worker error/' <<< "$out")" != $'worker error\nlimit\nafter' ]; then
+        printf 'FAIL: result of %s past the hard bound (rc=%d)\n%s\n' "$op" "$rc" "$out"
+        fail=1
+    fi
+done
 
 # #3145: a front end checks each copy of a long token against the stop
 # level (limit + 4 MiB) before making it. A 6 MB string literal at a 4 MiB
