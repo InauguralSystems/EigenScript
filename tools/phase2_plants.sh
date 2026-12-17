@@ -492,8 +492,8 @@ run_plant 6 src/builtins.c \
 
 # Plant 7: admit the obsolete format-6 tape in replay_vline_ok.
 run_plant 7 src/trace.c \
-    '    if (fmt != TRACE_FORMAT_VERSION) {' \
-    '    if (fmt != TRACE_FORMAT_VERSION && fmt != 6) { /* PLANT 7: accept v6 */' \
+    '    if (fmt != TRACE_FORMAT_VERSION && fmt != TRACE_CAPPED_FORMAT_VERSION) {' \
+    '    if (fmt != TRACE_FORMAT_VERSION && fmt != TRACE_CAPPED_FORMAT_VERSION && fmt != 6) { /* PLANT 7: accept v6 */' \
     tests/phase2/rows/T1.v6-refused.sh \
     'if [ "$rc" -eq 0 ]; then
     printf '\''v6 accepted\n'\''
