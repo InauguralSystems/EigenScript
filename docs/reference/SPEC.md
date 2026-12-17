@@ -204,8 +204,12 @@ still running
   any frame (startup, a host outside evaluation), takes the out-of-memory
   path (status 71), because the allocator cannot unwind native code
   there. Optional storage declines rather than use the second 8 MiB. Operations whose result grows with their input charge it before
-  copying where they can: `join`, and the copies made by `send`,
+  copying where they can: `join`, `regex_match` (all captures),
+  `read_bytes_buf` (input plus double cells), the source copy for `eval`,
+  and the copies made by `send`,
   `spawn`, `task_spawn`, `task_send` and a worker's or task's result.
+  A worker or task reports its own uncaught heap error once on stderr.
+  Its joiner can still catch `limit`.
   Collection declines tables that do not fit and leaves the graph
   unchanged; the HTTP server's request buffer declines too (503), and
   other optional storage can decline. Teardown after a caught `limit`

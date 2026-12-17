@@ -3135,6 +3135,10 @@ Value* builtin_eval(Value *arg) {
     const char *src = arg->data.str;
     if (!src || !src[0]) return make_null();
 
+    /* The compiled chunk retains a copy of the source. Refuse it
+     * before concurrent parsers spend the shared recovery allowance. */
+    if (eigs_heap_capped() && !vm_heap_charge(strlen(src) + 1)) return make_null();
+
     int saved_errors = g_parse_errors;
     g_parse_errors = 0;
 

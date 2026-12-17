@@ -165,7 +165,7 @@ def main(binary):
         check_rerecord(binary, root)
     for name in ("ls", "args", "read_bytes", "read_text", "random_normal", "read_bytes_buf"):
         print(f"{name}: {raised[name]} recorded raises")
-    # The other four producers deliver a pending crossing at dispatch.
+    # Listings and arguments exercise all three refusal sites below.
     for name in ("ls", "args"):
         if raised[name] < 10:
             raise AssertionError(("too few recorded raises", name, raised[name]))
