@@ -317,7 +317,8 @@ Value* builtin_join(Value *arg) {
              * elements runs no program code, so this string is unchanged. */
             EIGS_VIEW(view_list_i);
             Value *item = list_get_view(list, i, &view_list_i);
-            memcpy(result + pos, item->data.str, lengths[i]);
+            if (item && item->type == VAL_STR)
+                memcpy(result + pos, item->data.str, lengths[i]);
         }
         pos += lengths[i];
     }

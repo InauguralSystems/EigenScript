@@ -1072,9 +1072,12 @@ Value *task_sched_after_outermost(Value *r) {
     /* main ran to completion without ever suspending. Record its result and,
      * if any spawned task is still runnable, drive them (kill-outstanding). */
     if (s->live > 0 && s->rcount > 0) {
+        /* #3145: a result copy refused at the heap cap fails main's
+         * evaluation, like an uncaught throw: no queued task runs. */
+        Value *copy = r ? val_clone_for_send_checked(r) : NULL;
+        if (g_has_error) return sched_stop_evaluation(s, r);
         s->main_task.state = TASK_DONE;
-        /* #3145: NULL after a refusal at the heap cap, which stays raised. */
-        s->main_task.result = r ? val_clone_for_send_checked(r) : NULL;
+        s->main_task.result = copy;
         if (r) val_decref(r);
         r = scheduler_trampoline(s);
     }

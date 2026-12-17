@@ -196,19 +196,21 @@ still running
   The hard bound on live requested bytes is **limit + 8 MiB**, including
   all recovery space and in-flight growth. A checked allocation that
   cannot fit there still completes while a bytecode frame is active (or
-  while the HTTP server renders a route's result): the operation finishes,
-  its later charges refuse, and the error is raised as catchable `limit`
-  at the next dispatch. Only outside any frame (startup, a host outside
-  evaluation) does such an allocation take the out-of-memory path
-  (status 71), because the allocator cannot unwind native code there.
-  A single operation can pass the bound by its own size before the
-  raise. Operations whose result grows with their input charge it before
+  while the HTTP server renders a route's result), provided live bytes
+  stay within **limit + 16 MiB**: the operation finishes, its later
+  charges refuse, and the error is raised as catchable `limit` at the
+  next dispatch. That second bound is process-wide and holds however many
+  requests cross before the raise. A request past it, or one made outside
+  any frame (startup, a host outside evaluation), takes the out-of-memory
+  path (status 71), because the allocator cannot unwind native code
+  there. Optional storage declines rather than use the second 8 MiB. Operations whose result grows with their input charge it before
   copying where they can: `join`, and the copies made by `send`,
   `spawn`, `task_spawn`, `task_send` and a worker's or task's result.
   Collection declines tables that do not fit and leaves the graph
   unchanged; the HTTP server's request buffer declines too (503), and
   other optional storage can decline. Teardown after a caught `limit`
-  completes past the bound. Compilation may finish the token or
+  completes past both bounds: its collection's tables grow with the
+  graph the finished program kept. Compilation may finish the token or
   statement in progress past the bound, then stops and raises `limit` as
   above.
   Capped execution disables JIT compilation. Tape bookkeeping, including N-record

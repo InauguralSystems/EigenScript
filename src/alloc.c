@@ -316,7 +316,7 @@ static int heap_native_can_raise(void) {
 /* A resize transfers its old charge to reserved before dropping the
  * table entry. Keep the larger size reserved until success or rollback,
  * so even concurrent resizes cannot spend one another's capacity. */
-static inline int heap_reserve(size_t size, size_t old) {
+static inline int heap_reserve(size_t size, size_t old, int fallible) {
     if (!size || size <= old ||
         !__atomic_load_n(&eigs_alloc_stats_enabled, __ATOMIC_RELAXED)) return 1;
     pthread_once(&g_alloc_stats_once, alloc_stats_init);
@@ -335,7 +335,17 @@ static inline int heap_reserve(size_t size, size_t old) {
      * that delivers the error to a try, sandbox_run, a server route or the
      * top level. Finish the native op instead of exiting; the crossing is
      * latched and raises at that dispatch. Thread-local reads only. */
-    int raise = !fits && !front && heap_native_can_raise();
+    /* #3145: the deferred raise is bounded. Past limit + 8 MiB a request
+     * may complete only while the process stays within one more 8 MiB
+     * (limit + 16 MiB). That holds however many requests cross before the
+     * raise is delivered, and on every thread, since `used` is the process
+     * total. A request past it takes the out-of-memory path. Optional
+     * storage (fallible) declines instead of using this room. */
+    uint64_t room = hard > UINT64_MAX - HEAP_HARD_ROOM ? UINT64_MAX
+        : hard + HEAP_HARD_ROOM;
+    int within_room = used <= room && size - old <= room - used;
+    int raise = !fits && !front && !fallible && within_room &&
+                heap_native_can_raise();
     int lifted = !fits && eigs_current && eigs_current->heap_teardown;
     if (fits || front || raise || lifted) heap_reserved += size - old;
     pthread_mutex_unlock(&g_alloc_stats_lock);
@@ -459,7 +469,7 @@ static inline void charge_compile(size_t bytes) {
 
 void* xmalloc(size_t size) {
     charge_compile(size);
-    if (!heap_reserve(size, 0)) x_oom(size);
+    if (!heap_reserve(size, 0, 0)) x_oom(size);
     void *p = malloc(size);
     if (!p) x_oom(size);
     alloc_stats_add(p, size, size, size);
@@ -470,7 +480,7 @@ void* xmalloc(size_t size) {
 void* xcalloc(size_t nmemb, size_t size) {
     size_t total = safe_size_mul(nmemb, size);
     charge_compile(total);
-    if (!heap_reserve(total, 0)) x_oom(total);
+    if (!heap_reserve(total, 0, 0)) x_oom(total);
     void *p = calloc(nmemb, size);
     if (!p) x_oom(total);
     alloc_stats_add(p, total, total, total);
@@ -483,7 +493,7 @@ void* xrealloc(void *p, size_t size) {
     size_t old_usable = p ? malloc_usable_size(p) : 0;
 #endif
     size_t old_size = alloc_stats_remove(p, 1);
-    if (!heap_reserve(size, old_size)) x_oom(size);
+    if (!heap_reserve(size, old_size, 0)) x_oom(size);
     void *q = realloc(p, size);
     if (!q && size) x_oom(size);
     alloc_stats_add(q, size, size > old_size ? size - old_size : 0,
@@ -507,7 +517,7 @@ void *eigs_tape_resize(void *p, size_t size) {
  * address before realloc prevents a concurrent reuse from losing its entry. */
 void *eigs_try_resize(void *p, size_t size) {
     size_t old = alloc_stats_remove(p, 1);
-    if (!heap_reserve(size, old)) {
+    if (!heap_reserve(size, old, 1)) {
         if (old) alloc_stats_add(p, old, 0, old);
         return NULL;
     }

@@ -4490,7 +4490,11 @@ static int chan_clone_refused(Value *v) {
     if (need < 4096) return 0;
     if (eigs_current->vm && g_vm.frame_count && !g_in_gc)
         return !vm_heap_charge(need);
-    return eigs_heap_exceeds_ex(need, 1);
+    /* No frame (a finished task): arm the recovery room before the caller
+     * builds the error, as vm_heap_charge does. */
+    if (!eigs_heap_exceeds_ex(need, 1)) return 0;
+    eigs_heap_arm_recovery();
+    return 1;
 }
 
 /* The budget walk prepared every namespace in this graph. */
@@ -7255,9 +7259,14 @@ int gc_weak_witness(ObjectIdentity *id, Value *target) {
     return 0;
 }
 
+/* #3145: the last collection on this thread declined its tables at the
+ * heap cap (the graph is unchanged, candidates must be kept). */
+static __thread int g_gc_declined;
+
 /* Only a completed pass can justify skipping a later weak-read scan. */
 static int gc_collect_impl(Value **seeds, int seed_count,
                            int include_captured_envs, int fallible) {
+    g_gc_declined = 0;
     if (g_in_gc || g_vm_multithreaded) return 0;
     if ((!include_captured_envs || !g_gc_envs) && seed_count == 0) {
         if (include_captured_envs) g_gc_threshold = GC_THRESHOLD_MIN;
@@ -7287,6 +7296,7 @@ static int gc_collect_impl(Value **seeds, int seed_count,
     }
     uint64_t survivor_work;
     if (u.failed || !gc_mark_reachable(&u, &survivor_work)) {
+        g_gc_declined = u.failed;
         if (eigs_env_flag("EIGS_GC_DEBUG"))
             fprintf(stderr, u.failed ? "[gc] tables declined at the heap cap — collection aborted\n"
                                      : "[gc] accounting mismatch — collection aborted\n");
@@ -7448,6 +7458,14 @@ static void gc_drain_value_candidates(int include_captured_envs) {
      * one buffer pin, accounted like the exit snapshot's), optionally
      * alongside the captured-env registry. */
     int completed = gc_collect_impl(g_gc_val_buf, g_gc_val_count, include_captured_envs, 1);
+    /* #3145: a collection that declined its tables at the heap cap broke no
+     * cycle. Keep every candidate buffered (flag and pin) so a later pass,
+     * after the program releases memory, can still reclaim them; start a
+     * new admission epoch so the next attempt waits for a threshold. */
+    if (!completed && g_gc_declined) {
+        g_gc_val_admissions = 0;
+        return;
+    }
     /* Drain the buffer: clear the buffered flags, then drop each pin. The
      * collection has already broken any garbage cycle's internal edges, so the
      * final pin drop frees the garbage; live candidates keep their other refs.
@@ -7686,6 +7704,10 @@ void gc_collect_at_exit(Env *global) {
      * survive this drain (reclaimed by the snapshot pass); purely-local cycles
      * still buffered at exit are reclaimed here. */
     g_gc_enabled = 0;
+    /* #3145: a program that caught `limit` and kept its values ends past
+     * the bound; teardown's collections must complete, not decline (which
+     * would leave the candidates buffered) or exit 71. */
+    if (eigs_current) eigs_current->heap_teardown++;
     gc_collect_cycles();
     Value **seeds = NULL;
     int seed_count = 0, seed_cap = 0;
@@ -7706,9 +7728,6 @@ void gc_collect_at_exit(Env *global) {
     if (global) env_clear(global);
     /* Not fallible: a declined snapshot would leave the dropped globals to
      * recursive release, and teardown has no program left to protect. */
-    /* #3145: a program that caught `limit` and kept its values ends past
-     * the bound; its teardown must still complete, not exit 71. */
-    if (eigs_current) eigs_current->heap_teardown++;
     gc_collect_impl(seeds, seed_count, 1, 0);
     if (eigs_current) eigs_current->heap_teardown--;
     for (int i = 0; i < seed_count; i++)

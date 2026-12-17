@@ -1217,16 +1217,19 @@ int sandbox_charge(size_t bytes) {
  * Returns 0 after raising a catchable `limit`. */
 int vm_heap_charge(size_t bytes) {
     if (!eigs_current) return 1;
+    if (!__atomic_load_n(&eigs_alloc_stats_enabled, __ATOMIC_RELAXED)) return 1;
+    int raisable = eigs_current->heap_host_render ||
+                   (eigs_current->vm && g_vm.frame_count);
+    if (!raisable) return 1;
     /* #3145: a crossing already noted on this thread (heap_pending) is
      * honoured at any size, so every charged growth site inside a native
      * op delivers it, not only the next dispatch. Past the hard bound
      * (heap_hard_crossed) every charge refuses without a recheck. */
-    if (__atomic_load_n(&eigs_alloc_stats_enabled, __ATOMIC_RELAXED)
-        && (eigs_current->heap_host_render || (eigs_current->vm && g_vm.frame_count))
-        && (eigs_current->heap_hard_crossed ||
-            ((bytes >= 4096 || eigs_current->heap_pending)
-             && eigs_heap_exceeds_ex(bytes, 1)
-             && vm_heap_exceeds_after_collect(bytes, 1)))) {
+    int refuse = eigs_current->heap_hard_crossed;
+    if (!refuse && (bytes >= 4096 || eigs_current->heap_pending))
+        refuse = eigs_heap_exceeds_ex(bytes, 1) &&
+                 vm_heap_exceeds_after_collect(bytes, 1);
+    if (refuse) {
         eigs_current->heap_pending = 0;
         eigs_current->heap_hard_crossed = 0;
         eigs_heap_arm_recovery();
