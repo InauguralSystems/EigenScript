@@ -946,7 +946,10 @@ static void conf_test_access(void) {
              "define conf_result() as:\n    return 23\n"
              "conf_thread is spawn of conf_result\n"
              "conf_store is store_open of \"%s\"\n", path);
+    int caller_line = trace_current_line_load();
     eigs_value_release(eigs_eval_string(program));
+    CHECK(trace_current_line_load() == caller_line,
+          "spawning a worker restores the native caller's line");
     conf_thread = eigs_get_global("conf_thread");
     conf_store = eigs_get_global("conf_store");
     CHECK(conf_thread && conf_store && !eigs_has_error(), "seed thread and store handles");
