@@ -930,10 +930,14 @@ static void conf_test_access(void) {
     eigs_value_release(seed);
     eigs_register_function_live("conf_access", conf_access);
     eigs_register_function_live("conf_record", conf_record);
-    char path[] = "/tmp/eigs-views-XXXXXX";
-    int fd = mkstemp(path);
-    CHECK(fd >= 0, "reserve store path");
-    if (fd >= 0) close(fd);
+    /* store_open creates a new database only when the path is absent. */
+    char dir[] = "/tmp/eigs-views-XXXXXX";
+    if (!mkdtemp(dir)) {
+        CHECK(0, "reserve private store directory");
+        return;
+    }
+    char path[128];
+    snprintf(path, sizeof path, "%s/data.store", dir);
     char program[256];
     snprintf(program, sizeof program,
              "define conf_result() as:\n    return 23\n"
@@ -959,7 +963,7 @@ static void conf_test_access(void) {
           "worker can use thread and store views");
     eigs_value_release(views);
     eigs_value_release(eigs_eval_string("store_close of conf_store"));
-    unlink(path);
+    CHECK(!unlink(path) && !rmdir(dir), "remove worker store fixture");
     eigs_value_release(conf_thread);
     eigs_value_release(conf_store);
     CHECK(!eigs_has_error(), "worker checked foreign handles");
