@@ -616,6 +616,9 @@ static EigsValue *pending_inner(EigsValue *arg) {
     (void)arg;
     pending_inner_calls++;
     (void)eigs_value_buffer_get(NULL, 0);
+    /* Nested dispatch skips automatic recording. Exercise the producer
+     * seam too: the depth guard must suppress this explicit raise. */
+    trace_host_raise("pending_inner");
     return eigs_value_new_num(91);
 }
 
@@ -955,8 +958,8 @@ static void conf_test_access(void) {
         "    assert of (conf_check_handle of (conf_handle of true))\n"
         "    assert of (conf_check_handle of (conf_handle of false))\n"
         "    assert of (thread_view._handle_id == (conf_handle of true)._handle_id)\n"
-        "    assert of ((store_count of store_view) == 0)\n"
-        "    assert of ((store_count of (conf_handle of false)) == 0)\n"
+        "    assert of ((store_count of [store_view, \"items\"]) == 0)\n"
+        "    assert of ((store_count of [conf_handle of false, \"items\"]) == 0)\n"
         "    return thread_join of (conf_handle of true)\n"
         "thread_join of (spawn of [conf_resources, null])");
     CHECK(views && eigs_value_as_num(views) == 23 && !eigs_has_error(),
