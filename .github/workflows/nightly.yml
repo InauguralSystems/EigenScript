@@ -121,9 +121,12 @@ jobs:
       - name: Run test suite ([99i] included)
         run: cd tests && bash run_all_tests.sh
 
+      # 45l's entropy rows need the EIGS_TEST_HOOKS CLI; without it the row
+      # prints SKIP, which http_native_suite.sh refuses (#3118 turned this red).
       - name: HTTP server and client sections (45c needs Linux /proc and glibc)
         run: |
           make server CC=clang
+          make fsync-test-hooks CC=clang
           bash tools/http_native_suite.sh
 
       - name: Require compiler guard activity
