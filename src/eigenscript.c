@@ -7816,13 +7816,20 @@ void env_clear(Env *env) {
     for (int i = 0; i < env->count; i++) {
         slot_decref(env->values[i]);
     }
-    env->count = 0;
+    env_reset_layout(env, 0);
+}
+
+void env_reset_layout(Env *env, int keep) {
+    env->count = keep;
     env->binding_version++;
     if (++env->hash.generation == 0) {
         memset(env->hash.generations, 0,
                (env->hash.mask + 1) * sizeof(uint32_t));
         env->hash.generation = 1;
     }
+    for (int i = 0; i < keep; i++)
+        if (env->names[i])
+            env_hash_insert(&env->hash, env_hash_name(env->names[i]), i);
 }
 
 Value* env_get_hashed(Env *env, const char *name, uint32_t h) {

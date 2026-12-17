@@ -404,15 +404,10 @@ typedef struct EigsChunk {
      * the threshold long before. */
     uint32_t back_edge_count;
 
-    /* Stage 5i: parked call env for recycling. After a call returns,
-     * its env can be parked here (values dropped to null; param names,
-     * hash entries, and binding_version kept) and the next call to
-     * this chunk rebinds the param slots in place — skipping env_new,
-     * per-param hash inserts, and the version bump, which also keeps
-     * every EnvIC aimed at this env hot across calls. Only envs whose
-     * count matches the compiler-known layout are parked (a binding
-     * created mid-call must not resolve in the next invocation), only
-     * when not captured by a closure, and only single-threaded.
+    /* An uncaptured, exclusively owned call env can be parked on
+     * single-threaded return. Fixed layouts keep parameter hashes and
+     * binding_version so inline caches stay hot. A short dynamic tail
+     * is stripped and the fixed prefix reindexed before parking.
      * Owned by the chunk; released in chunk_decref's destructor. */
     struct Env *env_cache;
 } EigsChunk;

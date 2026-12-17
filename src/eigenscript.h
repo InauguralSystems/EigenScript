@@ -2433,6 +2433,8 @@ void gc_begin_runtime_lifetime(void);
 void gc_collect_at_exit(Env *global);
 void env_set_local_owned(Env *env, const char *name, Value *val);
 void env_clear(Env *env);
+/* Reindex the retained prefix after releasing all discarded slots. */
+void env_reset_layout(Env *env, int keep);
 /* Reserve env slots up to `total` (used at function call to pre-allocate
  * non-captured local slots; OP_SET_LOCAL writes directly to slot indices). */
 void env_reserve_slots(Env *env, int total);
