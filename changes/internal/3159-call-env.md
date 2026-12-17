@@ -1,1 +1,1 @@
-Recycle call environments after removing short-lived by-name bindings.
+- Recycle call environments after removing short-lived by-name bindings. Language scope rules are unchanged.
