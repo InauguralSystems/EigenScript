@@ -1929,7 +1929,11 @@ int eigs_heap_exceeds_ex(size_t growth, int use_room);
 void eigs_heap_arm_recovery(void);
 int64_t eigs_heap_recovery_bytes(void);
 void eigs_heap_restore_recovery(uint64_t room);
+#define EIGS_HEAP_SCAN_INTERVAL (4u * 1024 * 1024)
 int eigs_heap_collection_due(void);
+void eigs_heap_scan_state(int64_t *scans, int64_t *traffic);
+int eigs_heap_restore_scans(int64_t scans, int64_t traffic);
+void vm_replay_heap_refusal(int64_t scans, int64_t traffic);
 void gc_retire_sole_pins(void);
 int eigs_heap_capped(void);
 int vm_heap_exceeds_after_collect(size_t bytes, int use_room);

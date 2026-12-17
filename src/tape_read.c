@@ -137,10 +137,10 @@ static int vline_ok(const char *p) {
                 "refusing to step (docs/reference/TRACE.md)\n");
         return 0;
     }
-    if (fmt != TRACE_FORMAT_VERSION) {
-        fprintf(stderr, "step: tape format v%ld, this binary reads v%d — "
+    if (fmt != TRACE_FORMAT_VERSION && fmt != TRACE_CAPPED_FORMAT_VERSION) {
+        fprintf(stderr, "step: tape format v%ld, this binary reads v%d or v%d — "
                 "refusing to step; re-record on this version "
-                "(docs/reference/TRACE.md)\n", fmt, TRACE_FORMAT_VERSION);
+                "(docs/reference/TRACE.md)\n", fmt, TRACE_FORMAT_VERSION, TRACE_CAPPED_FORMAT_VERSION);
         return 0;
     }
     const char *ver = end + 1;

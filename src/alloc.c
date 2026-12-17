@@ -58,7 +58,7 @@ static uint64_t heap_limit;
 static uint64_t heap_reserved;
 static uint64_t heap_traffic;
 static uint64_t last_collection;
-static int collected;
+static int64_t heap_scans;
 
 static uint64_t g_alloc_stats_peak;
 static char g_alloc_stats_tombstone;
@@ -241,13 +241,35 @@ int eigs_heap_compile_stop(size_t growth) {
  * to new program allocation, never to the collector's scratch tables. */
 int eigs_heap_collection_due(void) {
     pthread_mutex_lock(&g_alloc_stats_lock);
-    int due = !collected || heap_traffic - last_collection >= 4u * 1024 * 1024;
+    int due = !heap_scans || heap_traffic - last_collection >= EIGS_HEAP_SCAN_INTERVAL;
     if (due) {
-        collected = 1;
+        if (heap_scans < INT64_MAX) heap_scans++;
         last_collection = heap_traffic;
     }
     pthread_mutex_unlock(&g_alloc_stats_lock);
     return due;
+}
+
+/* A failed native build can try growth repeatedly, even after setting
+ * the error. Remember whether any attempt scanned, and the distance
+ * from the last scan to the end of the build. Absolute traffic includes
+ * different temporaries on replay and is never compared across runs. */
+void eigs_heap_scan_state(int64_t *scans, int64_t *traffic) {
+    pthread_mutex_lock(&g_alloc_stats_lock);
+    *scans = heap_scans;
+    uint64_t elapsed = heap_traffic - last_collection;
+    *traffic = EIGS_NARROW(int64_t, elapsed < EIGS_HEAP_SCAN_INTERVAL ? elapsed : EIGS_HEAP_SCAN_INTERVAL);
+    pthread_mutex_unlock(&g_alloc_stats_lock);
+}
+
+int eigs_heap_restore_scans(int64_t scans, int64_t traffic) {
+    pthread_mutex_lock(&g_alloc_stats_lock);
+    int ran = scans > heap_scans;
+    heap_scans = scans;
+    /* The due check uses unsigned subtraction, including across wrap. */
+    last_collection = heap_traffic - EIGS_NARROW(uint64_t, traffic);
+    pthread_mutex_unlock(&g_alloc_stats_lock);
+    return ran;
 }
 
 /* A resize transfers its old charge to reserved before dropping the
