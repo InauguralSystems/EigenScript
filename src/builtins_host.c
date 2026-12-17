@@ -71,10 +71,9 @@ Value* builtin_match(Value *arg) {
      * dropped groups past 15; a loop CONDITION of `rm_so >= 0` also terminated
      * emission at the first non-participating optional group, deleting every
      * later capture. re_nsub is bounded by POSIX pattern complexity;
-     * xmalloc_array guards the +1 and *sizeof against size_t overflow. */
+     * the offsets and the list must both fit their native sizes. */
     size_t ng = re.re_nsub + 1;
-    if (ng > INT_MAX || !vm_heap_charge(ng > SIZE_MAX / sizeof(regmatch_t)
-                                        ? SIZE_MAX : ng * sizeof(regmatch_t))) {
+    if (ng > INT_MAX || !vm_heap_charge(safe_size_mul(ng, sizeof(regmatch_t)))) {
         regfree(&re);
         if (!g_has_error) rt_error(EK_LIMIT, 0, "too many regex groups");
         return make_null();
@@ -90,8 +89,9 @@ Value* builtin_match(Value *arg) {
      * footprint while the offsets are live, before making any copies. */
     if (eigs_heap_capped()) {
         size_t slots = ng < 8 ? 8 : ng;
-        size_t total = slots > (SIZE_MAX - sizeof(Value)) / sizeof(EigsSlot)
-                     ? SIZE_MAX : sizeof(Value) + slots * sizeof(EigsSlot);
+        size_t storage = safe_size_mul(slots, sizeof(EigsSlot));
+        size_t total = storage > SIZE_MAX - sizeof(Value)
+                     ? SIZE_MAX : sizeof(Value) + storage;
         for (size_t i = 0; i < ng; i++) {
             if (matches[i].rm_so < 0) continue;
             size_t len = EIGS_NARROW(size_t, matches[i].rm_eo - matches[i].rm_so);
