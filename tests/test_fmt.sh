@@ -402,7 +402,10 @@ TOKEN_OUTPUT=$(python3 "$TESTS_DIR/fmt_token_equivalence.py" \
 TOKEN_RC=$?
 printf '%s\n' "$TOKEN_OUTPUT"
 DOC_FMT_N=0 DOC_FMT_BAD=missing CORPUS_N=0 CORPUS_BROKEN=missing
-if [[ "${TOKEN_OUTPUT##*$'\n'}" =~ ^docs=([0-9]+)\ bad=([0-9]+)\ corpus=([0-9]+)\ broken=([0-9]+)$ ]]; then
+# Bash 3.2 can parse literal capture groups as shell syntax. Expand the
+# pattern unquoted so =~ still fills BASH_REMATCH.
+token_summary='^docs=([0-9]+) bad=([0-9]+) corpus=([0-9]+) broken=([0-9]+)$'
+if [[ "${TOKEN_OUTPUT##*$'\n'}" =~ $token_summary ]]; then
     DOC_FMT_N=${BASH_REMATCH[1]} DOC_FMT_BAD=${BASH_REMATCH[2]}
     CORPUS_N=${BASH_REMATCH[3]} CORPUS_BROKEN=${BASH_REMATCH[4]}
 fi

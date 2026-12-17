@@ -557,8 +557,8 @@ int eigs_value_list_len(EigsValue *v) {
 }
 
 EigsValue *eigs_value_list_get(EigsValue *v, int i) {
-    if (!v || v->type != VAL_LIST) return NULL;
     if (embed_foreign(v)) return NULL;
+    if (!v || v->type != VAL_LIST) return NULL;
     if (i < 0 || i >= v->data.list.count) return NULL;
     return list_get_owned(v, i);
 }
@@ -579,8 +579,8 @@ int eigs_value_list_append(EigsValue *v, EigsValue *item) {
 }
 
 EigsValue *eigs_value_dict_get(EigsValue *v, const char *k) {
-    if (!v || v->type != VAL_DICT || !k) return NULL;
     if (embed_foreign(v)) return NULL;
+    if (!v || v->type != VAL_DICT || !k) return NULL;
     int i = env_hash_find_dict(v, k, env_hash_name(k));
     return i >= 0 ? dict_value_get_owned(v, i) : NULL;
 }

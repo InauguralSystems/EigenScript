@@ -137,6 +137,92 @@ define grow_by_call(limit) as:
     local tag is "n" + "!"
     return n
 
+# Sweep the number of bindings just before loop entry. At a capacity
+# boundary the hidden counter is the first binding to move values[].
+define grow_at_entry(limit) as:
+    local n is 0
+    local i is 0
+    if entry_width >= 1:
+        eval of "q1 is 1"
+    if entry_width >= 2:
+        eval of "q2 is 2"
+    if entry_width >= 3:
+        eval of "q3 is 3"
+    if entry_width >= 4:
+        eval of "q4 is 4"
+    if entry_width >= 5:
+        eval of "q5 is 5"
+    if entry_width >= 6:
+        eval of "q6 is 6"
+    if entry_width >= 7:
+        eval of "q7 is 7"
+    if entry_width >= 8:
+        eval of "q8 is 8"
+    if entry_width >= 9:
+        eval of "q9 is 9"
+    if entry_width >= 10:
+        eval of "q10 is 10"
+    if entry_width >= 11:
+        eval of "q11 is 11"
+    if entry_width >= 12:
+        eval of "q12 is 12"
+    if entry_width >= 13:
+        eval of "q13 is 13"
+    if entry_width >= 14:
+        eval of "q14 is 14"
+    if entry_width >= 15:
+        eval of "q15 is 15"
+    if entry_width >= 16:
+        eval of "q16 is 16"
+    if entry_width >= 17:
+        eval of "q17 is 17"
+    if entry_width >= 18:
+        eval of "q18 is 18"
+    if entry_width >= 19:
+        eval of "q19 is 19"
+    if entry_width >= 20:
+        eval of "q20 is 20"
+    if entry_width >= 21:
+        eval of "q21 is 21"
+    if entry_width >= 22:
+        eval of "q22 is 22"
+    if entry_width >= 23:
+        eval of "q23 is 23"
+    if entry_width >= 24:
+        eval of "q24 is 24"
+    if entry_width >= 25:
+        eval of "q25 is 25"
+    if entry_width >= 26:
+        eval of "q26 is 26"
+    if entry_width >= 27:
+        eval of "q27 is 27"
+    if entry_width >= 28:
+        eval of "q28 is 28"
+    if entry_width >= 29:
+        eval of "q29 is 29"
+    if entry_width >= 30:
+        eval of "q30 is 30"
+    if entry_width >= 31:
+        eval of "q31 is 31"
+    if entry_width >= 32:
+        eval of "q32 is 32"
+    loop while i < limit:
+        n is n + 1
+        i is i + 1
+    local tag is "n" + "!"
+    return n
+
+local entry_width is 0
+local bad_entry is 0
+loop while entry_width <= 32:
+    local trial is 0
+    loop while trial < 60:
+        if (grow_at_entry of 10) != 10:
+            bad_entry is bad_entry + 1
+        trial is trial + 1
+    entry_width is entry_width + 1
+assert_eq of [bad_entry, 0, "loop entry growing the env after eval"]
+
 local bad_grow is 0
 local bad_dashed is 0
 local bad_call is 0

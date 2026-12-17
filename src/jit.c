@@ -4126,7 +4126,10 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_call_rax(w);
             w = emit_pop_rcx(w);
             w = emit_mov_disp32_rbx_to_ecx(w, g_layout.off_sp);
-            w = emit_reload_env_cache(w, needs_env_cache);   /* #3157 */
+            /* Entry already bound the iteration counter. Only a taken
+             * stop can add __loop_exit__, and that path runs LOOP_EXIT
+             * before the next cached local access, reloading there too. */
+            w = emit_reload_env_cache(w, needs_env_cache);
             w = emit_test_rax_rax(w);
 
             uint8_t *skip_patch;
@@ -4165,7 +4168,10 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_call_rax(w);
             w = emit_pop_rcx(w);
             w = emit_mov_disp32_rbx_to_ecx(w, g_layout.off_sp);
-            w = emit_reload_env_cache(w, needs_env_cache);   /* #3157 */
+            /* Exit rewrites the counter bound at entry and drops stack
+             * slots. It cannot grow the env independently. Keep the
+             * reload so the helper may change its binding strategy. */
+            w = emit_reload_env_cache(w, needs_env_cache);
             i += 3;
         } else if (op == OP_CALL) {
             /* Stage 4r/5f: OP_CALL via helper. The helper now also runs
