@@ -433,5 +433,227 @@ if [ "$rc" -ne 0 ] || [ "$out" != $'limit\n400000' ]; then
     fail=1
 fi
 
+# #3145: a join of 1,000 references to one 100 KB string renders 100 MB.
+# Its per-element copies ran before its charge and passed the hard bound,
+# and the process exited with status 71 inside the try. It is a caught
+# `limit` now, and so is a send or spawn of the same aliased list.
+head -c 100000 /dev/zero | tr '\0' a > "$d/b100k.txt"
+for op in 'join of [xs, ","]' 'send of [channel of 1, xs]' \
+          'thread_join of (spawn of [count, xs])'; do
+    cat > "$d/alias.eigs" <<EIGS
+define count(v) as:
+    return len of v
+b is read_text of "$d/b100k.txt"
+xs is []
+k is 0
+loop while k < 1000:
+    append of [xs, b]
+    k is k + 1
+try:
+    s is $op
+    print of "ok"
+catch e:
+    print of e.kind
+print of "after"
+EIGS
+    out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/alias.eigs" 2>&1)
+    rc=$?
+    sanitizer_check "$out" "aliased copy: $op"
+    if [ "$rc" -ne 0 ] || [ "$out" != $'limit\nafter' ]; then
+        printf 'FAIL: aliased copy %s (rc=%d)\n%s\n' "$op" "$rc" "$out"
+        fail=1
+    fi
+done
+
+# #3145: the hard bound (limit + 8 MiB) holds for the collector's own
+# tables too. A refusal at a 64 MiB cap scans a 300,000-node chain, and
+# the scan's tables would pass the bound: the collection is declined and
+# the error is still caught. Before #3145 the allocator exited with status
+# 71 inside the try. (Teardown, which may collect past the bound, is in the
+# peak, so the bound itself is pinned by the regex_match row below.)
+cat > "$d/gctab.eigs" <<'EIGS'
+define f(x) as:
+    return x
+base is []
+i is 0
+loop while i < 300000:
+    base is [base, "b"]
+    i is i + 1
+try:
+    tmp is []
+    loop while 1 < 2:
+        tmp is [tmp, "x"]
+catch e:
+    tmp is null
+    print of e.kind
+print of "after"
+EIGS
+out=$(EIGS_MAX_HEAP=67108864 EIGS_ALLOC_STATS=1 "$bin" "$d/gctab.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "collector tables at the hard bound"
+peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
+if [ "$rc" -ne 0 ] || [ "$(grep -v '^eigs-alloc-stats' <<< "$out")" != $'limit\nafter' ]; then
+    printf 'FAIL: collector tables at the hard bound (rc=%d peak=%s)\n%s\n' "$rc" "$peak" "$out"
+    fail=1
+fi
+
+# #3145 (review): a collection that declines its tables keeps its cycle
+# candidates. A self-referential list dropped before the refusal is still
+# reclaimed later, so the run ends with nothing tracked live.
+sed 's/^try:$/c is [1]\nappend of [c, c]\nc is null\ntry:/' "$d/gctab.eigs" > "$d/gccand.eigs"
+out=$(EIGS_MAX_HEAP=67108864 EIGS_ALLOC_STATS=1 "$bin" "$d/gccand.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "cycle candidates kept across a declined collection"
+if [ "$rc" -ne 0 ] || ! grep -q '^eigs-alloc-stats: .* live=0 .* tracked=0$' <<< "$out" ||
+   [ "$(grep -v '^eigs-alloc-stats' <<< "$out")" != $'limit\nafter' ]; then
+    printf 'FAIL: cycle candidates kept across a declined collection (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+
+# #3145: the same program, keeping the 300,000-node chain past the catch.
+# It ends above the bound, so teardown's own collection must complete
+# there instead of exiting with status 71.
+sed '/^    tmp is null$/d' "$d/gctab.eigs" > "$d/gckeep.eigs"
+out=$(EIGS_MAX_HEAP=67108864 "$bin" "$d/gckeep.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "teardown past the hard bound"
+if [ "$rc" -ne 0 ] || [ "$out" != $'limit\nafter' ]; then
+    printf 'FAIL: teardown past the hard bound (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+
+# #3145: native ops whose allocations pass the hard bound but stay within
+# limit + 16 MiB. Each made its copy without charging it first and exited
+# with status 71 inside the try; each finishes now and the try catches
+# `limit`.
+head -c 20000000 /dev/zero | tr '\0' z > "$d/b20m.txt"
+head -c 5000000 "$d/b20m.txt" > "$d/b5m.txt"
+head -c 4000000 "$d/b20m.txt" > "$d/b4m.txt"
+big5="s is read_text of [\"$d/b5m.txt\", 20000000]"
+big4="s is read_text of [\"$d/b4m.txt\", 20000000]"
+mk=$'define mk as:\n    b is read_text of "'"$d"$'/b100k.txt"\n    xs is []\n    k is 0\n    loop while k < 1000:\n        append of [xs, b]\n        k is k + 1\n    return xs'
+while IFS='|' read -r cap pre op; do
+    { printf '%b\n' "$pre"
+      printf 'try:\n    r is %s\n    print of "ok"\ncatch e:\n    print of e.kind\nprint of "after"\n' "$op"
+    } > "$d/native.eigs"
+    out=$(EIGS_MAX_HEAP=$cap "$bin" "$d/native.eigs" 2>&1)
+    rc=$?
+    sanitizer_check "$out" "native op past the bound: $op"
+    if [ "$rc" -ne 0 ] || [ "$out" != $'limit\nafter' ]; then
+        printf 'FAIL: native op past the hard bound: %s (rc=%d)\n%s\n' "$op" "$rc" "$out"
+        fail=1
+    fi
+done <<ROWS
+4194304|x is 0|exec_capture of ["head", "-c", "9500000", "$d/b20m.txt"]
+6291456|$big5|str of s
+5242880|$big4|regex_match of [s, "^(.*)\$"]
+ROWS
+{ printf '%s\n' "$mk"
+  printf 'try:\n    r is task_join of (task_spawn of mk)\n    print of "ok"\ncatch e:\n    print of e.kind\nprint of "after"\n'
+} > "$d/taskres.eigs"
+out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/taskres.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "task result past the bound"
+# The task's own uncaught error is reported where it ends (one line).
+if [ "$rc" -ne 0 ] || [ "$(grep -v '^Error <native>:[0-9]*: heap cap exceeded$' <<< "$out")" != $'limit\nafter' ]; then
+    printf 'FAIL: task result past the hard bound (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+
+# #3145: a front end checks each copy of a long token against the stop
+# level (limit + 4 MiB) before making it. A 6 MB string literal at a 4 MiB
+# limit is refused while compiling, and its token, tree and constant copies
+# no longer carry the peak to about three times the literal (SPEC "Heap
+# budget": the source text plus the stop level).
+{ printf 's is "'; head -c 6000000 /dev/zero | tr '\0' a; printf '"\nprint of "ran"\n'; } > "$d/lit.eigs"
+out=$(EIGS_MAX_HEAP=4194304 EIGS_ALLOC_STATS=1 "$bin" "$d/lit.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "long literal at the stop level"
+peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
+if [ "$rc" -ne 1 ] || ! grep -q 'heap cap exceeded while compiling' <<< "$out" ||
+   grep -qx ran <<< "$out" || [ -z "$peak" ] || [ "$peak" -gt $((8388608 + 262144)) ]; then
+    printf 'FAIL: long literal at the stop level (rc=%d peak=%s)\n%s\n' "$rc" "$peak" "$out"
+    fail=1
+fi
+
+# #3145: the deferred raise is bounded at limit + 16 MiB, however many
+# requests cross before it is delivered. (a) A handler that catches a
+# large join and retries it 1,000 times, then appends 100 KB strings in a
+# loop until the cap refuses again. (b) One regex_match whose five copies
+# of a 7 MB string (full match and four groups) would reach about 42 MB at
+# a 12 MiB limit: the copies proceed only up to the bound, and the one
+# past it takes the out-of-memory path (status 71) rather than growing.
+cat > "$d/retry.eigs" <<EIGS
+b is read_text of "$d/b100k.txt"
+xs is []
+k is 0
+loop while k < 1000:
+    append of [xs, b]
+    k is k + 1
+n is 0
+loop while n < 1000:
+    try:
+        s is join of [xs, ","]
+    catch e:
+        n is n + 1
+acc is []
+try:
+    loop while 1 < 2:
+        append of [acc, b + "x"]
+catch e:
+    acc is null
+    print of e.kind
+print of n
+EIGS
+out=$(EIGS_MAX_HEAP=4194304 EIGS_ALLOC_STATS=1 "$bin" "$d/retry.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "retried join and native appends"
+peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
+if [ "$rc" -ne 0 ] || [ "$(grep -v '^eigs-alloc-stats' <<< "$out")" != $'limit\n1000' ] ||
+   [ -z "$peak" ] || [ "$peak" -gt $((4194304 + 16777216)) ]; then
+    printf 'FAIL: retried join stays within limit + 16 MiB (rc=%d peak=%s)\n%s\n' "$rc" "$peak" "$out"
+    fail=1
+fi
+head -c 7000000 "$d/b20m.txt" > "$d/b7m.txt"
+cat > "$d/groups.eigs" <<EIGS
+s is read_text of ["$d/b7m.txt", 20000000]
+try:
+    m is regex_match of [s, "^((((.*))))\$"]
+    print of len of m
+catch e:
+    print of e.kind
+print of "after"
+EIGS
+out=$(EIGS_MAX_HEAP=12582912 EIGS_ALLOC_STATS=1 "$bin" "$d/groups.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "one op past limit + 16 MiB"
+peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
+if [ "$rc" -eq 71 ] && grep -q 'out of memory' <<< "$out"; then
+    :   # stopped at the bound
+elif [ "$rc" -ne 0 ] || [ -z "$peak" ] || [ "$peak" -gt $((12582912 + 16777216)) ]; then
+    printf 'FAIL: one op past limit + 16 MiB is unbounded (rc=%d peak=%s)\n%s\n' "$rc" "$peak" "$out"
+    fail=1
+fi
+
+# #3145 (review): main's result copy refused at the cap fails main like an
+# uncaught throw, so a task it queued never runs.
+cat > "$d/mainres.eigs" <<EIGS
+b is read_text of "$d/b100k.txt"
+q is task_spawn of [print, "queued task ran"]
+xs is []
+k is 0
+loop while k < 70:
+    append of [xs, b]
+    k is k + 1
+return xs
+EIGS
+out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/mainres.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "refused main result"
+if grep -q 'queued task ran' <<< "$out" || { [ "$rc" -ne 0 ] && ! grep -q 'heap cap exceeded' <<< "$out"; }; then
+    printf 'FAIL: refused main result still ran a queued task (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
+
 [ "$fail" -eq 0 ] && echo "PASS: heap cap recovery"
 exit "$fail"

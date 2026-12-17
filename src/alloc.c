@@ -3,6 +3,7 @@
  */
 
 #include "eigenscript.h"
+#include "vm.h"     /* struct VM frame_count: heap_native_can_raise */
 #include <inttypes.h>
 
 /* The public header routes runtime frees through the measurement hook.  Keep
@@ -153,6 +154,25 @@ void eigs_heap_restore_recovery(uint64_t room) {
         ? UINT64_MAX : heap_limit + room;
 }
 
+/* Whether tracked live and reserved bytes are past the hard bound now. */
+int eigs_heap_past_hard_bound(void) {
+    pthread_once(&g_alloc_stats_once, alloc_stats_init);
+    if (!heap_limit) return 0;
+    uint64_t hard = heap_limit > UINT64_MAX - HEAP_HARD_ROOM
+        ? UINT64_MAX : heap_limit + HEAP_HARD_ROOM;
+    pthread_mutex_lock(&g_alloc_stats_lock);
+    int past = g_alloc_stats_live + heap_reserved > hard;
+    pthread_mutex_unlock(&g_alloc_stats_lock);
+    return past;
+}
+
+/* The hard bound (limit + 8 MiB) in bytes; SIZE_MAX when uncapped. */
+size_t eigs_heap_hard_bound(void) {
+    pthread_once(&g_alloc_stats_once, alloc_stats_init);
+    if (!heap_limit || heap_limit > SIZE_MAX - HEAP_HARD_ROOM) return SIZE_MAX;
+    return (size_t)(heap_limit + HEAP_HARD_ROOM);
+}
+
 int eigs_heap_capped(void) {
     pthread_once(&g_alloc_stats_once, alloc_stats_init);
     return heap_limit != 0;
@@ -237,6 +257,17 @@ int eigs_heap_compile_stop(size_t growth) {
     return over;
 }
 
+/* #3145: a front end checks each copy whose size follows the source
+ * (a token's text, a literal in the tree or the constant pool, a growing
+ * text buffer) before making it. On refusal the unit is already rejected
+ * (eigs_heap_compile_stop latched), so the caller stores an empty copy.
+ * This keeps a front end's own storage below the stop level whatever the
+ * size of one token. */
+int eigs_front_end_copy_refused(size_t bytes) {
+    return bytes >= 4096 && eigs_current && eigs_current->front_end_depth &&
+           eigs_heap_compile_stop(bytes);
+}
+
 /* Full scans cost a walk of the retained graph. Charge the interval
  * to new program allocation, never to the collector's scratch tables. */
 int eigs_heap_collection_due(void) {
@@ -272,10 +303,20 @@ int eigs_heap_restore_scans(int64_t scans, int64_t traffic) {
     return ran;
 }
 
+/* #3145: whether a tracked request past the hard bound can become a
+ * catchable error. That needs a bytecode frame on this thread (the next
+ * dispatch delivers it), and neither collection (it declines its growth
+ * instead, eigs_try_resize) nor a front end (it stops between tokens). */
+static int heap_native_can_raise(void) {
+    EigsThread *t = eigs_current;
+    return t && !t->in_gc && !t->front_end_depth && !t->exit_requested &&
+           (t->heap_host_render || (t->vm && t->vm->frame_count > 0));
+}
+
 /* A resize transfers its old charge to reserved before dropping the
  * table entry. Keep the larger size reserved until success or rollback,
  * so even concurrent resizes cannot spend one another's capacity. */
-static inline int heap_reserve(size_t size, size_t old) {
+static inline int heap_reserve(size_t size, size_t old, int fallible) {
     if (!size || size <= old ||
         !__atomic_load_n(&eigs_alloc_stats_enabled, __ATOMIC_RELAXED)) return 1;
     pthread_once(&g_alloc_stats_once, alloc_stats_init);
@@ -290,13 +331,34 @@ static inline int heap_reserve(size_t size, size_t old) {
     /* A front end may have passed the bound: never let the room wrap. */
     uint64_t used = g_alloc_stats_live + heap_reserved;
     int fits = used <= hard && size - old <= hard - used;
-    if (fits || front) heap_reserved += size - old;
+    /* #3145: native code running under a bytecode frame reaches a dispatch
+     * that delivers the error to a try, sandbox_run, a server route or the
+     * top level. Finish the native op instead of exiting; the crossing is
+     * latched and raises at that dispatch. Thread-local reads only. */
+    /* #3145: the deferred raise is bounded. Past limit + 8 MiB a request
+     * may complete only while the process stays within one more 8 MiB
+     * (limit + 16 MiB). That holds however many requests cross before the
+     * raise is delivered, and on every thread, since `used` is the process
+     * total. A request past it takes the out-of-memory path. Optional
+     * storage (fallible) declines instead of using this room. */
+    uint64_t room = hard > UINT64_MAX - HEAP_HARD_ROOM ? UINT64_MAX
+        : hard + HEAP_HARD_ROOM;
+    int within_room = used <= room && size - old <= room - used;
+    int raise = !fits && !front && !fallible && within_room &&
+                heap_native_can_raise();
+    int lifted = !fits && eigs_current && eigs_current->heap_teardown;
+    if (fits || front || raise || lifted) heap_reserved += size - old;
     pthread_mutex_unlock(&g_alloc_stats_lock);
     if (!fits && front) {
         compile_heap_latch();
         return 1;
     }
-    return fits;
+    if (raise) {
+        eigs_current->heap_hard_crossed = 1;
+        eigs_current->heap_pending = 1;
+        return 1;
+    }
+    return fits || lifted;
 }
 
 static void alloc_stats_add_enabled(void *ptr, size_t size, size_t cumulative,
@@ -407,7 +469,7 @@ static inline void charge_compile(size_t bytes) {
 
 void* xmalloc(size_t size) {
     charge_compile(size);
-    if (!heap_reserve(size, 0)) x_oom(size);
+    if (!heap_reserve(size, 0, 0)) x_oom(size);
     void *p = malloc(size);
     if (!p) x_oom(size);
     alloc_stats_add(p, size, size, size);
@@ -418,7 +480,7 @@ void* xmalloc(size_t size) {
 void* xcalloc(size_t nmemb, size_t size) {
     size_t total = safe_size_mul(nmemb, size);
     charge_compile(total);
-    if (!heap_reserve(total, 0)) x_oom(total);
+    if (!heap_reserve(total, 0, 0)) x_oom(total);
     void *p = calloc(nmemb, size);
     if (!p) x_oom(total);
     alloc_stats_add(p, total, total, total);
@@ -431,7 +493,7 @@ void* xrealloc(void *p, size_t size) {
     size_t old_usable = p ? malloc_usable_size(p) : 0;
 #endif
     size_t old_size = alloc_stats_remove(p, 1);
-    if (!heap_reserve(size, old_size)) x_oom(size);
+    if (!heap_reserve(size, old_size, 0)) x_oom(size);
     void *q = realloc(p, size);
     if (!q && size) x_oom(size);
     alloc_stats_add(q, size, size > old_size ? size - old_size : 0,
@@ -455,7 +517,7 @@ void *eigs_tape_resize(void *p, size_t size) {
  * address before realloc prevents a concurrent reuse from losing its entry. */
 void *eigs_try_resize(void *p, size_t size) {
     size_t old = alloc_stats_remove(p, 1);
-    if (!heap_reserve(size, old)) {
+    if (!heap_reserve(size, old, 1)) {
         if (old) alloc_stats_add(p, old, 0, old);
         return NULL;
     }

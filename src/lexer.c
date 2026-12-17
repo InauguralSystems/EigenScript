@@ -166,6 +166,11 @@ static void tok_add_len(TokenList *tl, TokType type, EigsNum number, const char 
     Token *t = &tl->tokens[tl->count++];
     t->type = type;
     t->number = number;
+    /* #3145: a refused copy leaves an empty token in a rejected unit. */
+    if (str && eigs_front_end_copy_refused(len + 1)) {
+        str = "";
+        len = 0;
+    }
     t->str_len = len;
     t->str_val = str ? xmalloc(len + 1) : NULL;
     if (str) memcpy(t->str_val, str, len + 1);

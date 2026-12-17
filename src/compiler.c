@@ -2233,7 +2233,9 @@ static void compile_large_literal(Compiler *c, ASTNode *node) {
                 val_decref(page); /* the chunk owns it for the rest of compilation */
             }
             int offset = page->data.list.count;
-            if (item->type == AST_STR) list_append_owned(page, make_str_len(item->data.str, item->str_len));
+            if (item->type == AST_STR)   /* #3145: as AST_STR below */
+                list_append_owned(page, eigs_front_end_copy_refused(item->str_len + 1)
+                    ? make_str_len("", 0) : make_str_len(item->data.str, item->str_len));
             else {
                 EigsNum n = item->data.number;
                 list_append_owned(page, n.is_int ? make_int(n.value.i64) : make_float(n.value.f64));
@@ -2280,7 +2282,9 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
     }
 
     case AST_STR: {
-        Value *literal = make_str_len(node->data.str, node->str_len);
+        /* #3145: a refused copy leaves an empty constant in a rejected unit. */
+        Value *literal = eigs_front_end_copy_refused(node->str_len + 1)
+            ? make_str_len("", 0) : make_str_len(node->data.str, node->str_len);
         int idx = check_const_index(chunk_add_constant(c->chunk, literal));
         val_decref(literal);
         emit_op_u16(c, OP_CONST, EIGS_NARROW(uint16_t, idx), node->line);

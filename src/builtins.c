@@ -257,16 +257,40 @@ Value* builtin_join(Value *arg) {
      * of concatenation, not a rejected argument. */
     if (count == 0) return make_str("");
 
+    /* #3145: check the scratch arrays against the heap cap, then render
+     * without copying strings: an element string is read in place and only
+     * other values are rendered. A rendering can cross the cap one small
+     * piece at a time (a long list of numbers), so poll after each. All
+     * of this used to be copied before the output charge, so a large join
+     * passed the hard heap bound and exited inside a `try`. */
+    size_t scratch = safe_size_mul(EIGS_NARROW(size_t, count), sizeof(char*) + sizeof(size_t));
+    if (scratch == SIZE_MAX || !vm_heap_charge(scratch)) return make_null();
     char **parts = xmalloc_array(count, sizeof(char*));
     size_t *lengths = xmalloc_array(count, sizeof(size_t));
     size_t total = 0;
+    int ok = 1;
     for (int i = 0; i < count; i++) {
         EIGS_VIEW(view_list_i);
         Value *item = list_get_view(list, i, &view_list_i);
-        parts[i] = value_to_string(item);
-        lengths[i] = rendered_len(item, parts[i]);
+        if (item && item->type == VAL_STR) {
+            parts[i] = NULL;
+            lengths[i] = val_str_len(item);
+        } else {
+            parts[i] = value_to_string(item);
+            lengths[i] = rendered_len(item, parts[i]);
+            if (g_has_error || !vm_heap_charge(0)) {
+                for (int j = 0; j <= i; j++) free(parts[j]);
+                ok = 0;
+                break;
+            }
+        }
         total += lengths[i];
         if (i > 0) total += sep_len;
+    }
+    if (!ok) {
+        free(parts);
+        free(lengths);
+        return make_null();
     }
 
     /* Repeated joins can double even a constant input on every iteration.
@@ -279,15 +303,24 @@ Value* builtin_join(Value *arg) {
     }
     /* Single allocation */
     char *result = xmalloc(total + 1);
-    int pos = 0;
+    size_t pos = 0;
     for (int i = 0; i < count; i++) {
         if (i > 0 && sep_len > 0) {
             memcpy(result + pos, sep, sep_len);
             pos += sep_len;
         }
-        memcpy(result + pos, parts[i], lengths[i]);
+        if (parts[i]) {
+            memcpy(result + pos, parts[i], lengths[i]);
+            free(parts[i]);
+        } else {
+            /* The list is the argument's own child: rendering other
+             * elements runs no program code, so this string is unchanged. */
+            EIGS_VIEW(view_list_i);
+            Value *item = list_get_view(list, i, &view_list_i);
+            if (item && item->type == VAL_STR)
+                memcpy(result + pos, item->data.str, lengths[i]);
+        }
         pos += lengths[i];
-        free(parts[i]);
     }
     result[pos] = '\0';
     free(parts);
@@ -4166,6 +4199,7 @@ Value* builtin_sandbox_run(Value *arg) {
             }
             if (heap_stop) {
                 eigs_current->heap_pending = 0;
+                eigs_current->heap_hard_crossed = 0;
                 eigs_heap_arm_recovery();
                 rt_error(EK_LIMIT, 0, "heap cap exceeded");
             } else if (exhausted) {
@@ -5779,9 +5813,16 @@ Value* builtin_task_spawn(Value *arg) {
         argc = arg->data.list.count - 1;
         if (argc > 0) {
             args = xmalloc(sizeof(Value*) * argc);
-            for (int i = 0; i < argc; i++)
-                { Value *owned = list_get_owned(arg, i + 1);
-                    args[i] = val_clone_for_send(owned); val_decref(owned); }
+            for (int i = 0; i < argc; i++) {
+                Value *owned = list_get_owned(arg, i + 1);
+                args[i] = val_clone_for_send_checked(owned);
+                val_decref(owned);
+                if (!args[i]) {   /* #3145: refused at the heap cap; raised */
+                    for (int j = 0; j < i; j++) val_decref(args[j]);
+                    free(args);
+                    return make_null();
+                }
+            }
         }
     }
     if (!fn || (fn->type != VAL_FN && fn->type != VAL_BUILTIN)) {
@@ -5953,7 +5994,8 @@ Value* builtin_task_send(Value *arg) {
     if (packed != 0 &&
         !task_handle_resolve(idv, "task_send", &target)) return make_bool(0);
     EIGS_VIEW(view_arg_1);
-    Value *copy = val_clone_for_send(list_get_view(arg, 1, &view_arg_1));   /* share-nothing */
+    Value *copy = val_clone_for_send_checked(list_get_view(arg, 1, &view_arg_1));   /* share-nothing */
+    if (!copy) return make_bool(0);   /* #3145: refused at the heap cap; raised */
     int sent = task_deliver(target, copy);
     if (!sent) val_decref(copy);   /* dropped to a dead task — release the copy */
     return make_bool(sent);

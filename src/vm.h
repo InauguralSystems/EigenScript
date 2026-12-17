@@ -747,6 +747,10 @@ extern volatile int g_vm_abort_never;
  * (ext_http, one state per connection) shared one budget and one active
  * flag. */
 int sandbox_charge(size_t bytes);
+/* #3145: the heap cap check alone (no sandbox/fuzz budget); 0 polls a
+ * pending crossing. Returns 0 after raising `limit`. */
+int vm_heap_charge(size_t bytes);
+void vm_heap_settle_catch(void);
 
 /* Every user-function entry checks before making an env, task or worker.
  * The caller counts arguments after applying its own spread rules. Only a
