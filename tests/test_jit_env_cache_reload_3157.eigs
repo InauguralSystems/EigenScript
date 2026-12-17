@@ -1,0 +1,159 @@
+# #3157: a compiled thunk caches the call env's value array for its local
+# reads and writes. A name first bound on a branch stays a by-name binding
+# (#3040), so `local bK is ...` inside a loop adds a new binding to the call
+# env while the thunk runs. Enough of them grow the env and move its value
+# array. Before the fix the thunk kept using the old array: the loop's slot
+# locals (`i`, `n`) were read and written in freed memory, and the
+# interpreter, which resumes after the string `+` below bails, read the
+# values frozen at the move. DeslanStudio's frame loop spun forever on it.
+# The third case grows the env through a CALL: `eval` binds into the
+# caller's env, so the thunk must reload after the call returns too.
+load_file of "lib/test.eigs"
+
+define grow(limit) as:
+    local n is 0
+    local i is 0
+    loop while i < limit:
+        local b1 is i
+        if b1 < 0:
+            b1 is 0
+        local b2 is i
+        if b2 < 0:
+            b2 is 0
+        local b3 is i
+        if b3 < 0:
+            b3 is 0
+        local b4 is i
+        if b4 < 0:
+            b4 is 0
+        local b5 is i
+        if b5 < 0:
+            b5 is 0
+        local b6 is i
+        if b6 < 0:
+            b6 is 0
+        local b7 is i
+        if b7 < 0:
+            b7 is 0
+        local b8 is i
+        if b8 < 0:
+            b8 is 0
+        local b9 is i
+        if b9 < 0:
+            b9 is 0
+        local b10 is i
+        if b10 < 0:
+            b10 is 0
+        local b11 is i
+        if b11 < 0:
+            b11 is 0
+        local b12 is i
+        if b12 < 0:
+            b12 is 0
+        local b13 is i
+        if b13 < 0:
+            b13 is 0
+        local b14 is i
+        if b14 < 0:
+            b14 is 0
+        local b15 is i
+        if b15 < 0:
+            b15 is 0
+        local b16 is i
+        if b16 < 0:
+            b16 is 0
+        n is n + b16 - b1 + 1
+        i is i + 1
+    # A string + bails out of native code; `return n` then reads the env
+    # in the interpreter.
+    local tag is "n" + "!"
+    return n
+
+# The DeslanStudio shape: four loops, each with a branch-first local, over
+# a function with seven parameters. The fourth loop's condition read a
+# stale `y` and ran zero times or forever.
+segments is 0
+define seg(a) as:
+    segments is segments + 1
+
+define dashed(x0, y0, x1, y1, r, g, b) as:
+    local dash is 8
+    local gap is 6
+    local step is dash + gap
+    local x is x0
+    loop while x < x1:
+        local xe is x + dash
+        if xe > x1:
+            xe is x1
+        seg of [x, y0, xe, y0, r, g, b]
+        x is x + step
+    x is x0
+    loop while x < x1:
+        local xe2 is x + dash
+        if xe2 > x1:
+            xe2 is x1
+        seg of [x, y1, xe2, y1, r, g, b]
+        x is x + step
+    local y is y0
+    loop while y < y1:
+        local ye is y + dash
+        if ye > y1:
+            ye is y1
+        seg of [x0, y, x0, ye, r, g, b]
+        y is y + step
+    y is y0
+    loop while y < y1:
+        local ye2 is y + dash
+        if ye2 > y1:
+            ye2 is y1
+        seg of [x1, y, x1, ye2, r, g, b]
+        y is y + step
+    return y
+
+define grow_by_call(limit) as:
+    local n is 0
+    local i is 0
+    loop while i < limit:
+        eval of "q1 is 1"
+        eval of "q2 is 2"
+        eval of "q3 is 3"
+        eval of "q4 is 4"
+        eval of "q5 is 5"
+        eval of "q6 is 6"
+        eval of "q7 is 7"
+        eval of "q8 is 8"
+        eval of "q9 is 9"
+        eval of "q10 is 10"
+        eval of "q11 is 11"
+        eval of "q12 is 12"
+        eval of "q13 is 13"
+        eval of "q14 is 14"
+        eval of "q15 is 15"
+        eval of "q16 is 16"
+        eval of "q17 is 17"
+        eval of "q18 is 18"
+        n is n + 1
+        i is i + 1
+    local tag is "n" + "!"
+    return n
+
+local bad_grow is 0
+local bad_dashed is 0
+local bad_call is 0
+local k is 0
+loop while k < 120:
+    local got is grow of 10
+    if got != 10:
+        bad_grow is bad_grow + 1
+    local before is segments
+    local last_y is dashed of [10, 20, 300, 200, 1, 2, 3]
+    if last_y != 202 or segments - before != 68:
+        bad_dashed is bad_dashed + 1
+    if (grow_by_call of 10) != 10:
+        bad_call is bad_call + 1
+    k is k + 1
+
+assert_eq of [bad_grow, 0, "branch-first locals growing the env mid-loop"]
+assert_eq of [bad_dashed, 0, "DeslanStudio dashed-rect shape"]
+assert_eq of [bad_call, 0, "a call that binds into the caller's env"]
+test_summary of null

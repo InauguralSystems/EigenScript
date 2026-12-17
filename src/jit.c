@@ -632,6 +632,9 @@ static void ensure_layout(void) {
 #define JIT_CHECKED_SCAN_EXTRA() ((void)0)
 #endif
 
+/* #3157: bytes of emit_reload_env_cache (two disp32 moves, 7 + 8). */
+#define JIT_ENV_CACHE_RELOAD_BYTES 15
+
 /* Scan a chunk-start prefix of opcodes we can natively translate.
  * Returns prefix length in *bytes* (0 = nothing compilable). Sets
  * *needs_env_cache when the prefix touches fn_env->values[]; sets
@@ -687,6 +690,7 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
                                 uint8_t *stop_op, int *stop_offset) {
     int i = entry_offset, ops = 0, non_line_ops = 0;
     int last_good = entry_offset;
+    int grows_env = 0;   /* #3157: an op whose helper can grow fn_env */
     *needs_env_cache = 0;
     *has_bail_op = 0;
     *needs_frame_cache = 0;  /* Stage 5b: %r15 = &frames[fc-1] in prologue */
@@ -765,6 +769,8 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
             i += 3; ops++; non_line_ops++;
             *has_bail_op = 1;
             *needs_frame_cache = 1;   /* Stage 5b inline IC fast path */
+            grows_env = 1;            /* the helper can bind a new name */
+            *extra_size += JIT_ENV_CACHE_RELOAD_BYTES;
             JIT_CHECKED_SCAN_EXTRA();
         } else if (op == OP_LOCAL_IDX_GET) {
             /* 5-byte op: [op][slot:16][idx:16]. Helper handles VAL_BYTES/VAL_BUFFER/
@@ -950,6 +956,8 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
             i += 5; ops++; non_line_ops++;
             *has_bail_op = 1;
             *extra_size += 5; /* immediate counter-slot helper argument */
+            grows_env = 1;    /* binds __loop_iterations__ by name */
+            *extra_size += JIT_ENV_CACHE_RELOAD_BYTES;
         } else if (op == OP_LOOP_ENTER_NAMED) {
             /* Three-byte loop-entry diagnostic reset.  The helper publishes
              * zero through the same env/cache path as the interpreter. */
@@ -957,11 +965,15 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
             i += 3; ops++; non_line_ops++;
             *has_bail_op = 1;
             *extra_size += 5; /* immediate counter-slot helper argument */
+            grows_env = 1;    /* binds __loop_iterations__ by name */
+            *extra_size += JIT_ENV_CACHE_RELOAD_BYTES;
         } else if (op == OP_LOOP_EXIT_NAMED) {
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
             i += 3; ops++; non_line_ops++;
             *has_bail_op = 1;
             *extra_size += 5;
+            grows_env = 1;    /* binds __loop_iterations__ by name */
+            *extra_size += JIT_ENV_CACHE_RELOAD_BYTES;
         } else if (op == OP_CALL) {
             /* CALL carries a 16-bit argc. A completed helper call continues
              * here. A refused call resumes at CALL, and a deep bailout
@@ -969,6 +981,8 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
             i += 3; ops++; non_line_ops++;
             *has_bail_op = 1;
+            grows_env = 1;    /* the callee can run code that binds here */
+            *extra_size += JIT_ENV_CACHE_RELOAD_BYTES;
         } else if (op == OP_RETURN) {
             /* Stage 4s: 1-byte op, terminates the function. Helper does
              * the full frame teardown + result push; emitter pre-sets
@@ -1060,6 +1074,8 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
         }
         last_good = i;
     }
+    /* #3157: the post-helper %r12 reload reads the frame through %r15. */
+    if (*needs_env_cache && grows_env) *needs_frame_cache = 1;
     if (non_line_ops == 0 || ops < 3) return 0;
     return last_good;
 }
@@ -1707,6 +1723,19 @@ static uint8_t *emit_lea_rbx_rax_to_r15(uint8_t *w, int32_t disp) {
 static uint8_t *emit_mov_disp32_r15_to_r12(uint8_t *w, int32_t disp) {
     *w++ = 0x4D; *w++ = 0x8B; *w++ = 0xA7;
     return emit_u32(w, eigs_i32_bits(disp));
+}
+
+/* #3157: %r12 caches fn_env->values for the whole thunk, but a helper that
+ * binds a NEW name in the frame's env (a by-name store, the loop counter
+ * binders, anything a call runs) can grow the env and xrealloc values[].
+ * Every inline GET_LOCAL/SET_LOCAL after that would touch the freed block.
+ * Re-derive %r12 from the frame after each such helper. Uses %r15 only, so
+ * the scanner arm of every op that emits this sets needs_frame_cache and
+ * adds JIT_ENV_CACHE_RELOAD_BYTES to extra_size. Clobbers only %r12. */
+static uint8_t *emit_reload_env_cache(uint8_t *w, int needs_env_cache) {
+    if (!needs_env_cache) return w;
+    w = emit_mov_disp32_r15_to_r12(w, g_layout.off_callframe_fn_env);
+    return emit_mov_disp32_r12_to_r12(w, g_layout.off_env_values);
 }
 
 /* mov disp32(%r15), %rdx  (7 bytes) — load frame->env / frame->fn_env. */
@@ -3263,6 +3292,8 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_call_rax(w);
             w = emit_pop_rcx(w);
             w = emit_mov_disp32_rbx_to_ecx(w, g_layout.off_sp);
+            /* A miss may have added the binding and grown values[]. */
+            w = emit_reload_env_cache(w, needs_env_cache);
             patch_rel32(done_p, w);
             i += 3;
         } else if (op == OP_LOCAL_IDX_GET) {
@@ -4095,6 +4126,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_call_rax(w);
             w = emit_pop_rcx(w);
             w = emit_mov_disp32_rbx_to_ecx(w, g_layout.off_sp);
+            w = emit_reload_env_cache(w, needs_env_cache);   /* #3157 */
             w = emit_test_rax_rax(w);
 
             uint8_t *skip_patch;
@@ -4121,6 +4153,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_call_rax(w);
             w = emit_pop_rcx(w);
             w = emit_mov_disp32_rbx_to_ecx(w, g_layout.off_sp);
+            w = emit_reload_env_cache(w, needs_env_cache);   /* #3157 */
             i += 3;
         } else if (op == OP_LOOP_EXIT_NAMED) {
             w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
@@ -4132,6 +4165,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_call_rax(w);
             w = emit_pop_rcx(w);
             w = emit_mov_disp32_rbx_to_ecx(w, g_layout.off_sp);
+            w = emit_reload_env_cache(w, needs_env_cache);   /* #3157 */
             i += 3;
         } else if (op == OP_CALL) {
             /* Stage 4r/5f: OP_CALL via helper. The helper now also runs
@@ -4179,6 +4213,9 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_call_rax(w);
             w = emit_pop_rcx(w);
             w = emit_mov_disp32_rbx_to_ecx(w, g_layout.off_sp);
+            /* The callee may have bound names here; %r15 is still this
+             * frame on every return code (deep bail leaves it in place). */
+            w = emit_reload_env_cache(w, needs_env_cache);   /* #3157 */
             w = emit_test_rax_rax(w);
             uint8_t *cont_p;
             w = emit_je_rel32(w, &cont_p);
