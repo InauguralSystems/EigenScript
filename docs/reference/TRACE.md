@@ -891,7 +891,10 @@ host diagnostic survive nested calls.
 
 Uncapped tapes use **v16**. With a heap cap the writer uses **v17**,
 so a v16-only reader refuses the tape before it can expose an unsorted
-listing. Both readers accept v16 and v17 with a matching runtime version.
+listing. Re-recording a v17 input keeps v17 even without a heap cap,
+because replay copies encoded records. Install a v17 memory source before
+opening the recording sink. An existing v16 sink cannot change its header.
+Both readers accept v16 and v17 with a matching runtime version.
 
 A heap refusal while building the result
 of `ls`, `args`, `gfx_read`, `http_request_header` or `http_fetch` extends

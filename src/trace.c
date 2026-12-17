@@ -1627,13 +1627,20 @@ static void emit_scope_transition(void) {
     tp_printf(" %d %u\n", g_vm.frame_count - 1, f->call_serial);
 }
 
+static int replay_requires_capped_format(void);
+static int output_format;  /* protected by the tape lock */
+
 /* #411: stamp the version header. Called once per tape-open (EIGS_TRACE
  * fopen, sink install) — a journal appended across several installs
  * carries one V record per session; replay verifies each. */
 static void emit_header(void) {
     /* Caller holds g_tape_mu; formats + commits like any other record. */
     g_rec_at = g_out_len;
-    int format = eigs_heap_capped() ? TRACE_CAPPED_FORMAT_VERSION : TRACE_FORMAT_VERSION;
+    /* Re-recording copies encoded records verbatim, including directory
+     * order, even when the consuming process has no heap cap. */
+    int format = eigs_heap_capped() || replay_requires_capped_format()
+        ? TRACE_CAPPED_FORMAT_VERSION : TRACE_FORMAT_VERSION;
+    output_format = format;
     uint64_t key[2];
     dict_hash_snapshot(key);
 #if !EIGENSCRIPT_FREESTANDING
@@ -1831,6 +1838,7 @@ typedef struct ReplayContext {
     char *line;
     size_t line_cap;
     int strict, eof, boundary, read_failed, newline;
+    int capped_format;  /* any session in the preflight scan */
     uint64_t session_key[2], next_key[2];
     /* #3004: set for a host's memory tape (trace_set_replay_mem). A record
      * refused during replay then refuses the tape instead of the process:
@@ -1846,6 +1854,12 @@ typedef struct ReplayContext {
 static ReplayContext *g_replay_file;
 static ReplayContext *g_replay_memory;
 static ReplayContext *g_replay_active;
+/* A suspended file source can resume during the same output session. */
+static int replay_requires_capped_format(void) {
+    return (g_replay_file && g_replay_file->capped_format) ||
+           (g_replay_memory && g_replay_memory->capped_format);
+}
+
 static uint64_t g_replay_generation;
 static __thread uint64_t g_native_replay_token;
 
@@ -2341,6 +2355,13 @@ int trace_set_replay_mem(const char *bytes, size_t len, int strict, TraceRefusal
         tape_unlock();
         return 0;
     }
+    /* A sink may already have delivered its header to the host. */
+    if (candidate->capped_format && g_trace_enabled && output_format == TRACE_FORMAT_VERSION) {
+        PREFLIGHT_ERROR(reason, "trace: install v17 replay before opening a v16 recording sink\n");
+        replay_context_free(candidate);
+        tape_unlock();
+        return 0;
+    }
     replay_note_owner(candidate);
     ReplayContext *old = g_replay_memory;
     g_replay_memory = candidate;
@@ -2528,6 +2549,7 @@ static int replay_vline_ok(ReplayContext *ctx, TraceRefusal *reason) {
                 "(docs/reference/TRACE.md)\n", fmt, TRACE_FORMAT_VERSION, TRACE_CAPPED_FORMAT_VERSION);
         return 0;
     }
+    if (fmt == TRACE_CAPPED_FORMAT_VERSION) ctx->capped_format = 1;
     const char *ver = end + 1;
     const char *sep = strchr(ver, ' ');
     size_t width = sep ? EIGS_NARROW(size_t, sep - ver) : strlen(ver);

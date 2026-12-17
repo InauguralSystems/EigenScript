@@ -122,6 +122,21 @@ def check(binary, script, tape, path, case):
     return None
 
 
+def check_rerecord(binary, root):
+    script, tape, copy = root / "test.eigs", root / "run.tape", root / "copy.tape"
+    script.write_text(f'print of ls of "{root / "1500"}"\n')
+    env = os.environ.copy()
+    for key in ("EIGS_MAX_HEAP", "EIGS_REPLAY", "EIGS_REPLAY_STRICT", "EIGS_TRACE"):
+        env.pop(key, None)
+    cmd = [binary, str(script)]
+    record = subprocess.check_output(cmd, timeout=30, env={
+        **env, "EIGS_MAX_HEAP": str(4 * MIB), "EIGS_TRACE": str(tape)})
+    replay = subprocess.check_output(cmd, timeout=30, env={
+        **env, "EIGS_REPLAY": str(tape), "EIGS_REPLAY_STRICT": "1", "EIGS_TRACE": str(copy)})
+    if record != replay or not copy.read_bytes().startswith(b"V 17 "):
+        raise AssertionError("re-recording a capped listing must preserve v17")
+
+
 def main(binary):
     raised = Counter()
     shapes = Counter()
@@ -147,6 +162,7 @@ def main(binary):
                         shapes["pending=1"] += pending
             except Exception as exc:
                 raise RuntimeError(f"seed={SEED} case={index} {case}") from exc
+        check_rerecord(binary, root)
     for name in ("ls", "args", "read_bytes", "read_text", "random_normal", "read_bytes_buf"):
         print(f"{name}: {raised[name]} recorded raises")
     # The other four producers deliver a pending crossing at dispatch.
