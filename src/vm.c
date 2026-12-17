@@ -1221,12 +1221,10 @@ int vm_heap_charge(size_t bytes) {
     int raisable = eigs_current->heap_host_render ||
                    (eigs_current->vm && g_vm.frame_count);
     if (!raisable) return 1;
-    /* #3145: a crossing already noted on this thread (heap_pending) is
-     * honoured at any size, so every charged growth site inside a native
-     * op delivers it, not only the next dispatch. Past the hard bound
-     * (heap_hard_crossed) every charge refuses without a recheck. */
+    /* #3145: past the hard bound (heap_hard_crossed) every charge refuses
+     * without a recheck; otherwise large growth is checked as before. */
     int refuse = eigs_current->heap_hard_crossed;
-    if (!refuse && (bytes >= 4096 || eigs_current->heap_pending))
+    if (!refuse && bytes >= 4096)
         refuse = eigs_heap_exceeds_ex(bytes, 1) &&
                  vm_heap_exceeds_after_collect(bytes, 1);
     if (refuse) {
