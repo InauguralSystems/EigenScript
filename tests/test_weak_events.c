@@ -4,6 +4,8 @@
 #include "eigs_embed.h"
 #include "jit.h"
 #include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 static void expect_clean(void) {
     gc_collect_cycles();
@@ -25,12 +27,115 @@ static void inspect_entry(void) {
     chunk->jit_advance = -1;
 }
 
+/* Keep the last external owner in C so a root witness cannot hide a
+ * stale internal count. A second C reference supplies the drop that
+ * primes the cache without changing the graph. */
+static Value *weak_call(const char *name, Value *arg) {
+    Value *fn = env_get(g_global_env, name);
+    assert(fn && fn->type == VAL_BUILTIN);
+    Value *result = fn->data.builtin(arg);
+    assert(result && !eigs_has_error());
+    return result;
+}
+
+static void prime_count(Value *v) {
+    expect_clean();
+    val_incref(v);
+    val_decref(v);
+    assert(gc_weak_live_baseline());
+}
+
+static void expect_dead(const char *site, Value *target, Value *handle) {
+    val_decref(target);
+    Value *got = weak_call("weak_get", handle);
+    if (got->type != VAL_NULL) {
+        fprintf(stderr, "%s returned a dead target\n", site);
+        abort();
+    }
+    val_decref(got);
+    val_decref(handle);
+}
+
+static void check_weak_guards(void) {
+    Value *v = make_list(1);
+    list_append(v, make_null());
+    Value *handle = weak_call("weak_ref", v);
+    prime_count(v);
+    val_incref(v);
+    list_set_owned(v, 0, v); /* The displaced null is immortal. */
+    expect_dead("list_set_owned", v, handle);
+
+    v = make_dict(1);
+    dict_set_owned(v, "edge", make_null());
+    handle = weak_call("weak_ref", v);
+    prime_count(v);
+    val_incref(v);
+    dict_value_set_slot_owned(v, 0, slot_from_heap(v));
+    expect_dead("dict_value_set_slot_owned", v, handle);
+
+    v = make_list(1);
+    handle = weak_call("weak_ref", v);
+    prime_count(v);
+    val_incref(v);
+    list_append_reserved_owned(v, slot_from_heap(v));
+    expect_dead("list_append_reserved_owned", v, handle);
+
+    /* Attaching closes dict -> env -> dict. Account for the dropped
+     * environment owner while the dict still has external support, so
+     * that pending seed cannot force a traversal on the final read. */
+    Env *env = env_new(g_global_env);
+    v = make_dict(0);
+    env_set_local(env, "edge", v);
+    handle = weak_call("weak_ref", v);
+    prime_count(v);
+    eigs_module_ns_attach(v, env);
+    env_decref(env);
+    assert(gc_weak_live_baseline());
+    expect_dead("namespace attach", v, handle);
+
+    /* Reverse the order. The namespace already exists at proof time.
+     * A later environment binding bypasses container write barriers. */
+    env = env_new(g_global_env);
+    v = make_dict(0);
+    eigs_module_ns_attach(v, env);
+    env_decref(env);
+    handle = weak_call("weak_ref", v);
+    prime_count(v);
+    env_set_local(env, "edge", v);
+    expect_dead("non-container graph", v, handle);
+
+    /* Build the cycle before caching zero for a different identity. */
+    v = make_list(1);
+    list_append(v, v);
+    handle = weak_call("weak_ref", v);
+    Value *other = make_list(0);
+    Value *other_handle = weak_call("weak_ref", other);
+    prime_count(other);
+    expect_dead("slot mismatch", v, handle);
+    val_decref(other_handle);
+    val_decref(other);
+
+    /* Model a worker write with no concurrent threads. The shared
+     * store skips the single-thread barrier. The post-join drain must
+     * discard the pre-worker count even though the target survives. */
+    v = make_list(1);
+    handle = weak_call("weak_ref", v);
+    prime_count(v);
+    g_vm_multithreaded = 1;
+    list_append(v, v);
+    g_vm_multithreaded = 0;
+    expect_clean();
+    expect_dead("collection", v, handle);
+}
+
 int main(void) {
     EigsState *state = eigs_open();
     assert(state);
     Value *init = eigs_eval_string("wide is range of 100000\nprobe is weak_ref of wide\n");
     assert(init && !eigs_has_error());
     eigs_value_release(init);
+
+    check_weak_guards();
 
     /* The first drop computes the number of incoming internal edges.
      * Subsequent polls must not even allocate a traversal workspace. */
