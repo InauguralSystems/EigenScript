@@ -4130,7 +4130,8 @@ It returns exactly `status` (int), `headers` (lower-case names, duplicate
 values joined), `body` (complete string) and `url` (final URL). Statuses 4xx/5xx are answers; a failed or incomplete
 exchange raises. URL and argument refusals occur before I/O and the tape.
 `http_post` shares the exchange, keeping its list/JSON-header interface and
-body-only result. Empty header text means no caller headers. Non-empty header
+body-only result. A short list or a URL without an `http://` or `https://`
+prefix returns `""` before header validation. Empty header text means no caller headers. Non-empty header
 text that fails to parse as JSON, or a decoded header name or value containing
 CR or LF, raises `value`. See [outbound HTTP](BUILTINS.md#outbound-http) for
 the full validation rules, limits, environment and replay behavior.

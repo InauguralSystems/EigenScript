@@ -1004,7 +1004,8 @@ Both clients refuse HTTPS to HTTP redirects by default. Only `http_fetch`
 can opt in with `"redirect": "follow-insecure"`, which can send bodies and
 custom headers in cleartext. Use `"manual"` to inspect
 a redirect before sending another request or `"error"` to raise `io`. `http_post` shares the exchange and keeps its JSON-header
-input and body-only result. Pass `""` for no caller headers. Non-empty header
+input and body-only result. A short list or a URL without an `http://` or `https://`
+prefix returns `""` before header validation. Pass `""` for no caller headers. Non-empty header
 text that fails to parse as JSON, or a header name or value containing CR or LF,
 raises `value` before sending. See [outbound HTTP](reference/BUILTINS.md#outbound-http)
 for header/URL rules, limits, environment and replay.

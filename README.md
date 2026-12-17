@@ -51,7 +51,8 @@ Use `"redirect": "manual"` with `http_fetch` to inspect the first response
 before contacting another destination. The client uses the
 curl library at runtime, validates before sending and raises catchable errors
 for failed exchanges. `http_post` shares that exchange and returns its body.
-It raises `value` before sending if non-empty header text is invalid JSON or
+A short list or a URL without an `http://` or `https://` prefix returns `""` before
+header validation. Validation raises `value` if non-empty header text is invalid JSON or
 a header name or value contains CR or LF.
 See [outbound HTTP](docs/reference/BUILTINS.md#outbound-http) for limits, certificate
 settings and replay.
