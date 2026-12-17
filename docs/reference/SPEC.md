@@ -179,14 +179,38 @@ still running
   Native work, compilation and collection can overshoot before dispatch.
   Compiling a script or `load_file`, `import`, `eval` or `sandbox_run`
   source stops once live bytes would pass the limit by 4 MiB and raises
-  `limit` instead (uncaught, the script exits 1).
+  `limit` instead (uncaught, the script exits 1). Each copy whose size
+  follows the source (a token's text, a growing literal, a string literal
+  in the tree or the constant pool) is checked against that stop level
+  before it is made. The source text itself (the script file, or the
+  string given to `eval`, `load_file`, `import` or `sandbox_run`) is
+  already live and counts too. One thread's front end therefore peaks at
+  the larger of the stop level and the source size, plus the nodes of the
+  statement in progress: an 8.2 MB string literal at a 4 MiB limit peaks
+  at 8.4 MB, where its three copies used to reach 24.9 MB. One statement's
+  bytecode is checked only between statements and can pass the hard bound
+  before the stop. The check reads the process total without reserving
+  it, so N threads compiling at once can each make one request that fit
+  only alone: at most N − 1 requests beyond the stop level, each no larger
+  than the room left under it when checked.
   The hard bound on live requested bytes is **limit + 8 MiB**, including
   all recovery space and in-flight growth. A checked allocation that
-  cannot fit even there follows the out-of-memory path (status 71),
-  because the allocator cannot safely unwind arbitrary native code.
-  Optional storage can instead decline the request. Compilation is the
-  exception: it may finish the token or statement in progress past the
-  bound, then stops and raises `limit` as above.
+  cannot fit there still completes while a bytecode frame is active (or
+  while the HTTP server renders a route's result): the operation finishes,
+  its later charges refuse, and the error is raised as catchable `limit`
+  at the next dispatch. Only outside any frame (startup, a host outside
+  evaluation) does such an allocation take the out-of-memory path
+  (status 71), because the allocator cannot unwind native code there.
+  A single operation can pass the bound by its own size before the
+  raise. Operations whose result grows with their input charge it before
+  copying where they can: `join`, and the copies made by `send`,
+  `spawn`, `task_spawn`, `task_send` and a worker's or task's result.
+  Collection declines tables that do not fit and leaves the graph
+  unchanged; the HTTP server's request buffer declines too (503), and
+  other optional storage can decline. Teardown after a caught `limit`
+  completes past the bound. Compilation may finish the token or
+  statement in progress past the bound, then stops and raises `limit` as
+  above.
   Capped execution disables JIT compilation. Tape bookkeeping, including N-record
   encoding and continuation buffers, is excluded from the budget. Values returned to the program by replay still count.
   Recording can use memory above the cap. A string of n bytes can expand to

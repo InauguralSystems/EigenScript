@@ -905,9 +905,11 @@ static ASTNode* parse_primary(Parser *p) {
     if (t->type == TOK_STR) {
         p_advance(p);
         ASTNode *n = make_node(AST_STR, t->line);
-        n->str_len = t->str_len;
-        n->data.str = xmalloc(t->str_len + 1);
-        memcpy(n->data.str, t->str_val, t->str_len + 1);
+        /* #3145: a refused copy leaves an empty literal in a rejected unit. */
+        int refused = eigs_front_end_copy_refused(t->str_len + 1);
+        n->str_len = refused ? 0 : t->str_len;
+        n->data.str = xmalloc(n->str_len + 1);
+        memcpy(n->data.str, refused ? "" : t->str_val, n->str_len + 1);
         while (p_cur(p)->type == TOK_LBRACKET) {
             if (chain_too_deep(p)) break;
             n = parse_subscript_suffix(p, n);

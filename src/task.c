@@ -737,6 +737,10 @@ static void sched_fatal_detached_death(TaskScheduler *s, Task *t) {
 }
 
 static void sched_finish(TaskScheduler *s, Task *t, Value *r) {
+    /* #3145: a result whose copy passes the heap cap fails the task with a
+     * `limit` error (its joiner re-raises it) instead of exiting. */
+    Value *copy = NULL;
+    if (!g_has_error && r) copy = val_clone_for_send_checked(r);
     if (g_has_error) {
         t->has_error = 1;
         t->error_value = vm_task_take_error();  /* transfer the caught payload */
@@ -752,7 +756,7 @@ static void sched_finish(TaskScheduler *s, Task *t, Value *r) {
         if (r) val_decref(r);
         t->result = NULL;
     } else {
-        t->result = r ? val_clone_for_send(r) : NULL;   /* share-nothing result */
+        t->result = copy;   /* share-nothing result */
         if (r) val_decref(r);
     }
     t->state = t->has_error ? TASK_DEAD : TASK_DONE;
@@ -1069,7 +1073,8 @@ Value *task_sched_after_outermost(Value *r) {
      * if any spawned task is still runnable, drive them (kill-outstanding). */
     if (s->live > 0 && s->rcount > 0) {
         s->main_task.state = TASK_DONE;
-        s->main_task.result = r ? val_clone_for_send(r) : NULL;
+        /* #3145: NULL after a refusal at the heap cap, which stays raised. */
+        s->main_task.result = r ? val_clone_for_send_checked(r) : NULL;
         if (r) val_decref(r);
         r = scheduler_trampoline(s);
     }

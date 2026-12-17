@@ -1465,6 +1465,17 @@ struct EigsThread {
      * allocation or free left live bytes past the front-end stop level.
      * Lets the parser poll on every token without taking the lock. */
     int                  heap_over_stop;
+    /* #3145: a tracked request under a bytecode frame passed the hard
+     * bound (alloc.c heap_native_can_raise). The allocator let it through;
+     * every further charge refuses and the next dispatch raises `limit`. */
+    int                  heap_hard_crossed;
+    /* #3145: nonzero while a host renders a finished program's value with
+     * no bytecode frame (ext_http's route result). Charges and the hard
+     * bound then raise as under a frame; the host checks the error after. */
+    int                  heap_host_render;
+    /* #3145: teardown is running; a request past the hard bound completes
+     * (no program is left to protect, and no frame to raise in). */
+    int                  heap_teardown;
     /* Nonzero inside tokenize/parse/compile_ast. There a request past the
      * hard heap bound stops the front end instead of exiting (alloc.c). */
     int                  front_end_depth;
@@ -1527,8 +1538,12 @@ Value *value_for_reader(Value *v);
 Value *value_reader_view(Value *v);
 int value_require_owner(const Value *v);
 void value_adopt_copy(Value *v);
+Value *val_clone_for_send_checked(Value *v);
 Value *value_copy_for_thread(Value *v);
 int eigs_heap_compile_stop(size_t growth);
+int eigs_front_end_copy_refused(size_t bytes);
+size_t eigs_heap_hard_bound(void);
+int eigs_heap_past_hard_bound(void);
 /* Polled between tokens and statements. Under EIGS_MAX_HEAP it also stops a
  * front end whose live bytes approach the hard bound (SPEC "Heap budget"). */
 static inline int eigs_compile_exhausted(void) {

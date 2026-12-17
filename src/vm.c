@@ -1198,14 +1198,7 @@ int sandbox_charge(size_t bytes) {
         } while (!__atomic_compare_exchange_n(&state->fuzz_remaining, &left,
                     left - bytes, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED));
     }
-    if (bytes >= 4096 && __atomic_load_n(&eigs_alloc_stats_enabled, __ATOMIC_RELAXED)
-        && eigs_current->vm && g_vm.frame_count && eigs_heap_exceeds_ex(bytes, 1)
-        && vm_heap_exceeds_after_collect(bytes, 1)) {
-        eigs_current->heap_pending = 0;
-        eigs_heap_arm_recovery();
-        if (!g_has_error) rt_error(EK_LIMIT, 0, "heap cap exceeded");
-        return 0;
-    }
+    if (!vm_heap_charge(bytes)) return 0;
     if (!g_sandbox_active || g_sandbox_byte_max == 0) return 1;
     /* Overflow-safe: g_sandbox_bytes_used <= g_sandbox_byte_max is an invariant
      * (we never commit a charge that breaks it), so the subtraction can't wrap. */
@@ -1216,6 +1209,42 @@ int sandbox_charge(size_t bytes) {
     }
     g_sandbox_bytes_used += bytes;
     return 1;
+}
+
+/* The process heap cap's half of sandbox_charge, for native code that
+ * must check without spending the sandbox or fuzz byte budgets (scratch
+ * storage, and a poll with bytes == 0 between elements of a long op).
+ * Returns 0 after raising a catchable `limit`. */
+int vm_heap_charge(size_t bytes) {
+    if (!eigs_current) return 1;
+    /* #3145: a crossing already noted on this thread (heap_pending) is
+     * honoured at any size, so every charged growth site inside a native
+     * op delivers it, not only the next dispatch. Past the hard bound
+     * (heap_hard_crossed) every charge refuses without a recheck. */
+    if (__atomic_load_n(&eigs_alloc_stats_enabled, __ATOMIC_RELAXED)
+        && (eigs_current->heap_host_render || (eigs_current->vm && g_vm.frame_count))
+        && (eigs_current->heap_hard_crossed ||
+            ((bytes >= 4096 || eigs_current->heap_pending)
+             && eigs_heap_exceeds_ex(bytes, 1)
+             && vm_heap_exceeds_after_collect(bytes, 1)))) {
+        eigs_current->heap_pending = 0;
+        eigs_current->heap_hard_crossed = 0;
+        eigs_heap_arm_recovery();
+        if (!g_has_error) rt_error(EK_LIMIT, 0, "heap cap exceeded");
+        return 0;
+    }
+    return 1;
+}
+
+/* #3145: recording the error (vm_capture_error) allocates while the
+ * failed operation's storage is still live, which marks the bound crossed
+ * again. The catch has released that storage by now: when the process is
+ * back under the hard bound, the handler starts without a pending raise. */
+void vm_heap_settle_catch(void) {
+    if (!eigs_heap_past_hard_bound()) {
+        eigs_current->heap_hard_crossed = 0;
+        eigs_current->heap_pending = 0;
+    }
 }
 
 /* Release sole buffer pins on each refusal. A full graph walk also
@@ -1247,6 +1276,7 @@ void vm_replay_heap_refusal(int64_t scans, int64_t traffic) {
 void vm_heap_compile_refused(void) {
     eigs_current->compile_heap_stop = 0;
     eigs_current->heap_pending = 0;
+    eigs_current->heap_hard_crossed = 0;
     eigs_heap_arm_recovery();
     if (!g_has_error) rt_error(EK_LIMIT, 0, "heap cap exceeded");
 }
@@ -1255,6 +1285,13 @@ void vm_heap_compile_refused(void) {
  * still past the limit, or past the room of an earlier error, after a
  * reclamation pass. A temporary freed since the crossing is harmless. */
 int vm_heap_pending_raises(void) {
+    /* #3145: a native op passed the hard bound. Refuse it even if its
+     * transient storage has been released since. */
+    if (eigs_current->heap_hard_crossed) {
+        eigs_current->heap_hard_crossed = 0;
+        eigs_heap_arm_recovery();
+        return 1;
+    }
     if (!eigs_heap_exceeds_ex(0, 1) || !vm_heap_exceeds_after_collect(0, 1))
         return 0;
     eigs_heap_arm_recovery();
@@ -2512,6 +2549,7 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
                     frame->env = _parent; \
                     env_decref(_inner); \
                 } \
+                if (eigs_current->heap_hard_crossed) vm_heap_settle_catch(); \
                 vm_push(vm_take_error_value()); \
                 ip = _catch_ip; \
             } else if (g_exit_requested || !vm_handler_in_range(base_frame)) { \
@@ -2560,7 +2598,8 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
     #define DISPATCH_BUDGET() do { \
         if (eigs_current->heap_pending) { \
             eigs_current->heap_pending = 0; \
-            if (!g_has_error && vm_heap_pending_raises()) \
+            if (g_has_error) eigs_current->heap_hard_crossed = 0; \
+            else if (vm_heap_pending_raises()) \
                 rt_error(EK_LIMIT, 0, "heap cap exceeded"); \
         } \
         CHECK_ERROR(); \
@@ -5446,6 +5485,10 @@ static Value *vm_execute_common(EigsChunk *chunk, Env *env, int call_argc) {
      * `r` unchanged, so a program that never spawns pays one call. */
     if (outermost) r = task_sched_after_outermost(r);
     g_vm.execute_depth--;
+    /* #3145: a crossing that no dispatch delivered (the last native op of
+     * the program passed the hard bound) belongs to this run; the next run
+     * on this thread must not raise for it. */
+    if (outermost) eigs_current->heap_hard_crossed = 0;
     g_vm.current_line = entry_vm_line;
     if (!g_vm_multithreaded) {
         trace_current_line_store(entry_trace_line);

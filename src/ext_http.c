@@ -2646,7 +2646,11 @@ static int door_hold(Door *d, char **buf, size_t *len, size_t *room, size_t cap,
         long inc = EIGS_NARROW(long, want - *room);
         if (!http_reserve(inc, d->max_total)) { d->over_budget = 1; return -1; }
         d->charged += inc;
-        *buf = xrealloc(*buf, want);
+        /* #3145: under EIGS_MAX_HEAP a room past the hard heap bound is
+         * declined (503) rather than exiting the server. */
+        char *grown = eigs_try_resize(*buf, want);
+        if (!grown) { d->over_budget = 1; return -1; }
+        *buf = grown;
         *room = want;
     }
     memcpy(*buf + *len, at, more);
@@ -3278,9 +3282,24 @@ static int route_authenticate(int fd, RouteResponse *response) {
                       body500, EIGS_NARROW(long, sizeof body500 - 1));
         return 0;
     }
+    /* #3145: rendered with no frame left, like a route result: charge its
+     * growth and answer 500 when it passes the heap cap. */
+    eigs_current->heap_host_render++;
     char *auth_str = value_to_string(auth_result);
+    eigs_current->heap_host_render--;
+    int auth_refused = g_has_error || eigs_current->heap_hard_crossed;
+    eigs_current->heap_hard_crossed = 0;
+    eigs_current->heap_pending = 0;
     size_t auth_len = rendered_len(auth_result, auth_str);
     if (auth_result) val_decref(auth_result);  /* vm_execute returns an owned ref */
+    if (auth_refused) {
+        static const char body500[] = "{\"error\": \"internal error\"}";
+        fprintf(stderr, "eigenscript: auth result exceeds the heap cap\n");
+        free(auth_str);
+        send_response(fd, 500, "Internal Server Error", "application/json",
+                      body500, EIGS_NARROW(long, sizeof body500 - 1));
+        return 0;
+    }
     if (auth_len) {
         send_response(fd, 401, "Unauthorized", "application/json",
                       auth_str, auth_len);
@@ -3445,15 +3464,50 @@ static void handle_request(int fd) {
                 if (result) val_decref(result);
                 goto done;
             }
-            char *result_str = value_to_string(result);
+            /* #3145: the route has returned, so no frame is left to take
+             * a cap error. Send a string result in place, and render any
+             * other value with its growth charged: a value whose rendering
+             * passes the heap cap is a 500, not a process exit. */
+            char *result_str = NULL;
+            size_t result_len = 0;
+            int render_refused = 0;
+            if (result && result->type == VAL_STR) {
+                result_len = val_str_len(result);
+            } else {
+                /* An `exit` in the route can leave an error latched; only
+                 * a raise during the rendering itself refuses it. */
+                int had_error = g_has_error;
+                g_has_error = 0;
+                eigs_current->heap_host_render++;
+                result_str = value_to_string(result);
+                eigs_current->heap_host_render--;
+                render_refused = g_has_error || eigs_current->heap_hard_crossed;
+                g_has_error = g_has_error || had_error;
+                eigs_current->heap_hard_crossed = 0;
+                eigs_current->heap_pending = 0;
+                result_len = rendered_len(result, result_str);
+            }
             env_decref(req_env);
+            if (render_refused) {
+                fprintf(stderr, "eigenscript: route result exceeds the heap cap\n");
+                static const char body500[] = "{\"error\": \"internal error\"}";
+                route_response_clear(&response);
+                send_response(fd, 500, "Internal Server Error", "application/json",
+                              body500, EIGS_NARROW(long, sizeof body500 - 1));
+                free(result_str);
+                free_tokenlist(&tl);
+                free_ast(ast);
+                if (result) val_decref(result);
+                goto done;
+            }
+            const char *body = result_str ? result_str : result->data.str;
 
             const char *ct = "application/json";
-            if (result_str[0] != '{' && result_str[0] != '[')
+            if (body[0] != '{' && body[0] != '[')
                 ct = "text/plain";
             int status = response.status ? response.status : 200;
             send_response_with(fd, status, route_status_phrase(status), ct,
-                               result_str, rendered_len(result, result_str), 1, "", &response, NULL);
+                               body, result_len, 1, "", &response, NULL);
             free(result_str);
             free_tokenlist(&tl);
             free_ast(ast);  /* compile_ast does not own it */

@@ -4429,6 +4429,70 @@ static Value *chan_clone_rec(Value *v, int depth, int *failed, int prepared) {
     return v;
 }
 
+/* #3145: bytes a clone of v would allocate, walked like chan_clone_rec
+ * (references past the depth limit are shared, not copied). An aliased
+ * graph counts every occurrence, as the copy makes each one. The walk
+ * stops once the total passes `stop`, and it allocates nothing. */
+static size_t chan_clone_size(Value *v, int depth, size_t total, size_t stop) {
+    if (!v || total > stop) return total;
+    if (depth > CHAN_CLONE_MAX_DEPTH && v->type != VAL_STR) return total;
+#define CLONE_ADD(n) do { size_t _n = (n); \
+        total = _n > SIZE_MAX - total ? SIZE_MAX : total + _n; } while (0)
+    switch (v->type) {
+        case VAL_FLOAT: case VAL_INT: case VAL_NULL: case VAL_BOOL:
+        case VAL_WEAK: case VAL_FN: case VAL_BUILTIN:
+            break;
+        case VAL_STR:
+            CLONE_ADD(sizeof(Value) + val_str_len(v) + 1);
+            break;
+        case VAL_BYTES:
+            CLONE_ADD(sizeof(Value) + EIGS_NARROW(size_t, v->data.bytes.count) + 1);
+            break;
+        case VAL_BUFFER:
+            CLONE_ADD(sizeof(Value) + (EIGS_NARROW(size_t, v->data.buffer.count) + 1) * sizeof(double));
+            break;
+        case VAL_TEXT_BUILDER:
+            CLONE_ADD(sizeof(Value) + v->data.text_builder.cap + 1);
+            break;
+        case VAL_LIST: {
+            int n = v->data.list.count;
+            CLONE_ADD(sizeof(Value) + (EIGS_NARROW(size_t, n > 0 ? n : 1)) * sizeof(EigsSlot));
+            for (int i = 0; i < n && total <= stop; i++) {
+                EIGS_VIEW(child_view);
+                total = chan_clone_size(list_get_view(v, i, &child_view), depth + 1, total, stop);
+            }
+            break;
+        }
+        case VAL_DICT: {
+            int n = v->data.dict.count > 0 ? v->data.dict.count : 8;
+            CLONE_ADD(sizeof(Value) + EIGS_NARROW(size_t, n) * (sizeof(char *) + sizeof(EigsSlot) + 2 * sizeof(int)));
+            DICT_FOR_EACH(v, i) {
+                if (total > stop) break;
+                EIGS_VIEW(child_view);
+                total = chan_clone_size(dict_value_get_view(v, i, &child_view), depth + 1, total, stop);
+            }
+            break;
+        }
+    }
+#undef CLONE_ADD
+    return total;
+}
+
+/* #3145: refuse a clone that would pass the heap cap before making it.
+ * Under a bytecode frame this is the ordinary charge (it may collect
+ * first); without one (a worker's result after its last frame) only the
+ * cap is checked. Returns 1 when refused; the caller raises. */
+static int chan_clone_refused(Value *v) {
+    if (!eigs_heap_capped() || !eigs_current) return 0;
+    /* Stop at the hard bound: any total past it is refused anyway, and a
+     * graph with repeated self-references would otherwise walk ~2^depth. */
+    size_t need = chan_clone_size(v, 0, 0, eigs_heap_hard_bound());
+    if (need < 4096) return 0;
+    if (eigs_current->vm && g_vm.frame_count && !g_in_gc)
+        return !vm_heap_charge(need);
+    return eigs_heap_exceeds_ex(need, 1);
+}
+
 /* The budget walk prepared every namespace in this graph. */
 static Value *observer_clone_prepared(Value *v) {
     return chan_clone_rec(v, 0, NULL, 1);
@@ -4439,7 +4503,24 @@ Value *val_clone_for_send(Value *v) {
     return chan_clone_rec(v, 0, NULL, 0);
 }
 
+/* #3145: val_clone_for_send for a caller that can report a refusal:
+ * returns NULL after raising `limit` when the copy would pass the cap. */
+Value *val_clone_for_send_checked(Value *v) {
+    if (chan_clone_refused(v)) {
+        if (!g_has_error) rt_error(EK_LIMIT, 0, "heap cap exceeded");
+        return NULL;
+    }
+    return chan_clone_rec(v, 0, NULL, 0);
+}
+
 Value *value_copy_for_thread(Value *v) {
+    /* Charge the whole copy first (#3145): an aliased list copies every
+     * occurrence. Nothing below touches v after a refusal, so raising
+     * here is safe even when v is the current throw payload. */
+    if (chan_clone_refused(v)) {
+        if (!g_has_error) rt_error(EK_LIMIT, 0, "heap cap exceeded");
+        return NULL;
+    }
     /* Defer the raise until traversal has finished. The source can be
      * the worker's current throw payload, which rt_error releases. */
     int failed = 0;
@@ -6344,6 +6425,11 @@ typedef struct GcUniverse {
     int       count, cap;
     int      *table;     /* open addressing, holds node index or -1 */
     int       mask;      /* table size - 1 (power of two) */
+    /* #3145: a collection's tables are optional work. With `fallible`
+     * set, growth that does not fit under the heap cap's hard bound sets
+     * `failed` instead of exiting, and the collection aborts with the
+     * graph unchanged (eigs_try_resize). */
+    int       fallible, failed;
 } GcU;
 
 static uint32_t gc_ptr_hash(void *p) {
@@ -6361,9 +6447,33 @@ static int gcu_find(GcU *u, void *obj) {
     return -1;
 }
 
+/* Grow one universe array; on a declined request keep the old block. */
+static int gcu_grow(GcU *u, void **arr, size_t count, size_t elem) {
+    if (!u->fallible) {
+        *arr = xrealloc_array(*arr, count, elem);
+        return 1;
+    }
+    size_t bytes = safe_size_mul(count, elem);
+    void *grown = bytes == SIZE_MAX ? NULL : eigs_try_resize(*arr, bytes);
+    if (!grown) {
+        u->failed = 1;
+        return 0;
+    }
+    *arr = grown;
+    return 1;
+}
+
 static void gcu_rehash(GcU *u, int new_size) {
-    free(u->table);
-    u->table = xmalloc_array(new_size, sizeof(int));
+    if (u->fallible) {
+        void *table = NULL;
+        if (!gcu_grow(u, &table, EIGS_NARROW(size_t, new_size), sizeof(int)))
+            return;
+        free(u->table);
+        u->table = table;
+    } else {
+        free(u->table);
+        u->table = xmalloc_array(new_size, sizeof(int));
+    }
     for (int i = 0; i < new_size; i++) u->table[i] = -1;
     u->mask = new_size - 1;
     for (int n = 0; n < u->count; n++) {
@@ -6375,15 +6485,19 @@ static void gcu_rehash(GcU *u, int new_size) {
 
 /* Add obj to U if absent. Returns 1 when newly added. */
 static int gcu_add(GcU *u, void *obj, int kind) {
-    if (gcu_find(u, obj) >= 0) return 0;
+    if (u->failed || gcu_find(u, obj) >= 0) return 0;
     if (u->count >= u->cap) {
-        u->cap = u->cap ? u->cap * 2 : 256;
-        u->objs     = xrealloc_array(u->objs, u->cap, sizeof(void *));
-        u->kind     = xrealloc_array(u->kind, u->cap, sizeof(uint8_t));
-        u->internal = xrealloc_array(u->internal, u->cap, sizeof(int32_t));
-        u->pinned   = xrealloc_array(u->pinned, u->cap, sizeof(int32_t));
-        u->mark     = xrealloc_array(u->mark, u->cap, sizeof(uint8_t));
-        u->has_node_children = xrealloc_array(u->has_node_children, u->cap, sizeof(uint8_t));
+        size_t cap = u->cap ? EIGS_NARROW(size_t, u->cap) * 2 : 256;
+        /* A block grown before a later one is declined stays larger than
+         * cap, which is harmless: cap moves only when all six grew. */
+        if (!gcu_grow(u, (void **)&u->objs, cap, sizeof(void *)) ||
+            !gcu_grow(u, (void **)&u->kind, cap, sizeof(uint8_t)) ||
+            !gcu_grow(u, (void **)&u->internal, cap, sizeof(int32_t)) ||
+            !gcu_grow(u, (void **)&u->pinned, cap, sizeof(int32_t)) ||
+            !gcu_grow(u, (void **)&u->mark, cap, sizeof(uint8_t)) ||
+            !gcu_grow(u, (void **)&u->has_node_children, cap, sizeof(uint8_t)))
+            return 0;
+        u->cap = EIGS_NARROW(int, cap);
     }
     int n = u->count++;
     u->objs[n] = obj;
@@ -6392,6 +6506,8 @@ static int gcu_add(GcU *u, void *obj, int kind) {
     u->pinned[n] = 0;
     u->mark[n] = 0;
     u->has_node_children[n] = 0;
+    /* A declined rehash keeps the old table, which still has a free
+     * slot (it was at most 3/4 full); the collection then aborts. */
     if (u->count * 4 > (u->mask + 1) * 3)
         gcu_rehash(u, (u->mask + 1) * 2);
     uint32_t i = gc_ptr_hash(obj) & u->mask;
@@ -6688,6 +6804,7 @@ static int gc_mark_reachable(GcU *u, uint64_t *work) {
     for (int n = 0; n < u->count; n++) {
         GC_FOR_EACH_CHILD(u, n, child, child_kind, {
             gcu_add(u, child, child_kind);
+            if (u->failed) return 0;   /* #3145: declined; graph unchanged */
 #ifdef EIGS_ASAN_POOL_POISON
             /* A chunk's only Env edge is its parked env_cache: the collector
              * reads it from here on, so lift the park poison (eigenscript.h);
@@ -6706,7 +6823,14 @@ static int gc_mark_reachable(GcU *u, uint64_t *work) {
     /* 3. Roots: refcount > internal + collector pins. Sanity: accounted
      * refs exceeding the refcount means an uncounted edge got traversed —
      * abort the whole collection (leak, never free). */
-    int *stack = xmalloc_array(u->count ? u->count : 1, sizeof(int));
+    int *stack = NULL;
+    if (u->fallible) {
+        if (!gcu_grow(u, (void **)&stack, u->count ? EIGS_NARROW(size_t, u->count) : 1,
+                      sizeof(int)))
+            return 0;
+    } else {
+        stack = xmalloc_array(u->count ? u->count : 1, sizeof(int));
+    }
     int sp = 0, bad = 0;
     for (int n = 0; n < u->count; n++) {
         int rc = u->kind[n] == GC_KIND_ENV   ? ((Env *)u->objs[n])->env_refcount
@@ -7133,7 +7257,7 @@ int gc_weak_witness(ObjectIdentity *id, Value *target) {
 
 /* Only a completed pass can justify skipping a later weak-read scan. */
 static int gc_collect_impl(Value **seeds, int seed_count,
-                           int include_captured_envs) {
+                           int include_captured_envs, int fallible) {
     if (g_in_gc || g_vm_multithreaded) return 0;
     if ((!include_captured_envs || !g_gc_envs) && seed_count == 0) {
         if (include_captured_envs) g_gc_threshold = GC_THRESHOLD_MIN;
@@ -7145,6 +7269,7 @@ static int gc_collect_impl(Value **seeds, int seed_count,
     u.table = xmalloc_array(512, sizeof(int));
     for (int i = 0; i < 512; i++) u.table[i] = -1;
     u.mask = 511;
+    u.fallible = fallible;
 
     /* 1-2. Build U and count internal refs in the same edge walk. u.count
      * grows during the scan — the node array is the worklist. Each owned
@@ -7155,14 +7280,16 @@ static int gc_collect_impl(Value **seeds, int seed_count,
         for (Env *e = g_gc_envs; e; e = e->gc_next)
             gcu_add(&u, e, GC_KIND_ENV);
     }
-    for (int s = 0; s < seed_count; s++) {
+    for (int s = 0; s < seed_count && !u.failed; s++) {
         gcu_add(&u, seeds[s], GC_KIND_VAL);
-        u.pinned[gcu_find(&u, seeds[s])]++;
+        int si = gcu_find(&u, seeds[s]);
+        if (si >= 0) u.pinned[si]++;
     }
     uint64_t survivor_work;
-    if (!gc_mark_reachable(&u, &survivor_work)) {
+    if (u.failed || !gc_mark_reachable(&u, &survivor_work)) {
         if (eigs_env_flag("EIGS_GC_DEBUG"))
-            fprintf(stderr, "[gc] accounting mismatch — collection aborted\n");
+            fprintf(stderr, u.failed ? "[gc] tables declined at the heap cap — collection aborted\n"
+                                     : "[gc] accounting mismatch — collection aborted\n");
         /* The graph is unchanged: recover its discovery work only on abort,
          * so successful collections never budget garbage they will discard. */
         uint64_t discovery_work = 0;
@@ -7320,7 +7447,7 @@ static void gc_drain_value_candidates(int include_captured_envs) {
     /* Feed the value-candidate buffer in as pinned seeds (each holds exactly
      * one buffer pin, accounted like the exit snapshot's), optionally
      * alongside the captured-env registry. */
-    int completed = gc_collect_impl(g_gc_val_buf, g_gc_val_count, include_captured_envs);
+    int completed = gc_collect_impl(g_gc_val_buf, g_gc_val_count, include_captured_envs, 1);
     /* Drain the buffer: clear the buffered flags, then drop each pin. The
      * collection has already broken any garbage cycle's internal edges, so the
      * final pin drop frees the garbage; live candidates keep their other refs.
@@ -7577,7 +7704,13 @@ void gc_collect_at_exit(Env *global) {
         }
     }
     if (global) env_clear(global);
-    gc_collect_impl(seeds, seed_count, 1);
+    /* Not fallible: a declined snapshot would leave the dropped globals to
+     * recursive release, and teardown has no program left to protect. */
+    /* #3145: a program that caught `limit` and kept its values ends past
+     * the bound; its teardown must still complete, not exit 71. */
+    if (eigs_current) eigs_current->heap_teardown++;
+    gc_collect_impl(seeds, seed_count, 1, 0);
+    if (eigs_current) eigs_current->heap_teardown--;
     for (int i = 0; i < seed_count; i++)
         val_decref(seeds[i]);
     free(seeds);

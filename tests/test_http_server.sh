@@ -1471,6 +1471,99 @@ else
 fi
 rm -f "$SRV4" "$SRV5"
 
+# ---- HS38-HS43: a capped server survives one large request (#3145) --------
+# Under EIGS_MAX_HEAP the hard bound used to exit the whole server (status
+# 71) from inside a route's try: one 100 KB POST joined into 100 MB. A
+# route that returns such a value is a 500, since its rendering happens
+# after the route's last frame. A route or auth source with a syntax error
+# is a 500 that runs nothing: its first statement has a visible effect.
+PORT4=$(pick_port) || exit 1
+SRV4H=$(mktemp /tmp/eigs_http_srv4_XXXXXX.eigs)
+cat > "$SRV4H" <<'EIGS4'
+rp is http_route of ["GET", "/ping", "pong"]
+rj is http_route of ["POST", "/j", "code", "b is http_request_body of null\nxs is []\nk is 0\nloop while k < 1000:\n    append of [xs, b]\n    k is k + 1\ntry:\n    s is join of [xs, \",\"]\n    \"ok\"\ncatch e:\n    e.kind"]
+rb is http_route of ["POST", "/big", "code", "b is http_request_body of null\nxs is []\nk is 0\nloop while k < 1000:\n    append of [xs, b]\n    k is k + 1\nxs"]
+rbad is http_route of ["GET", "/bad", "code", "shared_set of [\"ran_bad\", 1]\nx is ("]
+rset is http_route of ["GET", "/authbad", "code", "shared_set of [\"require_auth\", \"shared_set of [\\\"ran_auth\\\", 1]\\nx is (\"]\n\"ok\""]
+rsec is http_route_authed of ["GET", "/secret", "code", "\"top secret\""]
+rq is http_route of ["GET", "/probe", "code", "str of [shared_get of \"ran_bad\", shared_get of \"ran_auth\"]"]
+rx is http_route of ["GET", "/exec", "code", "r is exec_capture of [\"head\", \"-c\", \"9500000\", \"/dev/zero\"]\n\"done\""]
+EIGS4
+echo "sv is http_serve of $PORT4" >> "$SRV4H"
+EIGS_MAX_HEAP=4194304 "$EIGS" "$SRV4H" > /tmp/eigs_http_srv4_$$.log 2>&1 &
+SRV4_PID=$!
+if ! wait_ready "http://127.0.0.1:$PORT4/ping" 15; then
+    fail "HS38-HS41 setup: capped server never came up on port $PORT4" \
+         "$(tail -3 /tmp/eigs_http_srv4_$$.log 2>/dev/null | tr '\n' ' ')"
+fi
+BODY100K=$(mktemp /tmp/eigs_http_b100k_XXXXXX)
+head -c 100000 /dev/zero | tr '\0' 'a' > "$BODY100K"
+H_OUT=$(mktemp /tmp/eigs_http_out4_XXXXXX)
+STATUS=$(curl -s --max-time 20 -o "$H_OUT" -w "%{http_code}" \
+    --data-binary @"$BODY100K" "http://127.0.0.1:$PORT4/j")
+BODY=$(cat "$H_OUT" 2>/dev/null); : > "$H_OUT"
+PING=$(curl -s --max-time 3 "http://127.0.0.1:$PORT4/ping")
+if [ "$STATUS" = 200 ] && [ "$BODY" = limit ] && [ "$PING" = pong ]; then
+    ok "HS38 a caught join past the heap cap answers limit and the server keeps serving"
+else
+    fail "HS38 caught join at the heap cap" "status=$STATUS body='$BODY' ping='$PING'"
+fi
+STATUS=$(curl -s --max-time 20 -o "$H_OUT" -w "%{http_code}" \
+    --data-binary @"$BODY100K" "http://127.0.0.1:$PORT4/big")
+BODY=$(cat "$H_OUT" 2>/dev/null)
+PING=$(curl -s --max-time 3 "http://127.0.0.1:$PORT4/ping")
+if [ "$STATUS" = 500 ] && [ "$BODY" = '{"error": "internal error"}' ] && [ "$PING" = pong ]; then
+    ok "HS39 a route result whose rendering passes the heap cap is a 500"
+else
+    fail "HS39 route result past the heap cap" "status=$STATUS body='$(head -c 80 "$H_OUT")' ping='$PING'"
+fi
+rm -f "$BODY100K" "$H_OUT"
+BAD=$(curl -s --max-time 3 -o /dev/null -w "%{http_code}" "http://127.0.0.1:$PORT4/bad")
+PROBE=$(curl -s --max-time 3 "http://127.0.0.1:$PORT4/probe")
+if [ "$BAD" = 500 ] && [ "$PROBE" = '[null, null]' ]; then
+    ok "HS40 a code route with a syntax error is a 500 and runs none of its statements"
+else
+    fail "HS40 syntax-error code route" "status=$BAD probe='$PROBE'"
+fi
+curl -s --max-time 3 "http://127.0.0.1:$PORT4/authbad" > /dev/null
+SEC=$(curl -s --max-time 3 "http://127.0.0.1:$PORT4/secret")
+SEC_STATUS=$(curl -s --max-time 3 -o /dev/null -w "%{http_code}" "http://127.0.0.1:$PORT4/secret")
+PROBE=$(curl -s --max-time 3 "http://127.0.0.1:$PORT4/probe")
+if [ "$SEC_STATUS" = 500 ] && [ "$SEC" = '{"error": "internal error"}' ] &&
+   [ "$PROBE" = '[null, null]' ]; then
+    ok "HS41 an auth source with a syntax error is a 500 and runs none of its statements"
+else
+    fail "HS41 syntax-error auth source" "status=$SEC_STATUS body='$SEC' probe='$PROBE'"
+fi
+# HS42: a request body whose buffer would pass the hard heap bound is
+# refused (503) before any route runs; it used to exit the server.
+BODY13M=$(mktemp /tmp/eigs_http_b13m_XXXXXX)
+head -c 13000000 /dev/zero | tr '\0' 'a' > "$BODY13M"
+STATUS=$(curl -s --max-time 20 -o /dev/null -w "%{http_code}" \
+    --data-binary @"$BODY13M" "http://127.0.0.1:$PORT4/ping")
+rm -f "$BODY13M"
+PING=$(curl -s --max-time 3 "http://127.0.0.1:$PORT4/ping")
+if [ "$STATUS" = 503 ] && [ "$PING" = pong ]; then
+    ok "HS42 a request body past the hard heap bound is a 503 and the server keeps serving"
+else
+    fail "HS42 request body past the hard heap bound" "status=$STATUS ping='$PING'"
+fi
+# HS43: a native op in a route (a 9.5 MB exec_capture) passes the hard
+# bound: the route answers 500 and the next request is not charged for it.
+STATUS=$(curl -s --max-time 20 -o /dev/null -w "%{http_code}" "http://127.0.0.1:$PORT4/exec")
+PING=$(curl -s --max-time 3 "http://127.0.0.1:$PORT4/ping")
+if [ "$STATUS" = 500 ] && [ "$PING" = pong ]; then
+    ok "HS43 a route op past the hard heap bound is a 500 and the next request is served"
+else
+    fail "HS43 route op past the hard heap bound" "status=$STATUS ping='$PING'"
+fi
+if ! kill -0 "$SRV4_PID" 2>/dev/null; then
+    fail "HS38-HS43 capped server exited" "$(tail -3 /tmp/eigs_http_srv4_$$.log 2>/dev/null | tr '\n' ' ')"
+fi
+kill "$SRV4_PID" 2>/dev/null || true
+wait "$SRV4_PID" 2>/dev/null || true
+rm -f "$SRV4H" /tmp/eigs_http_srv4_$$.log
+
 # #2761: whole PORT override grammar, both entry points, before binding.
 PORT_CONFIG_OUT=$(python3 "$TESTS_DIR/test_http_numeric_config.py" "$EIGS" --group port 2>&1)
 PORT_CONFIG_RC=$?

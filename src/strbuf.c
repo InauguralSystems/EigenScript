@@ -170,7 +170,9 @@ void strbuf_reserve(strbuf *b, size_t need) {
         if (new_cap > SIZE_MAX / 2) { new_cap = required; break; }
         new_cap *= 2;
     }
-    if (!sandbox_charge(new_cap - b->cap)) {
+    /* #3145: a front end stops at the heap cap's stop level before the
+     * growth, so one long literal cannot carry it past the bound. */
+    if (eigs_front_end_copy_refused(new_cap - b->cap) || !sandbox_charge(new_cap - b->cap)) {
         b->refused = 1;
         return;
     }

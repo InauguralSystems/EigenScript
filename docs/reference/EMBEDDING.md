@@ -331,7 +331,8 @@ All states share this soft limit on tracked live requests. A crossing
 surfaces as a catchable `limit` error. Use `sandbox_run` for a separate
 per-call cumulative allowance. Account separately for host memory, stacks
 and untracked allocations. A real checked allocation failure terminates
-the process with status 71. See [Core limits](SPEC.md#core-limits).
+the process with status 71, and so does a request past limit + 8 MiB
+made outside evaluation; during evaluation it raises `limit`. See [Core limits](SPEC.md#core-limits).
 
 ```c
 const char *eigs_last_error_message(void);  /* NULL when no error */

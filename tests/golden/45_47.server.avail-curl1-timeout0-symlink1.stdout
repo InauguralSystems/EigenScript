@@ -67,6 +67,12 @@
   PASS: HS35 every callable route slot raises; every valid body still registers
   PASS: HS35 no callable slot registers silently
   SKIP: HS35 uncaught callable body startup (timeout not available)
+  PASS: HS38 a caught join past the heap cap answers limit and the server keeps serving
+  PASS: HS39 a route result whose rendering passes the heap cap is a 500
+  PASS: HS40 a code route with a syntax error is a 500 and runs none of its statements
+  PASS: HS41 an auth source with a syntax error is a 500 and runs none of its statements
+  PASS: HS42 a request body past the hard heap bound is a 503 and the server keeps serving
+  PASS: HS43 a route op past the hard heap bound is a 500 and the next request is served
   PASS: HS36 PORT overrides reject malformed values before binding
   PASS: HS37 loopback, exclusive port and kernel-selected listener on both startup paths
-HTTP_SERVER: 66 passed, 0 failed
+HTTP_SERVER: 72 passed, 0 failed
