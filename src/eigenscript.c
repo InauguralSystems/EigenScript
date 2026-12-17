@@ -7781,7 +7781,9 @@ void env_reserve_slots(Env *env, int total) {
     /* Grow capacity if needed. Mirrors env_set_local_hashed's grow path.
      * Reserve ENV_LOOP_BIND_HEADROOM extra CAPACITY (count still ends at
      * `total`) so the runtime loop bindings don't realloc values[] out from
-     * under a live JIT %r12 cache (#291). */
+     * under a live JIT %r12 cache (#291). Headroom alone is not the
+     * guard: a by-name local can add any number of bindings, so the JIT
+     * also reloads %r12 after each helper that may bind (#3157). */
     int want_cap = total + ENV_LOOP_BIND_HEADROOM;
     if (want_cap > env->capacity) {
         int new_cap = env->capacity ? env->capacity : ENV_INIT_CAP;
