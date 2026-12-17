@@ -3371,8 +3371,7 @@ static void handle_request(int fd) {
     }
 
     const char *method = llhttp_method_name(door.parser.method);
-    /* The route identity is the target's path; its `?...` is request data
-     * (lib/url.eigs parse_query decodes the query string). */
+    /* The route identity is the target's path; its `?...` is request data. */
     path = xmalloc(door.url_len + 1);
     memcpy(path, door.head + door.url_off, door.url_len);
     path[door.url_len] = '\0';

@@ -1,4 +1,4 @@
-- `lib/bcd.eigs`: `to_bcd` and `from_bcd` now use exact int64 arithmetic and return ints, so every value the
+- `examples/support/bcd.eigs`: `to_bcd` and `from_bcd` now use exact int64 arithmetic and return ints, so every value the
   packing can hold round-trips exactly; 14 digits used to come back as `99999999999998.0` with no error. The
   stated range replaces "any width": the packed value must be a non-negative int64, so `to_bcd` takes 0
   through 7999999999999999 and raises its own error above that instead of `integer overflow in '*'`, and

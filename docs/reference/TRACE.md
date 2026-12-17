@@ -327,7 +327,7 @@ identity: `what is x at N`, `e.line` and error headers.
 
 ### Value serialization
 
-Format **v11** retains v10's exact `inf`, `-inf` and `nan` float tokens. The `nan`
+Both current formats retain v10's exact `inf`, `-inf` and `nan` float tokens. The `nan`
 token reconstructs the canonical bits `0x7FF8000000000000`. The spelling is
 case-sensitive; `Infinity`, signed/payload NaNs, and decimal overflow such as
 `1e400` are malformed tape numbers. Decimal finite values keep their existing
@@ -338,12 +338,12 @@ Raw buffer cells have an additional **buffer-only** token,
 the cell's exact two's-complement bits, just like `buf_get_bits`; for example
 `b[bits(9218868437227405313), nan, inf]`. This token is invalid for a scalar,
 for a finite cell or for canonical NaN (which uses `nan`). Lists/dicts may
-contain such buffers recursively. Ordinary buffer float reads retain N13's
-refusal; recording a raw cell is serialization, not a float read.
+contain such buffers recursively. Indexing and `buf_get` return a canonical NaN for
+any NaN cell. Recording the raw cell preserves its payload.
 
 The replay reader and the step/DAP reader share the float-token grammar.
 Malformed-value and return-kind mismatch diagnostics include the offending
-token. Readers refuse every earlier format, including v10, before reading
+token. Readers refuse formats older than v16 before reading
 values. Re-record with this binary. There is no tape migration.
 
 `N` records are written with full fidelity so they can be parsed back
@@ -412,7 +412,7 @@ token grammar introduced in v10, using the requested consumer's row in `k_tape_k
 - The numeric cells of `read_bytes`, `read_bytes_buf`, `net_recv`,
   `gfx_read`, `audio_capture_read` and every `audio_noise` chunk are finite,
   with the same named refusal. Raw buffer NaN payload tokens are checked
-  as bits, without performing an ordinary N13 buffer read.
+  as bits, without converting the cell to a scalar float.
 - `read_text`, `read_bytes` and `read_bytes_buf` over-cap size records keep
   the reader's existing exact-int check and catchable `io` message:
   `NAME: replay record size is not an exact integer in range; refusing to replay`.
@@ -882,7 +882,7 @@ An embedding sink receives the live key
 in its header at once: the host owns those bytes. Keep finished tapes private
 all the same; they hold everything the program read.
 
-Format **v15** records a registered host callback that raises as
+Since v15, the writer records a registered host callback that raises as
 `N <stream_id> <name>=!["kind","message",payload,line,"diagnostic"]`. The leading `!`
 distinguishes a raise from any returned value. The list uses the usual
 value encoding and continuation framing. The payload is the saved catch

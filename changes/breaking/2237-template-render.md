@@ -1,1 +1,3 @@
-- `lib/template.eigs` renames its single-value helper `fill` to `template_fill`, so `load_file of "lib/template.eigs"` no longer replaces the builtin `fill`. Callers of `template.fill` must switch to `template.template_fill`. Rendering also no longer stops after 100,000 placeholders (#2237).
+- The template helper now lives in `tests/fixtures/template.eigs`. Its single-value
+  helper is `template_fill`, so loading the fixture leaves the builtin `fill` intact.
+  Rendering continues past 100,000 placeholders (#2237).

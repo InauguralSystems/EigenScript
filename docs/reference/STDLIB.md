@@ -12,6 +12,26 @@ functions**. Its module tables are the gate: `tools/stdlib_index_check.sh`
 > can't find something here, it is almost certainly a builtin: check
 > BUILTINS.md.
 
+## Retired modules
+
+The following helpers are no longer installed. These paths are for readers
+maintaining a copy of the repository helpers. Check `eigenscript --api`
+for the modules available in your installation.
+
+- `tests/fixtures/url.eigs` contains the former HTTP query helper.
+  `parse_query` takes the text after `?`, decodes percent escapes and `+`
+  in both names and values, skips empty fields and preserves empty names.
+  Malformed escapes raise `value`. The Base64 codecs are in
+  `tests/fixtures/base64.eigs`.
+- In `tests/fixtures/template.eigs`, use `template_fill` for one substitution.
+  Rendering continues past 100,000 placeholders. In the same directory,
+  `config.eigs` rejects empty or unterminated INI section headers and
+  `log.eigs` rejects unknown levels in `log_level` and `log_msg`.
+- In `examples/support/io.eigs`, a trailing newline adds no extra element
+  to `read_lines`. The BCD and checksum examples use helpers in that directory.
+- The queue and stack in `bench/queue/queue.eigs` mutate in place. Pop
+  results contain the same structure. The priority queue is a stable min-heap.
+
 ## Finding Things — "I need to..." → module
 
 Check this table **before hand-rolling.** The library is broad; the failure
@@ -2280,7 +2300,7 @@ Numerical differentiation, integration (trapezoidal/Simpson/Monte Carlo), root f
 | `integrate_simpson` | `integrate_simpson of [f, a, b, n]` | Simpson's 1/3 rule (n must be even) |
 | `integrate_midpoint` | `integrate_midpoint of [f, a, b, n]` | midpoint rule |
 | `integrate_monte_carlo` | `integrate_monte_carlo of [f, a, b, n]` | Monte Carlo integration |
-| `bisection` | `bisection of [f, a, b, tol]` | find x where f(x)=0 in [a,b] |
+| `bisection` | `bisection of [f, a, b, tol]` | Accept either bound order. Return an endpoint when its residual is below tolerance. Otherwise raise if the endpoint values have the same sign. |
 | `newton_raphson` | `newton_raphson of [f, df, x0, tol, max_iter]` | Newton's method x_{n+1} = x_n - f(x_n)/f'(x_n) |
 | `secant_method` | `secant_method of [f, x0, x1, tol, max_iter]` | derivative-free root finding |
 | `euler_method` | `euler_method of [f, y0, t0, t1, n]` | solve y' = f(t, y) from t0 to t1 with n steps |

@@ -1,1 +1,1 @@
-- Programs that treated the synthetic empty element from `read_lines` as a real line must stop expecting it when a file ends with a newline (#2248).
+- In `examples/support/io.eigs`, `read_lines` no longer appends a synthetic empty element for a final newline (#2248).

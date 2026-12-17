@@ -795,9 +795,11 @@ and decimal arithmetic remain library needs rather than additional core kinds.
   ```
 
   Buffer kernels such as `matmul` may retain raw non-finite work data.
-  Scalar buffer extraction and reductions keep their declared finite-only
-  readers and refuse stored non-finite cells with `value` in every strict
-  mode (R1.6z-D1). Structural equality, including observer snapshots,
+  Indexing and `buf_get` return infinities and canonicalize NaNs without
+  changing the stored bits, even with `EIGS_STRICT=1`. Use `buf_get_bits`
+  for the payload. Reductions such as `sum` perform IEEE arithmetic and
+  trap non-finite results when strict arithmetic is enabled.
+  Structural equality, including observer snapshots,
   compares stored IEEE values: NaN is unequal to itself, also through
   container structure, without mutation, errors or math-flag writes.
 - **Floating arithmetic is not associative.** `(1e300 * 1e300) / 1e300`

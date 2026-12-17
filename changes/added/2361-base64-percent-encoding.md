@@ -1,1 +1,1 @@
-- Added `lib/base64.eigs` for padded standard and URL-safe Base64, and `lib/url.eigs` for percent encoding, query strings and form data.
+- Added test fixtures at `tests/fixtures/base64.eigs` for padded standard and URL-safe Base64, and `tests/fixtures/url.eigs` for percent encoding, query strings and form data.
