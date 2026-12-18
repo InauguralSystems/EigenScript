@@ -331,6 +331,10 @@ int main(int argc, char **argv) {
         fprintf(stderr, "%s\n", hash_error);
         return 1;
     }
+    /* The pin is parsed into the process key above. Drop it from the
+     * environment so the script cannot read it (env_get) and a child
+     * process draws its own random key instead of inheriting the pin. */
+    unsetenv("EIGS_HASH_KEY");
     if (eigs_hash_key_ensure() != 0) {
         fprintf(stderr, "eigenscript: cannot initialize hashing: no entropy from /dev/urandom\n");
         return 1;

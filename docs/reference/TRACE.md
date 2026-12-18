@@ -864,6 +864,9 @@ freestanding profile, which has no OS entropy, requires that (#3112). The
 same key places names in environments and module namespaces.
 For measurement only, the CLI accepts `EIGS_HASH_KEY` in the same format
 as the header. Never set it for services accepting untrusted keys.
+The CLI removes the variable from its environment once it has read it, so
+the script cannot read the pin with `env_get` and a child process draws its
+own random key (#3183).
 `EIGS_REPLAY` preflights the tape before CLI state creation and takes the
 process key from its first header, overriding a valid environment key.
 This fixes compiler and name table placement for the life of the process.
