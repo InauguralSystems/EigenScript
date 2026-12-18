@@ -153,7 +153,7 @@ can pass. The release gate measures indexing and `len of` in separate loops with
 ## The observer overhead, measured
 
 `observed_loop` and `unobserved_loop` contain the same arithmetic, with the
-second spelling the loop inside `unobserved:`. On main at `6ec0ce67` (GCC 14.2, Valgrind 3.24, Linux x86-64), Callgrind n=5
+second spelling the loop inside `unobserved:`. On main at c1624d3b (GCC 13.3, Valgrind 3.26.0.codspeed7, Linux x86-64; command below), Callgrind n=5
 versus n=5 runs were byte-for-byte stable within each arm; the medians are
 below. The observer gate shipped in #915 on 2026-08-23, but that change alone
 did not make this workload's overhead negligible: read-free assignments still
@@ -167,8 +167,8 @@ negative difference is fixed instruction-layout noise, not observer cost).
 <!-- observer-ir:start -->
 | workload | Callgrind median `Ir` (n=5) | Cachegrind baseline `Ir` |
 |---|---:|---:|
-| `observed_loop` | 37,409,560 | 37,712,513 |
-| `unobserved_loop` | 37,419,228 | 37,722,253 |
+| `observed_loop` | 40,679,618 | 40,982,045 |
+| `unobserved_loop` | 40,691,864 | 40,994,215 |
 | observed overhead | -0.03% | -0.03% |
 
 There remains one narrow use for `unobserved:`. The gate deliberately stays
@@ -178,9 +178,9 @@ Callgrind n=5 medians are:
 
 | workload | Callgrind median `Ir` (n=5) |
 |---|---:|
-| `conservative_observed_loop` | 54,525,619 |
-| `conservative_unobserved_loop` | 52,950,728 |
-| instruction reduction | 2.9% |
+| `conservative_observed_loop` | 59,602,647 |
+| `conservative_unobserved_loop` | 58,196,362 |
+| instruction reduction | 2.4% |
 
 Use the keyword only when profiling identifies observer bookkeeping in such a
 conservatively gated program; it is not a default hot-loop optimization.
@@ -189,7 +189,17 @@ conservatively gated program; it is not a default hot-loop optimization.
 Both tables are generated from the twenty raw results in
 `bench/observer_callgrind.txt`; run
 `python3 tools/performance_observer_docs.py --update` after deliberately
-re-measuring all four arms. The suite requires exactly five measurements per
+re-measuring all four arms. Each row is one run from the repository root of
+
+```sh
+env -i PATH=/usr/bin:/bin EIGS_HASH_KEY=0123456789abcdef0123456789abcdef \
+  valgrind --tool=callgrind --callgrind-out-file=/dev/null src/eigenscript bench/<arm>.eigs \
+  2>&1 | grep Collected
+```
+
+The fixed key, the empty environment and the pipe make a row byte-identical
+on rerun in the same checkout; another spelling of the binary path moves
+it by up to about 560 instructions, and output sent to `/dev/null` by 60. The suite requires exactly five measurements per
 arm, checks the generated medians, and publishes the two corresponding values
 and derived overhead from the local Cachegrind regression baseline in the table.
 Its self-test independently changes a Callgrind measurement and a
