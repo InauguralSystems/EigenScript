@@ -2,6 +2,8 @@
 
 Before each release, the documentation and configuration that changed since the previous release are reviewed. Then the released state means what it says. One record per version, `vX.Y.Z.md`, is committed in the cut PR. The Release workflow (`.github/workflows/release.yml`) refuses to tag a version without its record.
 
+The records are listed in [`docs/release-reviews/` on GitHub](https://github.com/InauguralSystems/EigenScript/tree/main/docs/release-reviews/). The documentation map links this page rather than each record, because a cut PR may change only the record, `CHANGELOG.md`, `VERSION` and the consumed fragments (#3202).
+
 ## What the review covers
 
 Over the range `<previous-tag>..<candidate>`:
