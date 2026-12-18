@@ -107,10 +107,6 @@ static void alloc_stats_init(void) {
 
 /* Initialization publishes the immutable limit with the stats flag.
  * No allocation or error reporting while holding the accounting lock. */
-int eigs_heap_exceeds(size_t growth) {
-    return eigs_heap_exceeds_ex(growth, 0);
-}
-
 /* With use_room, a thread in recovery measures against its room instead of
  * the limit: a handler's own growth request within the room is allowed
  * like the small allocations around it (#3070). */

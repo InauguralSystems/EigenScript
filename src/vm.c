@@ -48,14 +48,6 @@ int vm_sandbox_work_charge(uint64_t amount) {
     return 1;
 }
 
-/* Arithmetic is defined on IEEE float payloads, unlike finite-required
- * host arguments. Callers prove both values are numeric before promoting. */
-static inline double vm_number_f64(const Value *v, const char *who) {
-    EigsNum n = { .is_int = 0, .value = { .f64 = 0.0 } };
-    if (!eigs_number_read(v, &n, who)) return 0.0;
-    return n.is_int ? (double)n.value.i64 : n.value.f64;
-}
-
 /* #1758 N4: floor modulo. Avoid a - floor(a/b)*b: a/b can overflow or
  * round across an integer boundary. As in Lua's luai_nummod, correct fmod's
  * truncating remainder to have the divisor's sign. The executor uses only
