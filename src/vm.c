@@ -5097,8 +5097,8 @@ vm_budget_dispatch:
         /* History stamping needs the current line whether or not a tape
          * is open — a plain global store is far cheaper than the call
          * (17.8M calls per 500k DMG-shaped steps before this change).
-         * #297: skip under MT — the global is shared, history/replay is a
-         * single-threaded feature, and the error line is carried per-thread by
+         * Skip this history stamp during multithreaded dispatch. Errors
+         * in a live frame already have the executing thread's line in
          * g_vm.current_line above. (The hot single-threaded path is unchanged:
          * one predicted branch on an already-cached flag.) */
         if (!g_vm_multithreaded) trace_current_line_store(line);
@@ -5465,13 +5465,13 @@ static Value *vm_execute_common(EigsChunk *chunk, Env *env, int call_argc) {
     /* #1434: native code that runs interpreted code (a builtin's callback,
      * an embedder's eval, the AOT) gets back the line it entered with, on
      * every exit. The callee's OP_LINEs overwrite both the VM line and the
-     * process-global trace stamp, and #1424's ret_line restore covers only a
+     * per-thread trace stamp, and #1424's ret_line restore covers only a
      * RETURN: a chunk that error-halts (sandbox_run swallows the error and the
      * caller's expression raises next) left the VM line on the callee's line,
      * and nothing restored the trace stamp, which is the line an embedder or
      * an AOT binary with no live frame raises at (vm_current_line) and files
-     * its stores under (prev_record_assign). The trace store is skipped under
-     * MT, as at OP_LINE (#297). */
+     * its stores under (prev_record_assign). An eval can start stamping lines,
+     * then spawn a worker. Restore the caller's stamp even on that exit. */
     int entry_vm_line    = g_vm.current_line;
     /* With a VM frame live the VM line is the caller's line: #1424 restores it
      * on RETURN, the trace stamp it does not, so after `mk of k` returned the
@@ -5492,8 +5492,8 @@ static Value *vm_execute_common(EigsChunk *chunk, Env *env, int call_argc) {
      * on this thread must not raise for it. */
     if (outermost) eigs_current->heap_hard_crossed = 0;
     g_vm.current_line = entry_vm_line;
+    trace_current_line_store(entry_trace_line);
     if (!g_vm_multithreaded) {
-        trace_current_line_store(entry_trace_line);
         /* The tape tools (eigs step, eigsdap) file an assignment under the
          * last L record before it, live history under the stamp: put the
          * restored line on the tape too, or a store the caller makes next

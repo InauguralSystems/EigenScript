@@ -800,12 +800,16 @@ keeps does not change that. If a script calls a host function from a
   zero, and both string queries return `NULL`, with the same error.
   Output lengths and success flags are zero. `eigs_value_retain` and
   `eigs_value_release` manage references without granting access.
+- `eigs_value_list_get` and `eigs_value_dict_get` check ownership before
+  container type. A foreign dict passed to the list getter or a foreign
+  list passed to the dict getter returns `NULL` with the owner error.
+  A wrong-type local container still returns `NULL` without a new error.
 - `eigs_get_global` reads a binding like a script does, so a worker gets
   `NULL` and the owner error for another thread's ordinary container,
   even with an error already pending. A successful read of script `null`
   returns a counted value and preserves the pending error.
 
-For a channel handle or module namespace, a binding read or callback
+For a channel, thread or store handle or a module namespace, a binding read or callback
 return builds the worker's own view. Passing the original host pointer
 directly to `eigs_value_type`, `eigs_set_global` or
 `eigs_trace_record_nondet` still raises the dict owner error. These calls

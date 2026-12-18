@@ -611,6 +611,26 @@ static EigsValue *raise_probe(EigsValue *arg) {
     }
 }
 
+static int pending_inner_calls, pending_outer_calls;
+static EigsValue *pending_inner(EigsValue *arg) {
+    (void)arg;
+    pending_inner_calls++;
+    (void)eigs_value_buffer_get(NULL, 0);
+    /* Nested dispatch skips automatic recording. Exercise the producer
+     * seam too: the depth guard must suppress this explicit raise. */
+    trace_host_raise("pending_inner");
+    return eigs_value_new_num(91);
+}
+
+static EigsValue *pending_outer(EigsValue *arg) {
+    (void)arg;
+    pending_outer_calls++;
+    EigsValue *v = eigs_eval_string("pending_inner of null");
+    CHECK(!v && eigs_has_error(), "inner raise discards its return value");
+    eigs_value_release(v);
+    return eigs_value_new_num(92);
+}
+
 static int flaky_calls;
 static EigsValue *flaky(EigsValue *arg) {
     (void)arg;
@@ -752,6 +772,20 @@ static EigsValue *g_conf_held, *conf_dict, *conf_buffer;
 
 static EigsValue *conf_channel, *conf_module, *conf_bytes, *conf_builder;
 
+static EigsValue *conf_thread, *conf_store;
+
+static EigsValue *conf_handle(EigsValue *arg) {
+    EigsValue *v = eigs_value_as_bool(arg) ? conf_thread : conf_store;
+    eigs_value_retain(v);
+    return v;
+}
+
+/* Inspect the callback result before a second binding read can rebuild it. */
+static EigsValue *conf_check_handle(EigsValue *v) {
+    return eigs_value_new_bool(v && v != conf_thread && v != conf_store &&
+                               eigs_value_type(v) == EIGS_TYPE_DICT && !eigs_has_error());
+}
+
 static EigsValue *conf_view(EigsValue *arg) {
     EigsValue *v = eigs_value_as_bool(arg) ? conf_channel : conf_module;
     eigs_value_retain(v);
@@ -803,6 +837,10 @@ static EigsValue *conf_access(EigsValue *arg) {
     OWNER_ROW("list", eigs_value_list_len(g_conf_held) == 0);
     OWNER_ROW("list", (item = eigs_value_list_get(g_conf_held, 0)) == NULL);
     eigs_value_release(item);
+    OWNER_ROW("dict", (item = eigs_value_list_get(conf_dict, 0)) == NULL);
+    eigs_value_release(item);
+    OWNER_ROW("list", (item = eigs_value_dict_get(g_conf_held, "k")) == NULL);
+    eigs_value_release(item);
     OWNER_ROW("list", eigs_value_list_append(g_conf_held, one) == -1);
     OWNER_ROW("list", eigs_value_list_append(list, g_conf_held) == -1);
     OWNER_ROW("dict", (item = eigs_value_dict_get(conf_dict, "k")) == NULL);
@@ -833,7 +871,19 @@ static EigsValue *conf_access(EigsValue *arg) {
     OWNER_ROW("dict", eigs_value_type(conf_module) == EIGS_TYPE_NULL);
     OWNER_ROW("dict", eigs_set_global("conf_target", conf_module) == -1);
     OWNER_ROW("dict", (eigs_trace_record_nondet("probe_rec", conf_module), 1));
+    OWNER_ROW("dict", eigs_value_type(conf_thread) == EIGS_TYPE_NULL);
+    OWNER_ROW("dict", eigs_value_type(conf_store) == EIGS_TYPE_NULL);
 #undef OWNER_ROW
+    item = eigs_get_global("conf_thread");
+    CHECK(item && item != conf_thread && eigs_value_type(item) == EIGS_TYPE_DICT &&
+          !eigs_has_error(), "thread binding yields a local view");
+    CHECK(!eigs_set_global("thread_view", item), "publish worker thread view");
+    eigs_value_release(item);
+    item = eigs_get_global("conf_store");
+    CHECK(item && item != conf_store && eigs_value_type(item) == EIGS_TYPE_DICT &&
+          !eigs_has_error(), "store binding yields a local view");
+    CHECK(!eigs_set_global("store_view", item), "publish worker store view");
+    eigs_value_release(item);
     item = eigs_get_global("conf_channel");
     CHECK(item && item != conf_channel && eigs_value_type(item) == EIGS_TYPE_DICT &&
           !eigs_has_error(), "channel binding yields a local view");
@@ -883,7 +933,46 @@ static void conf_test_access(void) {
     eigs_value_release(seed);
     eigs_register_function_live("conf_access", conf_access);
     eigs_register_function_live("conf_record", conf_record);
-    eigs_value_release(eigs_eval_string("thread_join of (spawn of [conf_access, null])"));
+    /* store_open creates a new database only when the path is absent. */
+    char dir[] = "/tmp/eigs-views-XXXXXX";
+    if (!mkdtemp(dir)) {
+        CHECK(0, "reserve private store directory");
+        return;
+    }
+    char path[128];
+    snprintf(path, sizeof path, "%s/data.store", dir);
+    char program[256];
+    snprintf(program, sizeof program,
+             "define conf_result() as:\n    return 23\n"
+             "conf_thread is spawn of conf_result\n"
+             "conf_store is store_open of \"%s\"\n", path);
+    int caller_line = trace_current_line_load();
+    eigs_value_release(eigs_eval_string(program));
+    CHECK(trace_current_line_load() == caller_line,
+          "spawning a worker restores the native caller's line");
+    conf_thread = eigs_get_global("conf_thread");
+    conf_store = eigs_get_global("conf_store");
+    CHECK(conf_thread && conf_store && !eigs_has_error(), "seed thread and store handles");
+    eigs_register_function_live("conf_handle", conf_handle);
+    eigs_register_function_live("conf_check_handle", conf_check_handle);
+    EigsValue *views = eigs_eval_string(
+        "define conf_resources(x) as:\n"
+        "    conf_access of x\n"
+        "    assert of (conf_check_handle of (conf_handle of true))\n"
+        "    assert of (conf_check_handle of (conf_handle of false))\n"
+        "    assert of (thread_view._handle_id == (conf_handle of true)._handle_id)\n"
+        "    assert of ((store_count of [store_view, \"items\"]) == 0)\n"
+        "    assert of ((store_count of [conf_handle of false, \"items\"]) == 0)\n"
+        "    return thread_join of (conf_handle of true)\n"
+        "thread_join of (spawn of [conf_resources, null])");
+    CHECK(views && eigs_value_is_int(views) && eigs_value_as_int(views, NULL) == 23 &&
+          !eigs_has_error(),
+          "worker can use thread and store views");
+    eigs_value_release(views);
+    eigs_value_release(eigs_eval_string("store_close of conf_store"));
+    CHECK(!unlink(path) && !rmdir(dir), "remove worker store fixture");
+    eigs_value_release(conf_thread);
+    eigs_value_release(conf_store);
     CHECK(!eigs_has_error(), "worker checked foreign handles");
     EigsValue *v = eigs_get_global("conf_published");
     CHECK(!v && eigs_last_error_message() &&
@@ -2056,6 +2145,40 @@ int main(void) {
         eigs_set_replay_tape(NULL, 0, 0);
         g_tape_len = 0;
     }
+
+    eigs_register_function("pending_inner", pending_inner);
+    eigs_register_function("pending_outer", pending_outer);
+    eigs_trace_declare_kind("pending_inner", EIGS_KIND(EIGS_TYPE_NUM));
+    eigs_trace_declare_kind("pending_outer", EIGS_KIND(EIGS_TYPE_NUM));
+    g_tape_len = 0;
+    for (int replay = 0; replay < 2; replay++) {
+        if (replay)
+            CHECK(eigs_set_replay_tape(g_tape, g_tape_len, 1), "strict nested callback replay");
+        else
+            eigs_set_trace_sink(tape_sink, NULL);
+        r = eigs_eval_string(
+            "define pending_probe() as:\n"
+            "    try:\n"
+            "        return pending_outer of null\n"
+            "    catch e:\n"
+            "        return e.kind + \": \" + e.message\n"
+            "pending_probe of null");
+        if (!replay) eigs_set_trace_sink(NULL, NULL);
+        const char *msg = r ? eigs_value_as_string(r) : NULL;
+        CHECK(msg && !strcmp(msg, "type_mismatch: eigs_value_buffer_get: expected a buffer") &&
+              !eigs_has_error(), "script catches the inner error instead of either value");
+        eigs_value_release(r);
+        CHECK(pending_outer_calls == 1 && pending_inner_calls == 1,
+              "strict replay skips both callbacks");
+        CHECK(g_tape_len < sizeof g_tape, "nested callback tape fits");
+        g_tape[g_tape_len < sizeof g_tape ? g_tape_len : sizeof g_tape - 1] = 0;
+        const char *record = strstr(g_tape, "N 0 ");
+        CHECK(record && record == strstr(g_tape, "N 0 pending_outer=!") &&
+              !strstr(record + 1, "N 0 ") && !strstr(g_tape, "pending_inner="),
+              "only the outer callback records a single raise");
+    }
+    CHECK(eigs_set_replay_tape(NULL, 0, 0), "clear nested callback tape");
+    g_tape_len = 0;
 
     eigs_register_function("flaky", flaky);
     eigs_trace_declare_kind("flaky", EIGS_KIND(EIGS_TYPE_NUM));
