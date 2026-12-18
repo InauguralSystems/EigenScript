@@ -219,7 +219,9 @@ is present. Never set a fixed key for services accepting untrusted keys.
   requests cross before the raise. A request past it, or one made outside
   any frame (startup, a host outside evaluation), takes the out-of-memory
   path (status 71), because the allocator cannot unwind native code
-  there. Optional storage declines rather than use the second 8 MiB. Operations whose result grows with their input charge it before
+  there. While another thread's source unit is open (above), a
+  non-compiling thread's request within limit + 16 MiB completes with no
+  raise, inside a frame or not. Optional storage declines rather than use the second 8 MiB. Operations whose result grows with their input charge it before
   copying where they can: `join`, `regex_match` (all captures),
   `read_bytes_buf` (input plus double cells), the source copy for `eval`,
   and the copies made by `send`,
