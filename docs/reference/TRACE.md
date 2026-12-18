@@ -858,11 +858,16 @@ single-threaded reading of the staging buffer's capacity before and after
 ## Format Versioning (#411)
 
 Format **v16** requires a 32-digit lowercase hexadecimal dictionary key in
-each V header. Hosted runs draw one 128-bit key per process from the OS; an
+each V header. Hosted runs normally draw one 128-bit key per process from the OS. An
 embedding host may supply it first with `eigs_set_hash_key`, and the
 freestanding profile, which has no OS entropy, requires that (#3112). The
 same key places names in environments and module namespaces.
-Replay restores the session key for newly created dictionaries. Existing
+For measurement only, the CLI accepts `EIGS_HASH_KEY` in the same format
+as the header. Never set it for services accepting untrusted keys.
+`EIGS_REPLAY` preflights the tape before CLI state creation and takes the
+process key from its first header, overriding a valid environment key.
+This fixes compiler and name table placement for the life of the process.
+Replay restores each session key for newly created dictionaries. Existing
 dictionaries keep their indexes across embedded session changes.
 The key controls lookup placement only. Iteration, printing and JSON
 encoding follow insertion order, so replay is exact under any key.

@@ -1645,10 +1645,9 @@ static void emit_header(void) {
     dict_hash_snapshot(key);
 #if !EIGENSCRIPT_FREESTANDING
     if (g_key_defer && g_trace_fp) {
-        /* Replay is exact under any key (it only places buckets), so a tape
-         * whose process died before trace_shutdown still replays. Only the
-         * first header, at offset 0, is patched at close; the CLI writes
-         * no other. */
+        /* Keep the live process key out of the readable file. Only the
+         * first header, at offset 0, is patched at close. A missing end
+         * record makes replay reject an interrupted session. */
         if (!g_key_deferred && g_trace_bytes == 0 && g_out_len == 0) {
             memcpy(g_key_value, key, sizeof g_key_value);
             int key_at = snprintf(NULL, 0, "V %d %s ", format,
@@ -2400,12 +2399,12 @@ failed: {
 }
 #endif
 
-static void trace_replay_init(void) {
+static ReplayContext *replay_open_file(void) {
 #if EIGENSCRIPT_FREESTANDING
-    return;
+    return NULL;
 #else
     const char *path = getenv("EIGS_REPLAY");
-    if (!path || !*path) return;
+    if (!path || !*path) return NULL;
     ReplayContext *ctx = tape_zero(sizeof(*ctx));
     ctx->file = fopen(path, "r");
     if (!ctx->file) {
@@ -2423,6 +2422,25 @@ static void trace_replay_init(void) {
         replay_context_free(ctx);
         _exit(3);
     }
+    return ctx;
+#endif
+}
+
+/* The CLI needs the immutable process key before even the first state.
+ * Transfer the validated reader itself so a pipe is consumed only once. */
+static ReplayContext *cli_replay;
+
+int trace_cli_replay_key(uint64_t key[2]) {
+    cli_replay = replay_open_file();
+    if (!cli_replay) return 0;
+    memcpy(key, cli_replay->session_key, sizeof cli_replay->session_key);
+    return 1;
+}
+
+static void trace_replay_init(void) {
+    ReplayContext *ctx = cli_replay ? cli_replay : replay_open_file();
+    cli_replay = NULL;
+    if (!ctx) return;
     tape_lock();
     replay_note_owner(ctx);
     g_replay_file = ctx;
@@ -2431,7 +2449,6 @@ static void trace_replay_init(void) {
     dict_hash_replay(g_replay_active ? g_replay_active->session_key : NULL);
     replay_enabled_store(1);
     tape_unlock();
-#endif
 }
 
 static void replay_finish_file_locked(ReplayContext *ctx);

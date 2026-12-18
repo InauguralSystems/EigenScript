@@ -47,6 +47,53 @@ cleanup() {
     rm -rf "$WORK"
 }
 trap cleanup EXIT
+unset EIGS_HASH_KEY EIGS_REPLAY EIGS_TRACE
+
+# Read the patched header only after normal shutdown. A fixed constant
+# independent of the supplied value must not pass the measurement test.
+fixture="$TESTS_DIR/test_dict.eigs"
+fixed=0123456789abcdef0011223344556677
+record_key() {
+    EIGS_TRACE="$WORK/key.tape" "$EIGS" "$fixture" >/dev/null || return 1
+    awk 'NR == 1 && $1 == "V" {print $4}' "$WORK/key.tape"
+}
+if first=$(record_key) && second=$(record_key) &&
+   [[ $first =~ ^[0-9a-f]{32}$ && $second =~ ^[0-9a-f]{32}$ && $first != "$second" ]]; then
+    ok "unset runs draw distinct process keys"
+else
+    fail "unset process keys"
+fi
+if actual=$(EIGS_HASH_KEY="$fixed" record_key) && [ "$actual" = "$fixed" ]; then
+    ok "record the requested process key"
+else
+    fail "fixed process key"
+fi
+for invalid in '' abc "${fixed}0" "${fixed%?}g"; do
+    EIGS_HASH_KEY="$invalid" "$EIGS" "$fixture" >"$WORK/out" 2>"$WORK/err"; rc=$?
+    if [ "$rc" = 1 ] && [ ! -s "$WORK/out" ] && grep -q EIGS_HASH_KEY "$WORK/err"; then
+        ok "reject malformed hash key before execution"
+    else
+        fail "malformed hash key"
+    fi
+done
+
+# ASan reserves shadow memory incompatible with Valgrind.
+if command -v valgrind >/dev/null && ! grep -aq __asan_init "$EIGS"; then
+    equal_ir() {
+        local trial count previous=
+        for trial in 1 2 3 4 5; do
+            valgrind --tool=cachegrind --cache-sim=no --log-file="$WORK/log" \
+                --cachegrind-out-file="$WORK/cg" "$EIGS" "$fixture" >/dev/null || return 1
+            count=$(awk '$1 == "summary:" {print $2}' "$WORK/cg")
+            [[ $count =~ ^[1-9][0-9]*$ && ( -z $previous || $previous == "$count" ) ]] || return 1
+            previous=$count
+        done
+    }
+    if EIGS_HASH_KEY="$fixed" equal_ir; then ok "fixed key Ir"; else fail "fixed key Ir"; fi
+    if EIGS_REPLAY="$WORK/key.tape" equal_ir; then ok "replay Ir"; else fail "replay Ir"; fi
+else
+    echo "  SKIP: instruction counts require Cachegrind and a non-ASan binary"
+fi
 
 # shellcheck disable=SC2086  # WERROR_FLAGS is a flag list
 if ! "$CC" ${WERROR_FLAGS:-} -O2 -o "$WORK/fnv_collide" "$TESTS_DIR/fnv_collide.c" 2> "$WORK/cc.err"; then
