@@ -1,1 +1,1 @@
-tools/docs_claims_check.sh | timeout 300 bash tools/docs_claims_check.sh --selftest | [{"pattern":"^SELFTEST: 47 case\\(s\\) run, 47 passed, 0 failed$","count":1}] | requires: none
+tools/docs_claims_check.sh | timeout 300 bash tools/docs_claims_check.sh --selftest | [{"pattern":"^SELFTEST: 51 case\\(s\\) run, 51 passed, 0 failed$","count":1}] | requires: none

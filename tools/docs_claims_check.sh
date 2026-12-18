@@ -732,8 +732,20 @@ def selftest():
                  'RED: docs/release-reviews/v9.9.9-draft.md: missing from docs/README.md'),
                 ('release-record-elsewhere', 'docs/design/v9.9.9.md',
                  'RED: docs/design/v9.9.9.md: missing from docs/README.md'),
+                # A record name as a prefix or inside a deeper path, and the
+                # wrong number of version parts: the match is the whole path.
+                ('release-record-prefix', 'docs/release-reviews/v9.9.9.md.md',
+                 'RED: docs/release-reviews/v9.9.9.md.md: missing from docs/README.md'),
+                ('release-record-nested', 'docs/guide/release-reviews/v9.9.9.md',
+                 'RED: docs/guide/release-reviews/v9.9.9.md: missing from docs/README.md'),
+                ('release-record-two-parts', 'docs/release-reviews/v9.9.md',
+                 'RED: docs/release-reviews/v9.9.md: missing from docs/README.md'),
+                ('release-record-four-parts', 'docs/release-reviews/v9.9.9.9.md',
+                 'RED: docs/release-reviews/v9.9.9.9.md: missing from docs/README.md'),
             ]:
                 page = tree / rel
+                made = not page.parent.exists()
+                page.parent.mkdir(parents=True, exist_ok=True)
                 page.write_text('Range: v9.9.8..' + '0' * 40 + '\nVerdict: clean\n')
                 result = gate()
                 seen = [line for line in result.stdout.splitlines() if line.startswith('RED:')]
@@ -744,6 +756,8 @@ def selftest():
                 if not ok:
                     print('\n'.join(seen))
                 page.unlink()
+                if made:
+                    page.parent.rmdir()
             def removed_case(name, file, plant, should_red):
                 nonlocal passed
                 p = tree / file
@@ -942,8 +956,8 @@ def selftest():
             print(f'SELFTEST: declared-set: {"PASS" if ok else "FAIL"}')
             print('\n'.join(x for x in result.stdout.splitlines()
                             if x.startswith('RED: docs/reference/PREDICATES.md')))
-            print(f'SELFTEST: 47 case(s) run, {passed} passed, {47-passed} failed')
-            return 0 if passed == 47 else 1
+            print(f'SELFTEST: 51 case(s) run, {passed} passed, {51-passed} failed')
+            return 0 if passed == 51 else 1
     finally:
         signal.signal(signal.SIGTERM, previous)
 
