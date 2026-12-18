@@ -68,6 +68,7 @@ Build, test and maintain the implementation.
 - [release-reviews/README.md](release-reviews/README.md)
 - [release-reviews/v0.47.0.md](release-reviews/v0.47.0.md)
 - [release-reviews/v0.48.0.md](release-reviews/v0.48.0.md)
+- [release-reviews/v0.49.0.md](release-reviews/v0.49.0.md)
 
 ## Editor support
 
