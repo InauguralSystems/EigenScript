@@ -965,7 +965,8 @@ static void conf_test_access(void) {
         "    assert of ((store_count of [conf_handle of false, \"items\"]) == 0)\n"
         "    return thread_join of (conf_handle of true)\n"
         "thread_join of (spawn of [conf_resources, null])");
-    CHECK(views && eigs_value_as_num(views) == 23 && !eigs_has_error(),
+    CHECK(views && eigs_value_is_int(views) && eigs_value_as_int(views, NULL) == 23 &&
+          !eigs_has_error(),
           "worker can use thread and store views");
     eigs_value_release(views);
     eigs_value_release(eigs_eval_string("store_close of conf_store"));
