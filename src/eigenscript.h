@@ -1483,6 +1483,9 @@ struct EigsThread {
      * eigs_heap_front_unit_begin). Written only by its own thread, under
      * the accounting lock. */
     int                  heap_front_unit;
+    /* Net tracked bytes this thread allocated inside its open unit. */
+    int64_t              heap_unit_bytes;
+    int64_t              heap_unit_reserved;
     size_t               sandbox_byte_max;   /* 0 = no budget */
     /* #965 (fix5): sticky run-level sandbox POLICY refusal, distinct from the
      * catch-clearable g_has_error flag and from sandbox_error_latched (which
@@ -1947,8 +1950,9 @@ int eigs_heap_exceeds_ex(size_t growth, int use_room);
 void eigs_heap_arm_recovery(void);
 /* #3182: a source unit being prepared (tokens, tree and bytecode) by
  * eval, load_file, import or sandbox_run. Its storage is transient and
- * bounded by the front end's own stop level, so a crossing it causes is
- * not delivered to other threads (eigs_heap_crossing_exceeds). Use
+ * bounded by the front end's own stop level, so the bytes allocated in
+ * it are left out of the total other threads are measured against
+ * (eigs_heap_crossing_exceeds, heap_reserve). Use
  * EIGS_HEAP_FRONT_UNIT() around the preparation: it ends at scope exit,
  * after the caller has released the unit's storage, or earlier at an
  * explicit eigs_heap_front_unit_end() before the unit runs. */

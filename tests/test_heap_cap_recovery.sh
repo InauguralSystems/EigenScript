@@ -740,6 +740,69 @@ EIGS
     done
 done
 
+# #3182 (review): the rows above must not exempt a thread's OWN growth.
+# Sixteen workers keep small evals open while one worker grows its own
+# list inside a try: it must be raised at the limit and catch it, not run
+# megabytes past it because some other thread has a unit open (the
+# exempted build peaked 10.3 to 14.7 MB here; this one about 9.1 MB).
+cat > "$d/grower.eigs" <<'EIGS'
+ready is channel of 16
+stop is channel of 64
+define worker(arg) as:
+    send of [ready, 1]
+    going is 1
+    loop while going:
+        try:
+            eval of "y is 1"
+            r is try_recv of stop
+            if r[0]:
+                going is 0
+        catch e:
+            k is 0
+    return "stopped"
+define grower(arg) as:
+    head is []
+    try:
+        loop while true:
+            head is [head, "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"]
+    catch e:
+        head is null
+        return e.kind
+    return "no limit"
+jobs is []
+loop while (len of jobs) < 16:
+    append of [jobs, spawn of [worker, 0]]
+    recv of ready
+g is spawn of [grower, 0]
+try:
+    print of (thread_join of g)
+catch e:
+    print of "join error"
+n is 0
+loop while n < 64:
+    send of [stop, 1]
+    n is n + 1
+for job in jobs:
+    try:
+        thread_join of job
+    catch e:
+        k is 0
+print of "done"
+EIGS
+for run in 1 2 3; do
+    out=$(EIGS_MAX_HEAP=8388608 EIGS_ALLOC_STATS=1 "$bin" "$d/grower.eigs" 2>&1)
+    rc=$?
+    sanitizer_check "$out" "own growth beside open units"
+    peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
+    verdict=$(grep -m1 -x -e limit -e 'no limit' -e 'join error' <<< "$out")
+    echo "own growth beside open units: run=$run rc=$rc verdict=${verdict:-none} peak=${peak:-none} limit=8388608"
+    if [ "$rc" -ne 0 ] || [ "$verdict" != limit ] || [ -z "$peak" ] ||
+       [ "$peak" -gt $((8388608 + 1048576)) ]; then
+        printf 'FAIL: own growth beside open units (rc=%d peak=%s)\n%s\n' "$rc" "$peak" "$out"
+        fail=1
+    fi
+done
+
 # #3145 (review): main's result copy refused at the cap fails main like an
 # uncaught throw, so a task it queued never runs.
 cat > "$d/mainres.eigs" <<EIGS
