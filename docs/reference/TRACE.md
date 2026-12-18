@@ -868,6 +868,10 @@ The CLI overwrites the value in place and removes the variable from its
 environment once it has read it, so the script cannot read the pin with
 `env_get`, a child cannot read it back through the parent's
 `/proc/<pid>/environ`, and a child process draws its own random key (#3183).
+The guarantee covers only the CLI's own environment: a process that
+launched it with the variable set (a shell, `make`, a CI step, or a tool
+such as Valgrind that hands the program a copy of its environment) still
+holds the value, and a child can read that ancestor's environment.
 `EIGS_REPLAY` preflights the tape before CLI state creation and takes the
 process key from its first header, overriding a valid environment key.
 This fixes compiler and name table placement for the life of the process.
