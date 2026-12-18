@@ -2964,7 +2964,9 @@ persistent residual swing: such a sequence tends to a limit, at any
 sampling rate. `report` then reads `improving`, then `moving` until it
 settles within tolerance. For example, x″ = −x − 0.2x′ (ζ = 0.1, about
 8 samples per period) reads 1 `equilibrium`, 10 `improving` and 49
-`moving` over 60 frames. An undamped cycle still reads `oscillating`. Below the convergence band, an inexact raw swing
+`moving` over 60 frames. An undamped cycle reads `oscillating` at about 8 samples per period; sampled
+more finely (about 16 per period) it reads `moving`, and some frames read
+`diverging` (#3180). Below the convergence band, an inexact raw swing
 vetoes settlement when its steps have fixed magnitude or repeat within floating-point noise for
 at least two cycles. Oscillation can still take priority in a report.
 See [PREDICATES.md](PREDICATES.md) for the cited rules and their residuals.
