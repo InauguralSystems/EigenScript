@@ -71,8 +71,13 @@ Value* builtin_match(Value *arg) {
      * dropped groups past 15; a loop CONDITION of `rm_so >= 0` also terminated
      * emission at the first non-participating optional group, deleting every
      * later capture. re_nsub is bounded by POSIX pattern complexity;
-     * xmalloc_array guards the +1 and *sizeof against size_t overflow. */
+     * the offsets and the list must both fit their native sizes. */
     size_t ng = re.re_nsub + 1;
+    if (ng > INT_MAX || !vm_heap_charge(safe_size_mul(ng, sizeof(regmatch_t)))) {
+        regfree(&re);
+        if (!g_has_error) rt_error(EK_LIMIT, 0, "too many regex groups");
+        return make_null();
+    }
     regmatch_t *matches = xmalloc_array(ng, sizeof(regmatch_t));
     if (regexec(&re, str, ng, matches, 0) != 0) {
         free(matches);
@@ -80,8 +85,31 @@ Value* builtin_match(Value *arg) {
         return make_list(0);
     }
 
-    Value *result = make_list(8);
-    for (size_t i = 0; i < ng; i++) {
+    /* Overlapping captures each own their text. Check their combined
+     * footprint while the offsets are live, before making any copies. */
+    if (eigs_heap_capped()) {
+        size_t slots = ng < 8 ? 8 : ng;
+        size_t storage = safe_size_mul(slots, sizeof(EigsSlot));
+        size_t total = storage > SIZE_MAX - sizeof(Value)
+                     ? SIZE_MAX : sizeof(Value) + storage;
+        for (size_t i = 0; i < ng; i++) {
+            if (matches[i].rm_so < 0) continue;
+            size_t len = EIGS_NARROW(size_t, matches[i].rm_eo - matches[i].rm_so);
+            if (total > SIZE_MAX - sizeof(Value) - 1 ||
+                len > SIZE_MAX - total - sizeof(Value) - 1) {
+                total = SIZE_MAX;
+                break;
+            }
+            total += sizeof(Value) + len + 1;
+        }
+        if (!vm_heap_charge(total)) {
+            free(matches);
+            regfree(&re);
+            return make_null();
+        }
+    }
+    Value *result = make_list(EIGS_NARROW(int, ng));
+    for (size_t i = 0; i < ng && !g_has_error; i++) {
         /* POSIX sets rm_so = -1 for a group that didn't participate (e.g. an
          * unmatched optional (x)?). Emit null so positional indexing holds —
          * group n stays at index n — rather than stopping the loop (#629). */
@@ -89,12 +117,8 @@ Value* builtin_match(Value *arg) {
             list_append_owned(result, make_null());
             continue;
         }
-        int len = matches[i].rm_eo - matches[i].rm_so;
-        char *buf = xmalloc(len + 1);
-        memcpy(buf, str + matches[i].rm_so, len);
-        buf[len] = '\0';
-        list_append_owned(result, make_str(buf));
-        free(buf);
+        size_t len = EIGS_NARROW(size_t, matches[i].rm_eo - matches[i].rm_so);
+        list_append_owned(result, make_str_len(str + matches[i].rm_so, len));
     }
     free(matches);
     regfree(&re);
@@ -1155,6 +1179,10 @@ Value* builtin_read_bytes_buf(Value *arg) {
                              EIGS_NARROW(long long, nread), cap, 1);
             return make_null();
         }
+        if (!vm_charge_byte_buffer(nread)) {
+            free(buf);
+            TRACE_NONDET_RECORD("read_bytes_buf", make_null());
+        }
         /* Match the tracked conversion input used for seekable reads. */
         if (nread && eigs_heap_capped()) buf = xrealloc(buf, nread);
         Value *v = xcalloc(1, sizeof(Value));
@@ -1171,6 +1199,10 @@ Value* builtin_read_bytes_buf(Value *arg) {
         fclose(f);
         reader_cap_raise("read_bytes_buf", path->data.str, (long long)len, cap, 1);
         return make_null();
+    }
+    if (!vm_charge_byte_buffer(EIGS_NARROW(size_t, len))) {
+        fclose(f);
+        TRACE_NONDET_RECORD("read_bytes_buf", make_null());
     }
     unsigned char *buf = xmalloc(len);
     if (!buf) { fclose(f); TRACE_NONDET_RECORD("read_bytes_buf", make_null()); }

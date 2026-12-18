@@ -470,7 +470,7 @@ done
 # the scan's tables would pass the bound: the collection is declined and
 # the error is still caught. Before #3145 the allocator exited with status
 # 71 inside the try. (Teardown, which may collect past the bound, is in the
-# peak, so the bound itself is pinned by the regex_match row below.)
+# peak, so a separate retry loop checks the process bound below.)
 cat > "$d/gctab.eigs" <<'EIGS'
 define f(x) as:
     return x
@@ -548,17 +548,19 @@ done <<ROWS
 6291456|$big5|str of s
 5242880|$big4|regex_match of [s, "^(.*)\$"]
 ROWS
-{ printf '%s\n' "$mk"
-  printf 'try:\n    r is task_join of (task_spawn of mk)\n    print of "ok"\ncatch e:\n    print of e.kind\nprint of "after"\n'
-} > "$d/taskres.eigs"
-out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/taskres.eigs" 2>&1)
-rc=$?
-sanitizer_check "$out" "task result past the bound"
-# The task's own uncaught error is reported where it ends (one line).
-if [ "$rc" -ne 0 ] || [ "$(grep -v '^Error <native>:[0-9]*: heap cap exceeded$' <<< "$out")" != $'limit\nafter' ]; then
-    printf 'FAIL: task result past the hard bound (rc=%d)\n%s\n' "$rc" "$out"
-    fail=1
-fi
+for op in 'task_join of (task_spawn of mk)' 'thread_join of (spawn of mk)'; do
+    { printf '%s\n' "$mk"
+      printf 'try:\n    r is %s\n    print of "ok"\ncatch e:\n    print of e.kind\nprint of "after"\n' "$op"
+    } > "$d/taskres.eigs"
+    out=$(EIGS_MAX_HEAP=4194304 "$bin" "$d/taskres.eigs" 2>&1)
+    rc=$?
+    sanitizer_check "$out" "result of $op past the bound"
+    # The worker's own uncaught error is reported where it ends (one line).
+    if [ "$rc" -ne 0 ] || [ "$(sed -E 's/^Error <native>:[0-9]+: heap cap exceeded$/worker error/' <<< "$out")" != $'worker error\nlimit\nafter' ]; then
+        printf 'FAIL: result of %s past the hard bound (rc=%d)\n%s\n' "$op" "$rc" "$out"
+        fail=1
+    fi
+done
 
 # #3145: a front end checks each copy of a long token against the stop
 # level (limit + 4 MiB) before making it. A 6 MB string literal at a 4 MiB
@@ -579,10 +581,8 @@ fi
 # #3145: the deferred raise is bounded at limit + 16 MiB, however many
 # requests cross before it is delivered. (a) A handler that catches a
 # large join and retries it 1,000 times, then appends 100 KB strings in a
-# loop until the cap refuses again. (b) One regex_match whose five copies
-# of a 7 MB string (full match and four groups) would reach about 42 MB at
-# a 12 MiB limit: the copies proceed only up to the bound, and the one
-# past it takes the out-of-memory path (status 71) rather than growing.
+# loop until the cap refuses again. (b) Both native results alone need
+# more than the cap plus 32 MiB. Refuse before copying, then keep running.
 cat > "$d/retry.eigs" <<EIGS
 b is read_text of "$d/b100k.txt"
 xs is []
@@ -618,7 +618,7 @@ head -c 7000000 "$d/b20m.txt" > "$d/b7m.txt"
 cat > "$d/groups.eigs" <<EIGS
 s is read_text of ["$d/b7m.txt", 20000000]
 try:
-    m is regex_match of [s, "^((((.*))))\$"]
+    m is regex_match of [s, "^((((((.*))))))\$"]
     print of len of m
 catch e:
     print of e.kind
@@ -628,10 +628,65 @@ out=$(EIGS_MAX_HEAP=12582912 EIGS_ALLOC_STATS=1 "$bin" "$d/groups.eigs" 2>&1)
 rc=$?
 sanitizer_check "$out" "one op past limit + 16 MiB"
 peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
-if [ "$rc" -eq 71 ] && grep -q 'out of memory' <<< "$out"; then
-    :   # stopped at the bound
-elif [ "$rc" -ne 0 ] || [ -z "$peak" ] || [ "$peak" -gt $((12582912 + 16777216)) ]; then
-    printf 'FAIL: one op past limit + 16 MiB is unbounded (rc=%d peak=%s)\n%s\n' "$rc" "$peak" "$out"
+if [ "$rc" -ne 0 ] || [ "$(grep -v '^eigs-alloc-stats' <<< "$out")" != $'limit\nafter' ] ||
+   [ -z "$peak" ] || [ "$peak" -gt 12582912 ]; then
+    printf 'FAIL: combined captures (rc=%d peak=%s)\n%s\n' "$rc" "$peak" "$out"
+    fail=1
+fi
+
+cat > "$d/buffer.eigs" <<EIGS
+try:
+    b is read_bytes_buf of "$d/b7m.txt"
+catch e:
+    print of e.kind
+print of "after"
+EIGS
+for mode in record replay; do
+    if [ "$mode" = record ]; then
+        out=$(EIGS_MAX_HEAP=4194304 EIGS_TRACE="$d/buffer.tape" "$bin" "$d/buffer.eigs" 2>&1)
+        rc=$?
+    else
+        out=$(EIGS_MAX_HEAP=4194304 EIGS_REPLAY_STRICT=1 EIGS_REPLAY="$d/buffer.tape" "$bin" "$d/buffer.eigs" 2>&1)
+        rc=$?
+    fi
+    sanitizer_check "$out" "byte buffer $mode"
+    if [ "$rc" -ne 0 ] || [ "$out" != $'limit\nafter' ]; then
+        printf 'FAIL: oversized byte buffer %s (rc=%d)\n%s\n' "$mode" "$rc" "$out"
+        fail=1
+    fi
+done
+
+# Release all workers together. They share the source and the process
+# limit. Each handler must finish and return its own verdict to the joiner.
+{ printf 'x is "'; head -c 3000000 "$d/b7m.txt"; printf '"\n'; } > "$d/source.txt"
+cat > "$d/workers.eigs" <<EIGS
+source_text is read_text of "$d/source.txt"
+gate is channel of 8
+started is channel of 8
+define probe(arg) as:
+    send of [started, 1]
+    recv of gate
+    try:
+        eval of source_text
+    catch e:
+        return e.kind
+    return "unexpected success"
+jobs is []
+loop while (len of jobs) < 8:
+    append of [jobs, spawn of [probe, 0]]
+    recv of started
+for job in jobs:
+    send of [gate, 1]
+for job in jobs:
+    print of (thread_join of job)
+EIGS
+out=$(EIGS_MAX_HEAP=4194304 EIGS_ALLOC_STATS=1 "$bin" "$d/workers.eigs" 2>&1)
+rc=$?
+sanitizer_check "$out" "concurrent eval"
+peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
+if [ "$rc" -ne 0 ] || [ "$(grep -v '^eigs-alloc-stats' <<< "$out")" != "$(printf 'limit\n%.0s' {1..8})" ] ||
+   [ -z "$peak" ] || [ "$peak" -gt $((4194304 + 16777216)) ]; then
+    printf 'FAIL: concurrent eval handlers (rc=%d peak=%s)\n%s\n' "$rc" "$peak" "$out"
     fail=1
 fi
 

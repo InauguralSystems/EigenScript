@@ -745,6 +745,14 @@ int sandbox_charge(size_t bytes);
 /* #3145: the heap cap check alone (no sandbox/fuzz budget); 0 polls a
  * pending crossing. Returns 0 after raising `limit`. */
 int vm_heap_charge(size_t bytes);
+/* The byte reader and replay both hold the input until the last double
+ * is written. Even an empty buffer owns one cell. */
+static inline int vm_charge_byte_buffer(size_t count) {
+    size_t stride = 1 + sizeof(double);
+    if (!count) return vm_heap_charge(sizeof(Value) + sizeof(double));
+    return vm_heap_charge(count > (SIZE_MAX - sizeof(Value)) / stride
+                          ? SIZE_MAX : sizeof(Value) + count * stride);
+}
 void vm_heap_settle_catch(void);
 
 /* Every user-function entry checks before making an env, task or worker.

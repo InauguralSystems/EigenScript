@@ -214,7 +214,8 @@ test -s "$d/peak.live"
 diff -u "$d/peak.live" "$d/peak.replay"
 
 # Nonseekable readers must hold the same tracked input at conversion.
-# In particular, a failed list build must not record only its short prefix.
+# A refused buffer records a raise. A failed list build records the
+# entire input so replay can reproduce the same growth requests.
 export EIGS_MAX_HEAP=9500000
 for reader in read_bytes read_bytes_buf; do
     cat > "$d/stream.eigs" <<EIGS
@@ -227,7 +228,11 @@ EIGS
     dd if=/dev/zero bs=65536 count=16 2>"$d/dd.log" |
         EIGS_TRACE="$d/stream.tape" "$bin" "$d/stream.eigs" > "$d/record"
     grep -Eq '^(1048576|limit)$' "$d/record"
-    grep -q "^N 0 $reader=@" "$d/stream.tape"
+    if [ "$reader" = read_bytes_buf ] && grep -Fxq limit "$d/record"; then
+        grep -Fq 'N 0 read_bytes_buf=!["limit", "heap cap exceeded"' "$d/stream.tape"
+    else
+        grep -q "^N 0 $reader=@" "$d/stream.tape"
+    fi
     EIGS_REPLAY_STRICT=1 EIGS_REPLAY="$d/stream.tape" EIGS_TRACE="$d/stream.copy" "$bin" "$d/stream.eigs" > "$d/replay"
     diff -u "$d/record" "$d/replay"
     EIGS_REPLAY_STRICT=1 EIGS_REPLAY="$d/stream.copy" "$bin" "$d/stream.eigs" > "$d/replay"

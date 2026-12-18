@@ -2945,6 +2945,12 @@ static Value *parse_value_p(const char **p, int raised, TapeBuild build, Value *
             }
         }
         (*p)++;
+        /* Consume a validated buffer even if this replay has a smaller
+         * budget. The caller still needs the original record to re-tape. */
+        if (build == BUILD_BUFFER && !vm_charge_byte_buffer(EIGS_NARROW(size_t, count))) {
+            free(data);
+            return make_null();
+        }
         /* The live byte reader holds its input across result allocation. */
         void *input = build == BUILD_BUFFER && count && eigs_heap_capped()
                       ? xmalloc(EIGS_NARROW(size_t, count)) : NULL;
@@ -3333,11 +3339,12 @@ static int replay_list_width_locked(ReplayContext *ctx, ReplayPending *hit, int 
 
 /* Growth can drop a list element or a nested dictionary entry after
  * raising. These producers have no independent copy of the full input.
- * Byte lists and sample generators encode their original inputs instead. */
+ * The buffer reader can refuse before reading any bytes. Byte lists
+ * and sample generators encode their original inputs instead. */
 static int records_container_limit(const char *fn) {
     return fn && (!strcmp(fn, "ls") || !strcmp(fn, "args") ||
                   !strcmp(fn, "gfx_read") || !strcmp(fn, "http_request_header") ||
-                  !strcmp(fn, "http_fetch"));
+                  !strcmp(fn, "http_fetch") || !strcmp(fn, "read_bytes_buf"));
 }
 
 static int replay_take(const char *fn, Value **out, int host, int chunk, Value *prefix, int *taken);
