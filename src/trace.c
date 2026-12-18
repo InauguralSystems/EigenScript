@@ -31,6 +31,7 @@
 
 #include "eigenscript.h"
 #include "dict_hash.h"
+#include "eigs_embed.h"
 #include "env_flag.h"
 #include "trace.h"
 #include "vm.h"   /* #539 v2: CallFrame/g_vm for scope-transition S records */
@@ -2430,11 +2431,16 @@ static ReplayContext *replay_open_file(void) {
  * Transfer the validated reader itself so a pipe is consumed only once. */
 static ReplayContext *cli_replay;
 
-int trace_cli_replay_key(uint64_t key[2]) {
-    cli_replay = replay_open_file();
-    if (!cli_replay) return 0;
-    memcpy(key, cli_replay->session_key, sizeof cli_replay->session_key);
-    return 1;
+const char *trace_cli_prepare_hash(const char *fixed, int allow_replay) {
+    uint64_t key[2];
+    if (fixed && !dict_hash_parse(fixed, key))
+        return "EIGS_HASH_KEY: expected exactly 32 lowercase hexadecimal digits";
+    if (allow_replay) cli_replay = replay_open_file();
+    if (cli_replay) memcpy(key, cli_replay->session_key, sizeof key);
+    else if (!fixed) return NULL;  /* Leave the random default to state setup. */
+    if (eigs_set_hash_key((const unsigned char *)key) != 0)
+        return "eigenscript: process hash key already initialized";
+    return NULL;
 }
 
 static void trace_replay_init(void) {

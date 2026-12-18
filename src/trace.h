@@ -232,9 +232,9 @@ extern int g_trace_obs_hist_storage;
 #define g_trace_obs_hist __atomic_load_n(&g_trace_obs_hist_storage, __ATOMIC_RELAXED)
 #define trace_flag_store(storage, v) __atomic_store_n(&(storage), (v), __ATOMIC_RELAXED)
 
-/* CLI only, once before state creation. Preflight the file and return 1
- * with its first key. Attachment ownership is assigned by trace_init. */
-int trace_cli_replay_key(uint64_t key[2]);
+/* CLI only, once before state creation. Return a diagnostic on failure.
+ * Preflight any replay now, but assign attachment ownership in trace_init. */
+const char *trace_cli_prepare_hash(const char *fixed, int allow_replay);
 
 /* Called once from main() during startup. Reads EIGS_TRACE; if set,
  * opens the path for writing and flips g_trace_enabled. Safe to call
