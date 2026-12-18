@@ -23,7 +23,8 @@ for the modules available in your installation.
   in both names and values, skips empty fields and preserves empty names.
   Malformed escapes raise `value`. The Base64 codecs are in
   `tests/fixtures/base64.eigs`.
-- In `tests/fixtures/template.eigs`, use `template_fill` for one substitution.
+- In `tests/fixtures/template.eigs`, the single-value helper was renamed
+  to template_fill to avoid replacing the builtin `fill`.
   Rendering continues past 100,000 placeholders. In the same directory,
   `config.eigs` rejects empty or unterminated INI section headers and
   `log.eigs` rejects unknown levels when setting a threshold or logging a message.
