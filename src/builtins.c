@@ -3145,6 +3145,7 @@ Value* builtin_eval(Value *arg) {
     EigsStderrSilence parse_guard;
     eigs_json_parse_silence_begin(&parse_guard);
     eigs_current->compile_heap_stop = 0;
+    EIGS_HEAP_FRONT_UNIT();   /* #3182: closes after the frees below */
     TokenList tl = tokenize(src);
     ASTNode *ast = parse(&tl);
     eigs_json_parse_silence_end(&parse_guard);
@@ -3175,6 +3176,7 @@ Value* builtin_eval(Value *arg) {
         return make_null();
     }
     g_parse_errors = saved_errors;
+    eigs_heap_front_unit_end();   /* the unit runs as ordinary storage */
     Value *result = vm_execute(ev_chunk, target);
     /* Chunks are refcounted: drop the creator ref; fn values keep their
      * nested chunks alive. */
@@ -4182,6 +4184,7 @@ Value* builtin_sandbox_run(Value *arg) {
             trace_arm_suppress_begin();
             eigs_current->compile_remaining = max_bytes;
             eigs_current->compile_exhausted = 0;
+            EIGS_HEAP_FRONT_UNIT();   /* #3182 */
             TokenList tl = tokenize(source ? source : "");
             ASTNode *ast = eigs_compile_exhausted() ? NULL : parse(&tl);
             if (!eigs_compile_exhausted() && g_parse_errors == 0 && ast)
@@ -4201,6 +4204,7 @@ Value* builtin_sandbox_run(Value *arg) {
                 if (chunk) chunk_free(chunk);
                 chunk = NULL;
             }
+            eigs_heap_front_unit_end();
             if (heap_stop) {
                 eigs_current->heap_pending = 0;
                 eigs_current->heap_hard_crossed = 0;

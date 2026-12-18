@@ -1253,12 +1253,16 @@ void vm_heap_settle_catch(void) {
  * recovers cycles, but a catch loop can repeatedly present the same
  * retained graph. Always scan before the first spawn (the last chance
  * before MT), otherwise amortize those walks over allocation traffic. */
-int vm_heap_exceeds_after_collect(size_t bytes, int use_room) {
+static void vm_heap_collect_for_refusal(void) {
     if (g_gc_enabled && !g_in_gc) {
         if (g_vm_multithreaded) gc_collect_value_candidates();
         else if (eigs_heap_collection_due()) gc_collect_cycles();
         else gc_retire_sole_pins();
     }
+}
+
+int vm_heap_exceeds_after_collect(size_t bytes, int use_room) {
+    vm_heap_collect_for_refusal();
     return eigs_heap_exceeds_ex(bytes, use_room);
 }
 
@@ -1294,8 +1298,10 @@ int vm_heap_pending_raises(void) {
         eigs_heap_arm_recovery();
         return 1;
     }
-    if (!eigs_heap_exceeds_ex(0, 1) || !vm_heap_exceeds_after_collect(0, 1))
-        return 0;
+    /* #3182: not while another thread's source unit is open. */
+    if (!eigs_heap_crossing_exceeds()) return 0;
+    vm_heap_collect_for_refusal();
+    if (!eigs_heap_crossing_exceeds()) return 0;
     eigs_heap_arm_recovery();
     return 1;
 }

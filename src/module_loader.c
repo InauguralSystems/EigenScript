@@ -60,6 +60,7 @@ static Value *execute_import(const char *name, int current_line,
     EigsStderrSilence parse_guard;
     eigs_json_parse_silence_begin(&parse_guard);
     eigs_current->compile_heap_stop = 0;
+    EIGS_HEAP_FRONT_UNIT();   /* #3182: closes after the frees below */
     TokenList tl = tokenize(source);
     ASTNode *ast = parse(&tl);
     eigs_json_parse_silence_end(&parse_guard);
@@ -162,6 +163,7 @@ static Value *execute_import(const char *name, int current_line,
         return make_null();
     }
     g_parse_errors = saved_errors;
+    eigs_heap_front_unit_end();   /* the unit runs as ordinary storage */
     eigs_loading_enter(abs_path);            /* #496 */
     Value *mod_result = vm_execute(mod_chunk, mod_env);
     eigs_loading_leave(abs_path);            /* #496 */

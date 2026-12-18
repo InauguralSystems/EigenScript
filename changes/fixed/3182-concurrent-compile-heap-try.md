@@ -1,0 +1,1 @@
+- Under `EIGS_MAX_HEAP`, a thread is no longer raised for storage another thread's `eval`, `load_file`, `import` or `sandbox_run` front end holds while it compiles. Workers whose compilation crossed the limit at the same time used to raise a second `limit` inside their own `catch`, which escaped the `try`.

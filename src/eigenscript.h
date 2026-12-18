@@ -1479,6 +1479,10 @@ struct EigsThread {
     /* Nonzero inside tokenize/parse/compile_ast. There a request past the
      * hard heap bound stops the front end instead of exiting (alloc.c). */
     int                  front_end_depth;
+    /* #3182: this thread holds an open source unit (alloc.c
+     * eigs_heap_front_unit_begin). Written only by its own thread, under
+     * the accounting lock. */
+    int                  heap_front_unit;
     size_t               sandbox_byte_max;   /* 0 = no budget */
     /* #965 (fix5): sticky run-level sandbox POLICY refusal, distinct from the
      * catch-clearable g_has_error flag and from sandbox_error_latched (which
@@ -1941,6 +1945,24 @@ int eigs_heap_exceeds_ex(size_t growth, int use_room);
 #define EIGS_HEAP_RECOVERY_ROOM 65536u
 #define EIGS_HEAP_MAX_RECOVERY (8u * EIGS_HEAP_RECOVERY_ROOM)
 void eigs_heap_arm_recovery(void);
+/* #3182: a source unit being prepared (tokens, tree and bytecode) by
+ * eval, load_file, import or sandbox_run. Its storage is transient and
+ * bounded by the front end's own stop level, so a crossing it causes is
+ * not delivered to other threads (eigs_heap_crossing_exceeds). Use
+ * EIGS_HEAP_FRONT_UNIT() around the preparation: it ends at scope exit,
+ * after the caller has released the unit's storage, or earlier at an
+ * explicit eigs_heap_front_unit_end() before the unit runs. */
+void eigs_heap_front_unit_begin(void);
+void eigs_heap_front_unit_end(void);
+static inline void eigs_heap_front_unit_cleanup(int *open) {
+    (void)open;
+    eigs_heap_front_unit_end();
+}
+#define EIGS_HEAP_FRONT_UNIT() \
+    int eigs_front_unit_ __attribute__((cleanup(eigs_heap_front_unit_cleanup))) = \
+        (eigs_heap_front_unit_begin(), 1); \
+    (void)eigs_front_unit_
+int eigs_heap_crossing_exceeds(void);
 int64_t eigs_heap_recovery_bytes(void);
 void eigs_heap_restore_recovery(uint64_t room);
 #define EIGS_HEAP_SCAN_INTERVAL (4u * 1024 * 1024)

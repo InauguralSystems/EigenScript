@@ -690,6 +690,56 @@ if [ "$rc" -ne 0 ] || [ "$(grep -v '^eigs-alloc-stats' <<< "$out")" != "$(printf
     fail=1
 fi
 
+# #3182: the row above is refused at the eval charge, before any worker
+# allocates. Here the source (300 KB) passes the charge and compiling it
+# crosses the limit, so N front ends hold the process several MiB past
+# it at once. Workers that are not compiling, their handlers and main's
+# join must not be raised for that storage: every try catches once, no
+# error escapes, and main finishes. Two runs at 4 and at 8 workers (on
+# the old build 4 workers passed 1 run in 10 and 8 workers none).
+python3 -c "open('$d/src_tok.txt','w').write('x is [' + ','.join(['1']*150000) + ']\n')"
+for n in 4 8; do
+    cat > "$d/compile$n.eigs" <<EIGS
+source_text is read_text of "$d/src_tok.txt"
+gate is channel of $n
+started is channel of $n
+define probe(arg) as:
+    try:
+        send of [started, 1]
+        recv of gate
+        eval of source_text
+    catch e:
+        return e.kind
+    return "unexpected success"
+jobs is []
+loop while (len of jobs) < $n:
+    append of [jobs, spawn of [probe, 0]]
+    recv of started
+for job in jobs:
+    send of [gate, 1]
+for job in jobs:
+    try:
+        print of (thread_join of job)
+    catch e:
+        print of "join error"
+print of "done"
+EIGS
+    for run in 1 2; do
+        out=$(EIGS_MAX_HEAP=4194304 EIGS_ALLOC_STATS=1 "$bin" "$d/compile$n.eigs" 2>&1)
+        rc=$?
+        sanitizer_check "$out" "concurrent compile $n"
+        peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
+        got=$(grep -v -e '^eigs-alloc-stats' -e '^heap cap exceeded while compiling' <<< "$out")
+        echo "concurrent compile: workers=$n run=$run rc=$rc peak=${peak:-none} limit=4194304"
+        if [ "$rc" -ne 0 ] || [ "$got" != "$(printf 'limit\n%.0s' $(seq "$n"); echo done)" ] ||
+           [ -z "$peak" ] || [ "$peak" -le 4194304 ] || [ "$peak" -gt $((4194304 + 16777216)) ]; then
+            printf 'FAIL: concurrent compile past the limit, %d workers (rc=%d peak=%s)\n%s\n' \
+                "$n" "$rc" "$peak" "$out"
+            fail=1
+        fi
+    done
+done
+
 # #3145 (review): main's result copy refused at the cap fails main like an
 # uncaught throw, so a task it queued never runs.
 cat > "$d/mainres.eigs" <<EIGS

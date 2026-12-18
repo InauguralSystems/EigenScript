@@ -183,7 +183,15 @@ is present. Never set a fixed key for services accepting untrusted keys.
   64 KiB below the limit restores the ordinary limit for that thread.
   All ceilings apply to **process** live bytes. Workers share the room
   in allocation order. A handler has no private reservation and can itself
-  raise if other workers have used the room.
+  raise if other workers have used the room. One exception: while another
+  thread is preparing `eval`, `load_file`, `import` or `sandbox_run`
+  source (tokens, tree and bytecode, until it runs or is refused), a
+  thread that is not compiling is not raised for that storage, which
+  has its own stop level (below). A crossing is not delivered to it at
+  dispatch, and its requests past the hard bound complete while live
+  bytes stay within limit + 16 MiB. Its next allocation past its
+  ceiling checks again once those units have finished. A charged growth
+  request is still refused.
   Native work, compilation and collection can overshoot before dispatch.
   Compiling a script or `load_file`, `import`, `eval` or `sandbox_run`
   source stops once live bytes would pass the limit by 4 MiB and raises
