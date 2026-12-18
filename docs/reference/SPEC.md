@@ -722,7 +722,7 @@ the scalar trap rule.
   With `EIGS_STRICT=1`, each out-of-domain call above instead raises `value`.
   A `false`, `0`, `""` or `null` that is a genuine *answer* is untouched
   in every `EIGS_STRICT` state: `try_parse` of invalid syntax still returns `false`, `task_alive`
-  of an unknown id still returns `false`, `char_at` past the end is still `""`,
+  of a finished task returns `false` with its original handle, `char_at` past the end is still `""`,
   and `num` accepts numeric text. A list passed to `num` raises
   `type_mismatch` in every mode.
   A return expression alone does not distinguish a type guard from a
@@ -1376,8 +1376,8 @@ the high-bit range and out-of-range shift counts; a `value` raise for every
 non-integer operand form, including hot functions and loops),
 `num_to_i64_exact` in `eigenscript.h`, `INT_BINOP_R` / `CASE(BNOT)` in `vm.c`,
 `bit_*` builtins in `builtins.c`, and `eigs_bit_shift` in `eigenscript.h`.
-The JIT scanner and leaf evaluator refuse bitwise opcodes during round 1;
-the interpreter executes them with these same rules.
+The x86-64 JIT can compile integer bitwise operations. The same rules apply
+when the interpreter executes them.
 
 ## Conditionals
 
@@ -3490,6 +3490,9 @@ task boundary deep-copied (share-nothing, like channel sends).
 `task_join of id` blocks until task `id` finishes and returns its
 result (or re-raises its uncaught error as the same `{kind, message,
 line}` dict — see [Error handling](#error-handling)). `task_alive of id` is `true` until the task finishes.
+Keep the tagged handle returned by `task_spawn` or `task_self`. Passing a
+plain number raises `type_mismatch`. Once a detached task's slot is reused,
+its old handle raises a stale task handle error.
 
 Tasks are scoped to the OS thread that spawned them: each thread has its
 own scheduler and its own ready queue, so `task_yield` hands control to

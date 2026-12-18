@@ -5,6 +5,10 @@ The hosted release includes graphics and audio and loads SDL on demand.
 Use `make server` for HTTP and TCP, `make server-db` for those plus PostgreSQL,
 or `make zlib` for compression. The API index also lists omitted extensions.
 
+**Migration from v0.48.0.** The model extension and its corpus builder
+have been removed (#1414). Calling `build_corpus` or `eigen_model_load`
+without a user definition now raises `undefined_name`.
+
 A builtin with only an `of null` signature takes no argument. Use `null` or
 `[]`. Any other value raises `type_mismatch` before the call has any effect.
 Builtins with additional signatures accept those forms too. A wrong-typed argument raises
@@ -3942,9 +3946,8 @@ failure during restoration can still leave the file damaged.
 int64 numeric keys. Integral floats convert; fractional or out-of-range floats
 raise `value` before lookup or mutation. Numeric keys retain all int64 digits.
 Stored decimal integer text within int64 decodes as an int; a decimal point or
-exponent selects a float. Buffer payloads remain floats. Float persistence keeps
-its existing text format until R1.7, so a whole float such as `3.0` may read back
-as an int during this transition.
+exponent selects a float. Buffer payloads remain floats. The writer preserves the decimal point
+for integral floats, so `3.0` reads back as a float even after reopening the store.
 
 An invalid, closed, or stale store handle raises `value`. For a complete
 example, see [stored records](SPEC.md#stored-records).
