@@ -1,1 +1,1 @@
-- A pinned `EIGS_HASH_KEY` is removed from the CLI's environment once read: scripts can no longer read it with `env_get` (or record it on a tape), and child processes draw their own random key instead of inheriting the pin (#3183).
+- A pinned `EIGS_HASH_KEY` is overwritten and removed from the CLI's environment once read: scripts can no longer read it with `env_get` (or record it on a tape), and child processes draw their own random key instead of inheriting the pin or reading it back from the parent's `/proc/<pid>/environ` (#3183).

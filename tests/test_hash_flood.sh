@@ -88,10 +88,24 @@ done
 printf 'print of (env_get of "EIGS_HASH_KEY")\n' > "$WORK/read_key.eigs"
 seen=$(EIGS_HASH_KEY="$fixed" EIGS_TRACE="$WORK/read_key.tape" "$EIGS" "$WORK/read_key.eigs" 2>&1); seen_rc=$?
 if [ "$(lsan_classify_name "$seen")" = none ] && [ "$seen_rc" = 0 ] && [ "$seen" = null ] &&
-   ! awk 'NR > 1' "$WORK/read_key.tape" | grep -qF "$fixed"; then
+   [ -s "$WORK/read_key.tape" ] && ! awk 'NR > 1' "$WORK/read_key.tape" | grep -qF "$fixed"; then
     ok "pinned key is not visible to the script or its tape"
 else
     fail "pinned key visible to the script" "rc=$seen_rc $seen"
+fi
+# unsetenv alone leaves the original bytes in the process's starting
+# environment, which a child can read back through /proc/<ppid>/environ.
+if [ -r /proc/self/environ ]; then
+    printf 'r is exec_capture of ["sh", "-c", "tr \\"\\\\0\\" \\"\\\\n\\" < /proc/$PPID/environ"]\nprint of (r[1])\n' > "$WORK/proc_env.eigs"
+    procenv=$(EIGS_HASH_KEY="$fixed" "$EIGS" "$WORK/proc_env.eigs" 2>&1); procenv_rc=$?
+    if [ "$(lsan_classify_name "$procenv")" = none ] && [ "$procenv_rc" = 0 ] &&
+       printf '%s' "$procenv" | grep -q '^PATH=' && ! printf '%s' "$procenv" | grep -qF "$fixed"; then
+        ok "pinned key is not readable from the parent's /proc environ"
+    else
+        fail "pinned key readable from /proc environ" "rc=$procenv_rc"
+    fi
+else
+    echo "  SKIP: /proc environ read-back (no /proc on this platform)"
 fi
 child_keys=
 for trial in 1 2; do
