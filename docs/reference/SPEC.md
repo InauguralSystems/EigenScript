@@ -158,8 +158,14 @@ still running
 For reproducible instruction counts on trusted inputs, set `EIGS_HASH_KEY`
 to exactly 32 lowercase hexadecimal digits. An invalid value (including
 empty) exits 1 before execution. The default is a fresh random key per
-process. CLI replay uses the first recorded key even when a valid override
-is present. Never set a fixed key for services accepting untrusted keys.
+process. The CLI overwrites the value and removes the variable from its
+environment once read, so `env_get` cannot see it, a child cannot read it back
+through the parent's `/proc/<pid>/environ`, and child processes draw their own keys.
+The guarantee covers only the CLI's own environment: a process that
+launched it with the variable set (a shell, `make`, a CI step, or a tool
+such as Valgrind that hands the program a copy of its environment) still
+holds the value, and a child can read that ancestor's environment. CLI replay
+uses the first recorded key even when a valid override is present. Never set a fixed key for services accepting untrusted keys.
 
 ### Core limits
 

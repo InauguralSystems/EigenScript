@@ -325,12 +325,21 @@ int main(int argc, char **argv) {
     int standalone = argc > 1 && (!strcmp(argv[1], "--bundle") ||
                      !strcmp(argv[1], "--step") || !strcmp(argv[1], "--fmt") ||
                      !strcmp(argv[1], "--dump-tokens"));
-    const char *hash_error = trace_cli_prepare_hash(getenv("EIGS_HASH_KEY"),
+    char *hash_pin = getenv("EIGS_HASH_KEY");
+    const char *hash_error = trace_cli_prepare_hash(hash_pin,
                                                     !standalone && !package_check);
     if (hash_error) {
         fprintf(stderr, "%s\n", hash_error);
         return 1;
     }
+    /* The pin is parsed into the process key above. Overwrite its bytes
+     * in place first: unsetenv only unlinks the entry, and the original
+     * string stays readable to a child through /proc/<ppid>/environ.
+     * Then drop it, so the script cannot read it (env_get) and a child
+     * process draws its own random key instead of inheriting the pin. */
+    if (hash_pin)
+        for (volatile char *p = hash_pin; *p; p++) *p = '0';
+    unsetenv("EIGS_HASH_KEY");
     if (eigs_hash_key_ensure() != 0) {
         fprintf(stderr, "eigenscript: cannot initialize hashing: no entropy from /dev/urandom\n");
         return 1;
