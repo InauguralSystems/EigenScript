@@ -191,7 +191,9 @@ is present. Never set a fixed key for services accepting untrusted keys.
   dispatch, and its requests past the hard bound complete while live
   bytes stay within limit + 16 MiB. Its next allocation past its
   ceiling checks again once those units have finished. A charged growth
-  request is still refused.
+  request is still refused. Such a thread can therefore keep allocating
+  until the compiling threads stop at their stop level, not only within
+  its 128 KiB room.
   Native work, compilation and collection can overshoot before dispatch.
   Compiling a script or `load_file`, `import`, `eval` or `sandbox_run`
   source stops once live bytes would pass the limit by 4 MiB and raises

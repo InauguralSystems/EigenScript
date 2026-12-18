@@ -313,7 +313,8 @@ allocations, excluding tape bookkeeping such as N-record encoding. See [Core lim
 coverage and how to catch a `limit` error. A handler gets 128 KiB of
 recovery room, up to 512 KiB across nested raises. Live requests stay
 within the limit plus 8 MiB; a native operation that passes it finishes
-within the limit plus 16 MiB and then raises `limit`. The runtime checks the combined
+within the limit plus 16 MiB and then raises `limit`. While another thread
+compiles source, other threads are not raised for that storage. The runtime checks the combined
 size of `regex_match` captures and the input and output of `read_bytes_buf`
 before copying them.
 
