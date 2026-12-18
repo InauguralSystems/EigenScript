@@ -1,1 +1,0 @@
-- Published documentation identifies the build commit and links to release documentation (#2597).

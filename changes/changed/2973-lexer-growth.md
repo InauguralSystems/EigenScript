@@ -1,1 +1,0 @@
-- The lexer now grows its indentation table geometrically, reducing allocation and copying for large source files.

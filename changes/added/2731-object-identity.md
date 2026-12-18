@@ -1,1 +1,0 @@
-- Add `same_object` and replay-stable `identity_key` for object caches, plus `weak_ref` and `weak_get` for non-owning references.

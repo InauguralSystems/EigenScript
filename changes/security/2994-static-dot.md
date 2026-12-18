@@ -1,1 +1,0 @@
-- Static file lookup returns 404 for a `.` path segment so a file hidden by an authenticated exact route stays hidden.

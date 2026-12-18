@@ -1,1 +1,0 @@
-- A weak read whose target is reachable from an active frame, the global scope, a loaded module or a suspended task now costs the length of that chain of references. It no longer depends on how much the program dropped since the last read, so a function defined in the reader's scope no longer makes each read walk that scope's values.

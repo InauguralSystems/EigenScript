@@ -1,1 +1,0 @@
-- Add a byte-exact `print` callback witness for the sandbox refusal latch regression test (#2623).

@@ -1,1 +1,0 @@
-- Release consumer acceptance now requires EigenLua's tests and grader instead of leaving that consumer unchecked (#1658).

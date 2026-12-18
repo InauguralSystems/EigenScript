@@ -1,1 +1,0 @@
-- Generate the builtin reference and language-server descriptions from API comments and check each example.

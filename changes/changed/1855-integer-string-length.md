@@ -1,1 +1,0 @@
-- `str` now converts integers without allocating and rescanning a temporary string (#1855).

@@ -1,1 +1,0 @@
-- Remove the unused vm_number_f64 and eigs_heap_exceeds helpers and regenerate the numeric inventory. No runtime behaviour changes.

@@ -1,1 +1,0 @@
-- Removed an unreachable duplicate `EigsSlot` guard from `value_slot.h` (#2640).

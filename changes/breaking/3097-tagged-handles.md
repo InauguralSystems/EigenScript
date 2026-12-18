@@ -1,2 +1,0 @@
-- `task_join` and `recv` require tagged handles. Rebuilt numbers and dictionaries raise `type_mismatch`. Embedded evaluations retain errors while draining tasks, and replay installation failures report their reason through `eigs_last_error_message()`.
-- Every task operation (`task_send`, `task_join`, `task_alive`, `task_detach`, `task_kill`) raises `type_mismatch` for a plain number, including a literal `0` used to address the main task. To migrate, have main save `me is task_self of null` and pass `me` to the tasks that reply to it: `task_send of [me, value]`.

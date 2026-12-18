@@ -1,1 +1,0 @@
-- Bypass binding caches in the interpreter, JIT helpers and live native thunks while workers run.
