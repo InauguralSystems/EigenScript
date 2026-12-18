@@ -32,7 +32,12 @@ ir_of() {  # ir_of <binary> <file> [jit|off] -> instruction count
     # shell pattern when a pipeline must preserve an earlier command's status
     # (rather than relying on the pipeline's final command or bash pipefail).
     out=$(mktemp) || return
+    # Pin the hash key (#3179): since 0.49 each process draws a random
+    # SipHash key, which moves dict/string Ir by a few hundredths of a
+    # percent run to run. A fixed key makes the count reproducible; builds
+    # before 0.49 ignore the variable.
     env $(compgen -e | grep '^EIGS_' | sed 's/^/-u /') $tier_env \
+        EIGS_HASH_KEY=0123456789abcdef0123456789abcdef \
         "$VALGRIND" --tool=cachegrind --cachegrind-out-file=/dev/null "$1" "$2" >"$out" 2>&1
     status=$?
     if [ "$status" -ne 0 ]; then
