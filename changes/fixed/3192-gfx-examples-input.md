@@ -1,0 +1,1 @@
+- `examples/ui_timeline.eigs` no longer crashes on a key press, and quits on Escape only; `examples/ui_canvas_events.eigs` no longer crashes when a clip is pressed, so select, ctrl+click toggle and ctrl+wheel zoom work again. (#3192)

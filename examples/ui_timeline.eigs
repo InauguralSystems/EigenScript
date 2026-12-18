@@ -74,8 +74,10 @@ define on_scrub_demo(w, t) as:
 tl.on_scrub is on_scrub_demo
 
 # lint: allow W002 -- callback signature
-define on_key(root_w, ev) as:
-    return 0
+define on_key(ev) as:
+    if ev.key == "escape":
+        return 0
+    return 1
 
 # lint: allow W002 -- callback signature
 define on_tick(dt) as:
