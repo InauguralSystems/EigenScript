@@ -66,8 +66,6 @@ Build, test and maintain the implementation.
 - [design/throw-latch-producers.md](design/throw-latch-producers.md)
 - [heap-measurement/README.md](heap-measurement/README.md)
 - [release-reviews/README.md](release-reviews/README.md)
-- [release-reviews/v0.47.0.md](release-reviews/v0.47.0.md)
-- [release-reviews/v0.48.0.md](release-reviews/v0.48.0.md)
 
 ## Editor support
 

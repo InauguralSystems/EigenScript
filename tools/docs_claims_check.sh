@@ -20,6 +20,7 @@ DOCS = ('README.md docs/llms.txt CLAUDE.md docs/internals/ARCHITECTURE.md '
         'docs/reference/BUILTINS.md docs/reference/CONCURRENCY.md ROADMAP.md docs/internals/CI.md docs/internals/INSTRUMENTS.md').split()
 EXTRA_PATH_DOCS = ['docs/reference/SPEC.md', 'docs/guide/COMPARISON.md']
 POP = Path('tools/docs_claims_populations.txt')
+RELEASE_RECORD = re.compile(r'release-reviews/v[0-9]+\.[0-9]+\.[0-9]+\.md')
 EXEMPT_FLAGS = {'docs/internals/CI.md', 'docs/internals/INSTRUMENTS.md'}  # This page documents other command-line tools.
 SEGMENTS = ('src lib tests tools docs examples editors bench fuzz web reports changes spec '
             '.github .claude .devcontainer').split()
@@ -721,6 +722,28 @@ def selftest():
             if not ok:
                 print('\n'.join(seen))
             page.unlink()
+            # #3202: a release review record needs no index line;
+            # any other unlinked page, or a record name elsewhere, stays RED.
+            for label, rel, witness in [
+                ('release-record-unlinked', 'docs/release-reviews/v9.9.9.md', None),
+                ('release-reviews-other-page', 'docs/release-reviews/notes.md',
+                 'RED: docs/release-reviews/notes.md: missing from docs/README.md'),
+                ('release-record-suffix', 'docs/release-reviews/v9.9.9-draft.md',
+                 'RED: docs/release-reviews/v9.9.9-draft.md: missing from docs/README.md'),
+                ('release-record-elsewhere', 'docs/design/v9.9.9.md',
+                 'RED: docs/design/v9.9.9.md: missing from docs/README.md'),
+            ]:
+                page = tree / rel
+                page.write_text('Range: v9.9.8..' + '0' * 40 + '\nVerdict: clean\n')
+                result = gate()
+                seen = [line for line in result.stdout.splitlines() if line.startswith('RED:')]
+                ok = (result.returncode == 0 and not seen) if witness is None else (
+                    result.returncode == 1 and seen == [witness])
+                passed += ok
+                print(f'SELFTEST: {label}: {"PASS" if ok else "FAIL"}')
+                if not ok:
+                    print('\n'.join(seen))
+                page.unlink()
             def removed_case(name, file, plant, should_red):
                 nonlocal passed
                 p = tree / file
@@ -919,8 +942,8 @@ def selftest():
             print(f'SELFTEST: declared-set: {"PASS" if ok else "FAIL"}')
             print('\n'.join(x for x in result.stdout.splitlines()
                             if x.startswith('RED: docs/reference/PREDICATES.md')))
-            print(f'SELFTEST: 43 case(s) run, {passed} passed, {43-passed} failed')
-            return 0 if passed == 43 else 1
+            print(f'SELFTEST: 47 case(s) run, {passed} passed, {47-passed} failed')
+            return 0 if passed == 47 else 1
     finally:
         signal.signal(signal.SIGTERM, previous)
 
@@ -961,6 +984,11 @@ def main():
     links = set(re.findall(r"\]\(([^)#]+)", (root / "README.md").read_text()))
     for path in root.rglob("*.md"):
         relative = path.relative_to(root).as_posix()
+        # #3202: a release review record is committed in its own cut PR, which
+        # may change nothing else (tools/release_review_guard.sh), so the index
+        # links release-reviews/README.md, which points to the records.
+        if RELEASE_RECORD.fullmatch(relative):
+            continue
         if relative not in front and relative not in links:
             red(f"{path}: missing from docs/README.md")
     for doc in pages_sources():
