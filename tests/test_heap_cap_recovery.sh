@@ -690,6 +690,54 @@ if [ "$rc" -ne 0 ] || [ "$(grep -v '^eigs-alloc-stats' <<< "$out")" != "$(printf
     fail=1
 fi
 
+# A short source passes the copy charge but its token array crosses the
+# cap. Keep stderr separate so compiler diagnostics cannot hide a lost catch.
+python3 -c "print('x is [' + ','.join(['1']*150000) + ']')" > "$d/src_tok.txt"
+for workers in 2 4 8; do
+    cat > "$d/cross.eigs" <<EIGS
+source_text is read_text of "$d/src_tok.txt"
+gate is channel of $workers
+started is channel of $workers
+define probe(arg) as:
+    try:
+        send of [started, 1]
+        recv of gate
+        eval of source_text
+    catch e:
+        return e.kind
+    return "unexpected success"
+jobs is []
+loop while (len of jobs) < $workers:
+    append of [jobs, spawn of [probe, 0]]
+    recv of started
+for job in jobs:
+    send of [gate, 1]
+for job in jobs:
+    try:
+        print of (thread_join of job)
+    catch e:
+        print of "join error"
+print of "done"
+EIGS
+    expected=$(for ((i=0; i<workers; i++)); do echo limit; done; echo done)
+    clean=0
+    for ((run=0; run<20; run++)); do
+        out=$(EIGS_MAX_HEAP=4194304 EIGS_ALLOC_STATS=1 "$bin" "$d/cross.eigs" 2>"$d/cross.err")
+        rc=$?
+        diag=$(cat "$d/cross.err")
+        sanitizer_check "$diag" "concurrent compilation"
+        peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$diag")
+        if [ "$rc" -eq 0 ] && [ "$out" = "$expected" ] && ! grep -q '^Error ' <<< "$diag" &&
+           [ -n "$peak" ] && [ "$peak" -gt 4194304 ] && [ "$peak" -le $((4194304 + 16777216)) ]; then
+            clean=$((clean + 1))
+        elif [ "$clean" -eq "$run" ]; then
+            printf 'FAIL: concurrent compilation (%d workers rc=%d peak=%s)\n%s\n%s\n' "$workers" "$rc" "$peak" "$out" "$diag"
+            fail=1
+        fi
+    done
+    printf 'concurrent compilation: %d workers %d/20 clean\n' "$workers" "$clean"
+done
+
 # #3145 (review): main's result copy refused at the cap fails main like an
 # uncaught throw, so a task it queued never runs.
 cat > "$d/mainres.eigs" <<EIGS
