@@ -1,0 +1,1 @@
+- Under `EIGS_MAX_HEAP`, the bytes another thread's `eval`, `load_file`, `import` or `sandbox_run` front end allocates while it compiles no longer count against threads that are not compiling; their own growth is still raised at the limit. Workers whose compilation crossed the limit at the same time used to raise a second `limit` inside their own `catch`, which escaped the `try`.

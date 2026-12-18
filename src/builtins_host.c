@@ -589,6 +589,7 @@ Value* builtin_load_file(Value *arg) {
     EigsStderrSilence parse_guard;
     eigs_json_parse_silence_begin(&parse_guard);
     eigs_current->compile_heap_stop = 0;
+    EIGS_HEAP_FRONT_UNIT();   /* #3182: closes after the frees below */
     TokenList tl = tokenize(source);
     ASTNode *ast = parse(&tl);
     eigs_json_parse_silence_end(&parse_guard);
@@ -688,6 +689,7 @@ Value* builtin_load_file(Value *arg) {
         return make_null();
     }
     g_parse_errors = saved_errors;
+    eigs_heap_front_unit_end();   /* the unit runs as ordinary storage */
     eigs_loading_enter(abs_key);            /* #496 */
     Value *result = vm_execute(lf_chunk, target);
     eigs_loading_leave(abs_key);            /* #496 */

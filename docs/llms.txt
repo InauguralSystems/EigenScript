@@ -797,7 +797,8 @@ program no longer holds; cycle scans run on the first refusal and then at
 most once per 4 MiB of allocation. A handler gets 128 KiB of room, up to
 512 KiB across nested raises. Live requests stay under the limit plus
 8 MiB; a native operation that passes it finishes within the limit plus
-16 MiB and then raises `limit`. The runtime checks the combined
+16 MiB and then raises `limit`. Storage another thread holds while
+compiling source does not count against other threads. The runtime checks the combined
 size of `regex_match` captures and the input and output of `read_bytes_buf`
 before copying them. Oversized script or module source raises `limit` while compiling. This excludes
 stacks, tape bookkeeping (including N-record encoding) and other untracked allocations. The separate `sandbox_run` byte allowance counts cumulative
