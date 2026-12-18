@@ -66,12 +66,12 @@ define on_tl_mouse(w, ev) as:
     local mx is ev.x - w._ax
     local my is ev.y - w._ay
     if ev.type == "mousedown":
-        local ctrl is 0
+        local ctrl is false
         if ev.ctrl != null:
             ctrl is ev.ctrl
         local c is clip_at of [mx, my]
         if c != null:
-            if ctrl == 1:
+            if ctrl:
                 # #568: ctrl+click toggles membership
                 c.sel is 1 - c.sel
                 status is "ctrl+click: toggled clip"
@@ -126,10 +126,10 @@ define on_tl_mouse(w, ev) as:
         grab is null
 
 define on_tl_wheel(w, ev) as:
-    local ctrl is 0
+    local ctrl is false
     if ev.ctrl != null:
         ctrl is ev.ctrl
-    if ctrl == 1:
+    if ctrl:
         # #569 + #568: ctrl+wheel = zoom at the cursor. #822: the wheel
         # event itself carries the pointer (ev.mx/ev.my) — correct even
         # for a wheel arriving before any motion event; the hover-tracked
