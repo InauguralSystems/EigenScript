@@ -31,6 +31,7 @@
 
 #include "eigenscript.h"
 #include "dict_hash.h"
+#include "eigs_embed.h"
 #include "env_flag.h"
 #include "trace.h"
 #include "vm.h"   /* #539 v2: CallFrame/g_vm for scope-transition S records */
@@ -1645,10 +1646,9 @@ static void emit_header(void) {
     dict_hash_snapshot(key);
 #if !EIGENSCRIPT_FREESTANDING
     if (g_key_defer && g_trace_fp) {
-        /* Replay is exact under any key (it only places buckets), so a tape
-         * whose process died before trace_shutdown still replays. Only the
-         * first header, at offset 0, is patched at close; the CLI writes
-         * no other. */
+        /* Keep the live process key out of the readable file. Only the
+         * first header, at offset 0, is patched at close. A missing end
+         * record makes replay reject an interrupted session. */
         if (!g_key_deferred && g_trace_bytes == 0 && g_out_len == 0) {
             memcpy(g_key_value, key, sizeof g_key_value);
             int key_at = snprintf(NULL, 0, "V %d %s ", format,
@@ -2400,12 +2400,12 @@ failed: {
 }
 #endif
 
-static void trace_replay_init(void) {
+static ReplayContext *replay_open_file(void) {
 #if EIGENSCRIPT_FREESTANDING
-    return;
+    return NULL;
 #else
     const char *path = getenv("EIGS_REPLAY");
-    if (!path || !*path) return;
+    if (!path || !*path) return NULL;
     ReplayContext *ctx = tape_zero(sizeof(*ctx));
     ctx->file = fopen(path, "r");
     if (!ctx->file) {
@@ -2423,6 +2423,30 @@ static void trace_replay_init(void) {
         replay_context_free(ctx);
         _exit(3);
     }
+    return ctx;
+#endif
+}
+
+/* The CLI needs the immutable process key before even the first state.
+ * Transfer the validated reader itself so a pipe is consumed only once. */
+static ReplayContext *cli_replay;
+
+const char *trace_cli_prepare_hash(const char *fixed, int allow_replay) {
+    uint64_t key[2];
+    if (fixed && !dict_hash_parse(fixed, key))
+        return "EIGS_HASH_KEY: expected exactly 32 lowercase hexadecimal digits";
+    if (allow_replay) cli_replay = replay_open_file();
+    if (cli_replay) memcpy(key, cli_replay->session_key, sizeof key);
+    else if (!fixed) return NULL;  /* Leave the random default to state setup. */
+    if (eigs_set_hash_key((const unsigned char *)key) != 0)
+        return "eigenscript: process hash key already initialized";
+    return NULL;
+}
+
+static void trace_replay_init(void) {
+    ReplayContext *ctx = cli_replay ? cli_replay : replay_open_file();
+    cli_replay = NULL;
+    if (!ctx) return;
     tape_lock();
     replay_note_owner(ctx);
     g_replay_file = ctx;
@@ -2431,7 +2455,6 @@ static void trace_replay_init(void) {
     dict_hash_replay(g_replay_active ? g_replay_active->session_key : NULL);
     replay_enabled_store(1);
     tape_unlock();
-#endif
 }
 
 static void replay_finish_file_locked(ReplayContext *ctx);

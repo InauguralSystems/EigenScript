@@ -317,6 +317,20 @@ int main(int argc, char **argv) {
 
     /* Pure queries above need no entropy. Establish the key before
      * runtime setup, including the early lint, fmt, step and dump paths. */
+    /* Modes that never call trace_init must ignore an inherited replay.
+     * --json is stripped before the package check below. */
+    int mode = argc > 1 && !strcmp(argv[1], "--json") ? 2 : 1;
+    int package_check = argc > mode + 1 && !strcmp(argv[mode], "--pkg") &&
+                        !strcmp(argv[mode + 1], "check");
+    int standalone = argc > 1 && (!strcmp(argv[1], "--bundle") ||
+                     !strcmp(argv[1], "--step") || !strcmp(argv[1], "--fmt") ||
+                     !strcmp(argv[1], "--dump-tokens"));
+    const char *hash_error = trace_cli_prepare_hash(getenv("EIGS_HASH_KEY"),
+                                                    !standalone && !package_check);
+    if (hash_error) {
+        fprintf(stderr, "%s\n", hash_error);
+        return 1;
+    }
     if (eigs_hash_key_ensure() != 0) {
         fprintf(stderr, "eigenscript: cannot initialize hashing: no entropy from /dev/urandom\n");
         return 1;
@@ -466,7 +480,7 @@ int main(int argc, char **argv) {
 
     /* lib/pkg.eigs invokes this same executable via exec_capture.
      * Do not reopen the parent's tape here. */
-    if (argc >= 3 && strcmp(argv[1], "--pkg") == 0 && strcmp(argv[2], "check") == 0) {
+    if (package_check) {
         if (argc != 5) {
             fprintf(stderr, "usage: eigenscript --pkg check NAME DIRECTORY\n");
             MODE_EXIT(1);
