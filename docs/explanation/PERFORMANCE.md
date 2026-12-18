@@ -153,7 +153,7 @@ can pass. The release gate measures indexing and `len of` in separate loops with
 ## The observer overhead, measured
 
 `observed_loop` and `unobserved_loop` contain the same arithmetic, with the
-second spelling the loop inside `unobserved:`. On main at c1624d3b (GCC 13.3, Valgrind 3.26, Linux x86-64; command below), Callgrind n=5
+second spelling the loop inside `unobserved:`. On main at c1624d3b (GCC 13.3, Valgrind 3.26.0.codspeed7, Linux x86-64; command below), Callgrind n=5
 versus n=5 runs were byte-for-byte stable within each arm; the medians are
 below. The observer gate shipped in #915 on 2026-08-23, but that change alone
 did not make this workload's overhead negligible: read-free assignments still
@@ -198,8 +198,8 @@ env -i PATH=/usr/bin:/bin EIGS_HASH_KEY=0123456789abcdef0123456789abcdef \
 ```
 
 The fixed key, the empty environment and the pipe make a row byte-identical
-on rerun in the same checkout; another checkout path, or output sent
-elsewhere, moves it by a few dozen instructions. The suite requires exactly five measurements per
+on rerun in the same checkout; another spelling of the binary path moves
+it by up to about 560 instructions, and output sent to `/dev/null` by 60. The suite requires exactly five measurements per
 arm, checks the generated medians, and publishes the two corresponding values
 and derived overhead from the local Cachegrind regression baseline in the table.
 Its self-test independently changes a Callgrind measurement and a

@@ -38,7 +38,8 @@ ir_of() {  # ir_of <binary> <file> [jit|off] -> instruction count
     # Start empty, pin the key, and pass through only the self-test's own
     # stand-in variables (set only by --selftest), from the repository
     # root (the working directory moves a count too). Builds before 0.49
-    # ignore EIGS_HASH_KEY.
+    # ignore EIGS_HASH_KEY. The spelling of the binary path still moves a
+    # count by up to a few hundred Ir (about 0.001%).
     local vg pass=()
     vg=$(command -v "$VALGRIND") || vg=$VALGRIND
     for v in $(compgen -e | grep -E '^(BENCH_SELFTEST_[A-Z_]+|MEASURE_LOG)$'); do
