@@ -35,7 +35,7 @@ the same classifier can run on either signal.
 """
 import math
 
-RTOL = 1e-3         # docs/reference/SPEC.md dh_zero, the settle tolerance
+RTOL = 1e-3         # docs/SPEC.md dh_zero, the settle tolerance
 RTOL_COARSE = 1e-2  # dh_small
 SCALE = 1e-3        # obs scale: below it the tolerance turns absolute
 W = 10              # window: W steps, W + 1 values

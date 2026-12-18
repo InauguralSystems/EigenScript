@@ -6,8 +6,8 @@ Use `make server` for HTTP and TCP, `make server-db` for those plus PostgreSQL,
 or `make zlib` for compression. The API index also lists omitted extensions.
 
 **Migration from v0.48.0.** The model extension and its corpus builder
-have been removed (#1414). Calling `build_corpus` or `eigen_model_load`
-without a user definition now raises `undefined_name`.
+have been removed (#1414). Calls to the former builtins now raise
+`undefined_name` unless the program supplies its own definitions.
 
 A builtin with only an `of null` signature takes no argument. Use `null` or
 `[]`. Any other value raises `type_mismatch` before the call has any effect.

@@ -19,16 +19,16 @@ maintaining a copy of the repository helpers. Check `eigenscript --api`
 for the modules available in your installation.
 
 - `tests/fixtures/url.eigs` contains the former HTTP query helper.
-  `parse_query` takes the text after `?`, decodes percent escapes and `+`
+  The parser takes the text after `?`, decodes percent escapes and `+`
   in both names and values, skips empty fields and preserves empty names.
   Malformed escapes raise `value`. The Base64 codecs are in
   `tests/fixtures/base64.eigs`.
 - In `tests/fixtures/template.eigs`, use `template_fill` for one substitution.
   Rendering continues past 100,000 placeholders. In the same directory,
   `config.eigs` rejects empty or unterminated INI section headers and
-  `log.eigs` rejects unknown levels in `log_level` and `log_msg`.
+  `log.eigs` rejects unknown levels when setting a threshold or logging a message.
 - In `examples/support/io.eigs`, a trailing newline adds no extra element
-  to `read_lines`. The BCD and checksum examples use helpers in that directory.
+  to the list of lines. The BCD and checksum examples use helpers in that directory.
 - The queue and stack in `bench/queue/queue.eigs` mutate in place. Pop
   results contain the same structure. The priority queue is a stable min-heap.
 
