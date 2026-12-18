@@ -2942,8 +2942,15 @@ floating noise floor applies. The relative steps `r` also serve the
 oscillation and equilibrium tests and numeric `how`. Divergence uses
 raw steps, including two-step advances on both parities of an alternating
 run. For modulated decay the default window can consult five earlier raw
-steps (`prior_raw` in a full numeric trajectory). Contracting swings can
-suppress oscillation. Below the convergence band, an inexact raw swing
+steps (`prior_raw` in a full numeric trajectory). A numeric binding is
+not `oscillating` when its ten-step raw window is a sampled damped
+sinusoid (every d[k]² − d[k−1]·d[k+1] > 0, shrinking by one constant
+ratio below 1) or a strictly alternating, strictly shrinking run with no
+persistent residual swing: such a sequence tends to a limit, at any
+sampling rate. `report` then reads `improving`, then `moving` until it
+settles within tolerance. For example, x″ = −x − 0.2x′ (ζ = 0.1, about
+8 samples per period) reads 1 `equilibrium`, 10 `improving` and 49
+`moving` over 60 frames. An undamped cycle still reads `oscillating`. Below the convergence band, an inexact raw swing
 vetoes settlement when its steps have fixed magnitude or repeat within floating-point noise for
 at least two cycles. Oscillation can still take priority in a report.
 See [PREDICATES.md](PREDICATES.md) for the cited rules and their residuals.
