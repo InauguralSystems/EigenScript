@@ -242,7 +242,15 @@ def main() -> int:
         git(review_work, "config", "user.email", "review@example.invalid")
         git(review_work, "config", "user.name", "Review plant")
         (review_work / "candidate").write_text("reviewed candidate\n")
-        git(review_work, "add", "candidate")
+        (review_work / "VERSION").write_text("9.9.9\n")
+        (review_work / "CHANGELOG.md").write_text("## [Unreleased]\n")
+        fragment = review_work / "changes/fixed/3162-example.md"
+        fragment.parent.mkdir(parents=True)
+        fragment.write_text("- Fixture entry\n")
+        cutter = review_work / "tools/changelog_fragments.sh"
+        cutter.parent.mkdir()
+        cutter.write_bytes((ROOT / "tools/changelog_fragments.sh").read_bytes())
+        git(review_work, "add", ".")
         git(review_work, "commit", "-qm", "reviewed candidate")
         reviewed = git(review_work, "rev-parse", "HEAD")
         git(review_work, "tag", "-a", "v9.9.9", "-m", "previous release")
@@ -274,6 +282,23 @@ def main() -> int:
         bookkeeping = review_guard(review_work, "v10.0.0")
         check(bookkeeping.returncode == 0,
               "documented VERSION and CHANGELOG bookkeeping passes")
+
+        git(review_work, "reset", "--hard", review_commit)
+        fragment.unlink()
+        git(review_work, "commit", "-qam", "delete without a cut")
+        check(review_guard(review_work, "v10.0.0").returncode != 0,
+              "fragment deletion without a version cut fails")
+
+        git(review_work, "reset", "--hard", review_commit)
+        subprocess.run(["bash", str(cutter), "cut", "10.0.0", "2099-01-01"],
+                       cwd=review_work, check=True)
+        git(review_work, "commit", "-qam", "consume fixture")
+        check(review_guard(review_work, "v10.0.0").returncode == 0,
+              "review record and reproducible fragment consumption pass together")
+        (review_work / "CHANGELOG.md").write_text("missing entry\n")
+        git(review_work, "commit", "-qam", "lose fixture entry")
+        check(review_guard(review_work, "v10.0.0").returncode != 0,
+              "fragment deletion with a non-reproducing changelog fails")
 
     print(f"PLAN: {checks}")
     return 1 if failures else 0

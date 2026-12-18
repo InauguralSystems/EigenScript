@@ -86,6 +86,8 @@ check() {
     local base=${1:-origin/main} mb t st p c f left n=0 extra=0 src=0 add=0 deleted=0 chlog=0 ver=0 cut=0 bad=0
     mb=$(git merge-base "$base" HEAD) || die "no merge-base with $base (git fetch origin main)"
     t=$(mktemp -d) || die "mktemp"; trap "rm -rf '$t'" EXIT
+    local review
+    review="docs/release-reviews/v$(cat VERSION).md"
     git diff -z --no-renames --name-status "$mb" > "$t/l" || die "git diff $mb failed"
     # Untracked files count only where a PR's content lives: CI writes artifacts (selection.txt) into the tree.
     git ls-files -z --others --exclude-standard -- changes src lib | while IFS= read -r -d '' p; do printf 'A\0%s\0' "$p"; done >> "$t/l"
@@ -93,6 +95,7 @@ check() {
         n=$((n + 1))
         case $p in
             CHANGELOG.md|VERSION) ;;
+            "$review") [ "$st" = A ] || extra=$((extra + 1)) ;;
             changes/*) [ "$st" = D ] && fragment_path "$p" || extra=$((extra + 1)) ;;
             *) extra=$((extra + 1)) ;;
         esac   # what a cut PR may not carry
