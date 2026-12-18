@@ -766,7 +766,7 @@ sp_select() {
         | while IFS= read -r t; do sp_refs "$RUNNER" "$(sp_file_token "$t")"; done
 }
 # How a path is named: its basename when that is unique in the tree, else
-# parent/basename (examples/functional.eigs vs lib/functional.eigs, and a
+# parent/basename (examples/functional.eigs vs tests/fixtures/functional.eigs, and a
 # tests/roads/README.md is not the top-level README.md).
 sp_file_token() {
     local b
@@ -840,7 +840,7 @@ build_changed_plan() {
     # Every other changed file selects the chunks that reference it: by its
     # basename when that is unique in the tree (a test is named by basename),
     # else by parent/basename, since examples/functional.eigs and
-    # lib/functional.eigs are different files. Plus every ancestor dir a
+    # tests/fixtures/functional.eigs are different files. Plus every ancestor dir a
     # section globs (examples/, lib/, a fixture dir), except src/ and tests/,
     # which nearly every section names.
     git -C "$SP_ROOT" ls-files | sed 's#.*/##' | sort | uniq -d > "$SP_WORK/dupnames"

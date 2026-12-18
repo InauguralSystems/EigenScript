@@ -16,4 +16,4 @@ The memo did not choose the exact established-language bug/revision, the three m
 
 Local success requires agent exit zero, successful Git inspection proving a nonempty committed diff against the immutable snapshot, and all driver validation commands passing. The worktree must match the committed artifact before and after validation, with unchanged HEAD and no tracked or untracked residue (ignored build products are allowed). Failed runs retain worktree, raw streams, inspection receipts and result artifacts; local_completed_at is null. Driver validation attempts are distinct from agent-observed runs/retries. Adapters accept optional explicit benchmark round telemetry; missing observations keep round totals unavailable.
 
-Refs #1302: this PR supplies only the driver foundation. The real three-model campaign, established-language baseline, publication and first-push CI campaign remain open. No campaign measurements are claimed.
+This directory supplies the driver only. #1302 closed as not planned. No campaign measurements are claimed.

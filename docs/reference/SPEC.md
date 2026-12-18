@@ -726,7 +726,7 @@ the scalar trap rule.
   With `EIGS_STRICT=1`, each out-of-domain call above instead raises `value`.
   A `false`, `0`, `""` or `null` that is a genuine *answer* is untouched
   in every `EIGS_STRICT` state: `try_parse` of invalid syntax still returns `false`, `task_alive`
-  of an unknown id still returns `false`, `char_at` past the end is still `""`,
+  of a finished task returns `false` with its original handle, `char_at` past the end is still `""`,
   and `num` accepts numeric text. A list passed to `num` raises
   `type_mismatch` in every mode.
   A return expression alone does not distinguish a type guard from a
@@ -799,9 +799,11 @@ and decimal arithmetic remain library needs rather than additional core kinds.
   ```
 
   Buffer kernels such as `matmul` may retain raw non-finite work data.
-  Scalar buffer extraction and reductions keep their declared finite-only
-  readers and refuse stored non-finite cells with `value` in every strict
-  mode (R1.6z-D1). Structural equality, including observer snapshots,
+  Indexing and `buf_get` return infinities and canonicalize NaNs without
+  changing the stored bits, even with `EIGS_STRICT=1`. Use `buf_get_bits`
+  for the payload. Reductions such as `sum` perform IEEE arithmetic and
+  trap non-finite results when strict arithmetic is enabled.
+  Structural equality, including observer snapshots,
   compares stored IEEE values: NaN is unequal to itself, also through
   container structure, without mutation, errors or math-flag writes.
 - **Floating arithmetic is not associative.** `(1e300 * 1e300) / 1e300`
@@ -1378,8 +1380,8 @@ the high-bit range and out-of-range shift counts; a `value` raise for every
 non-integer operand form, including hot functions and loops),
 `num_to_i64_exact` in `eigenscript.h`, `INT_BINOP_R` / `CASE(BNOT)` in `vm.c`,
 `bit_*` builtins in `builtins.c`, and `eigs_bit_shift` in `eigenscript.h`.
-The JIT scanner and leaf evaluator refuse bitwise opcodes during round 1;
-the interpreter executes them with these same rules.
+The x86-64 JIT can compile integer bitwise operations. The same rules apply
+when the interpreter executes them.
 
 ## Conditionals
 
@@ -3492,6 +3494,9 @@ task boundary deep-copied (share-nothing, like channel sends).
 `task_join of id` blocks until task `id` finishes and returns its
 result (or re-raises its uncaught error as the same `{kind, message,
 line}` dict — see [Error handling](#error-handling)). `task_alive of id` is `true` until the task finishes.
+Keep the tagged handle returned by `task_spawn` or `task_self`. Passing a
+plain number raises `type_mismatch`. Once a detached task's slot is reused,
+its old handle raises a stale task handle error.
 
 Tasks are scoped to the OS thread that spawned them: each thread has its
 own scheduler and its own ready queue, so `task_yield` hands control to
@@ -4132,7 +4137,8 @@ It returns exactly `status` (int), `headers` (lower-case names, duplicate
 values joined), `body` (complete string) and `url` (final URL). Statuses 4xx/5xx are answers; a failed or incomplete
 exchange raises. URL and argument refusals occur before I/O and the tape.
 `http_post` shares the exchange, keeping its list/JSON-header interface and
-body-only result. Empty header text means no caller headers. Non-empty header
+body-only result. A short list or a URL without an `http://` or `https://`
+prefix returns `""` before header validation. Empty header text means no caller headers. Non-empty header
 text that fails to parse as JSON, or a decoded header name or value containing
 CR or LF, raises `value`. See [outbound HTTP](BUILTINS.md#outbound-http) for
 the full validation rules, limits, environment and replay behavior.

@@ -51,7 +51,8 @@ Use `"redirect": "manual"` with `http_fetch` to inspect the first response
 before contacting another destination. The client uses the
 curl library at runtime, validates before sending and raises catchable errors
 for failed exchanges. `http_post` shares that exchange and returns its body.
-It raises `value` before sending if non-empty header text is invalid JSON or
+A short list or a URL without an `http://` or `https://` prefix returns `""` before
+header validation. Validation raises `value` if non-empty header text is invalid JSON or
 a header name or value contains CR or LF.
 See [outbound HTTP](docs/reference/BUILTINS.md#outbound-http) for limits, certificate
 settings and replay.
@@ -1251,9 +1252,10 @@ spawn occurrences to match workers. Tape associations carry state grouping;
 event order does not choose replay identity. Hosts explicitly advance replay
 sessions between evaluations; unread sibling outcomes prevent advance. See [docs/reference/TRACE.md](docs/reference/TRACE.md)
 and [docs/reference/EMBEDDING.md](docs/reference/EMBEDDING.md) for the binding and version contract.
-Tape format v11 adds an end record to each file session and preserves
-integer/float kinds, chunked module sources and length-framed oversized
-builtin answers. Re-record older tapes with this binary.
+The writer uses v16 by default and v17 with a heap cap. Both formats end
+each file session with `E` and preserve integer/float kinds, chunked module
+sources and length-framed oversized builtin answers. Protect tapes because
+they contain the dictionary hash key. Re-record older tapes with this binary.
 
 The CLI exits 3 on recording failure (before execution if `EIGS_TRACE`
 cannot be opened, after execution if a write fails), and `EIGS_REPLAY`,

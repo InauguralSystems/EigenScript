@@ -1006,7 +1006,8 @@ Both clients refuse HTTPS to HTTP redirects by default. Only `http_fetch`
 can opt in with `"redirect": "follow-insecure"`, which can send bodies and
 custom headers in cleartext. Use `"manual"` to inspect
 a redirect before sending another request or `"error"` to raise `io`. `http_post` shares the exchange and keeps its JSON-header
-input and body-only result. Pass `""` for no caller headers. Non-empty header
+input and body-only result. A short list or a URL without an `http://` or `https://`
+prefix returns `""` before header validation. Pass `""` for no caller headers. Non-empty header
 text that fails to parse as JSON, or a header name or value containing CR or LF,
 raises `value` before sending. See [outbound HTTP](reference/BUILTINS.md#outbound-http)
 for header/URL rules, limits, environment and replay.
@@ -1159,12 +1160,10 @@ is `tests/phase2/builtins/builtins/http_post.eigs`.
 
 ## Before hand-rolling a helper
 
-For Base64, import `base64` and use `b64encode` / `b64decode` or
-`urlsafe_b64encode` / `urlsafe_b64decode`. Keep the padding in both alphabets.
-Import `url` for `quote` / `unquote` on URL components (literal `+`) and
-`quote_plus` / `unquote_plus` on form fields (`+` means space).
-Use `url.urlencode` to build a query and `url.parse_query` for ordered,
-decoded pairs. Pass only the part after `?`.
+Base64 and URL codecs live in the repository's test fixtures. A standard
+installation does not supply `base64`, `url` or `checksum`. Check the
+[standard library migration notes](reference/STDLIB.md#retired-modules)
+before using code written for an earlier checkout.
 
 Cooperative task IDs are opaque numeric handles. Do not perform arithmetic on
 them: a packed generation prevents an ID retained past `task_detach` from
@@ -1174,7 +1173,7 @@ The runtime publishes its builtin index with `eigenscript --api`, and `lib/` cov
 `str_upper`/`char_at`/`index_of`/`hex of [n, nibbles]`/`sort_by` are builtins
 (there is no bare `lower` — it's `str_lower`; `sort_by of [items, key_fn]` is
 the record-shaped sort and needs no import). `lib/` has `string.pad_left`,
-`format.fmt_*`, `checksum.crc32`, civil-date math in `datetime`, and
+`format.fmt_*`, civil-date math in `datetime`, and
 `list.filter`/`list.reduce`, and reverse-mode autograd on shaped buffers in
 `autograd` (`ag_tape`/`ag_leaf`/`ag_matmul`…/`ag_backward`/`ag_grad` — never
 hand-roll backprop or train with `numerical_grad`). **`lib/` functions are NOT

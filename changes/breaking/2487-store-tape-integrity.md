@@ -1,4 +1,4 @@
-- Tape format v11 ends each file session with `E`. Re-record older tapes.
+- The writer ends each file session with `E`. Re-record older tapes.
   Replay, `--step` and DAP refuse incomplete files at load time. The CLI
   exits 3 if it cannot open the recording file or finish writing it. A
   recording failure during execution lets the program finish. Embedded

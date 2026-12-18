@@ -1,0 +1,1 @@
+- Clarify non-finite buffer reads, strict reductions, audio argument errors, tape formats and the location of retired library helpers (#3162).

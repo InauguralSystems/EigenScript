@@ -635,7 +635,7 @@ Value* builtin_load_file(Value *arg) {
      *     g_vm_multithreaded`) is reachable at run time but not at the parent's
      *     compile time, so `spawn` + a module that itself loads a module became
      *     a hard error with every clause of the message false. That shape is
-     *     shipped: lib/io.eigs does `load_file of "lib/string.eigs"`.
+     *     used by examples/support/io.eigs, which does `load_file of "lib/string.eigs"`.
      *
      * So the predicate is the module's OWN verdict — does this chunk read
      * observer state? — and the precondition is "this program has bindings with

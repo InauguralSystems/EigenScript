@@ -442,9 +442,9 @@ agreed).
   `read_text: '<path>' is %ld bytes, over the %d-byte cap`, a format the code
   fixes, so the probe pins the digits after the path: `" is 10485761 bytes,
   over the 10485760-byte cap"`, and checks the prefix with `starts_with`. A
-  2-byte file reads back as the string `"hi"`. Over-cap REPLAY is not
-  exercised: it is the open bug #1890, and a probe must not pin a known
-  defect.
+  2-byte file reads back as the string `"hi"`. The original probe omitted over-cap
+  replay because of #1890. See `tests/test_replay_filesystem_rr.sh` for
+  filesystem replay coverage.
   - `.pre` and `.tag` are observations on binaries that predate #1841: there
     `read_text` answers `""` for the missing file and for the over-cap file
     (`["missing-answer", ""]`, `["over-cap-answer", 0]`), so this row's
