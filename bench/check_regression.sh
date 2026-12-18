@@ -42,6 +42,7 @@ ir_of() {  # ir_of <binary> <file> [jit|off] -> instruction count
     # count by up to a few hundred Ir (about 0.001%).
     local vg pass=()
     vg=$(command -v "$VALGRIND") || vg=$VALGRIND
+    case "$vg" in /*) ;; *) vg="$PWD/$vg" ;; esac
     for v in $(compgen -e | grep -E '^(BENCH_SELFTEST_[A-Z_]+|MEASURE_LOG)$'); do
         pass+=("$v=${!v}")
     done
