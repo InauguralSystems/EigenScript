@@ -153,7 +153,7 @@ can pass. The release gate measures indexing and `len of` in separate loops with
 ## The observer overhead, measured
 
 `observed_loop` and `unobserved_loop` contain the same arithmetic, with the
-second spelling the loop inside `unobserved:`. On main at `c1624d3b` (GCC 13.3, Valgrind 3.26, Linux x86-64, `EIGS_HASH_KEY` pinned), Callgrind n=5
+second spelling the loop inside `unobserved:`. On main at c1624d3b (GCC 13.3, Valgrind 3.26, Linux x86-64, `EIGS_HASH_KEY` pinned), Callgrind n=5
 versus n=5 runs were byte-for-byte stable within each arm; the medians are
 below. The observer gate shipped in #915 on 2026-08-23, but that change alone
 did not make this workload's overhead negligible: read-free assignments still
