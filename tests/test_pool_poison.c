@@ -575,6 +575,34 @@ static int control(void) {
     printf("control env take: %s (re-parked same env: %s)\n",
            ok ? "ok" : "WRONG", same ? "yes" : "no");
     if (!ok || !same) bad = 1;
+    /* A taken branch adds a name. A skipped branch must see the
+     * outer binding through the same read site on the recycled env. */
+    r = eigs_eval_string(
+        "pool_outer is 9\n"
+        "define pool_branch(a) as:\n"
+        "    if a > 0:\n"
+        "        local pool_outer is a\n"
+        "    return pool_outer\n"
+        "pool_one is pool_branch of 5\n");
+    if (!r) return 1;
+    eigs_value_release(r);
+    Value *branch = eigs_get_global("pool_branch");
+    if (!branch || branch->type != VAL_FN || branch->data.fn.body_count != -1) return 1;
+    EigsChunk *bc = (EigsChunk *)branch->data.fn.body;
+    Env *parked = bc->env_cache;
+    r = eigs_eval_string("pool_two is pool_branch of 0\n");
+    if (!r) return 1;
+    eigs_value_release(r);
+    Value *one = eigs_get_global("pool_one"), *two = eigs_get_global("pool_two");
+    if (!parked || bc->env_cache != parked || !one || !two ||
+        one->type != VAL_INT || two->type != VAL_INT ||
+        VAL_I64_RAW(one) != 5 || VAL_I64_RAW(two) != 9) {
+        puts("control branch: expected recycled env and fresh name lookup");
+        bad = 1;
+    }
+    if (one) eigs_value_release(one);
+    if (two) eigs_value_release(two);
+    eigs_value_release(branch);
     /* chunk_free drops a parked env: rebinding the only owner of a function
      * frees its chunk (the defining eval's module chunk is already gone)
      * while its call env is parked. */

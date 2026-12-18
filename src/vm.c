@@ -460,13 +460,13 @@ static inline void vm_bind_fresh_param(Env *env, int slot_idx,
  *   - frame->env == frame->fn_env (never park a loop-scope child);
  *   - not captured by a closure, env_refcount == 1 (exactly the
  *     frame's own ref — that ref transfers to the chunk);
- *   - count == max(param_count, local_count): a binding created
- *     mid-call (e.g. SET_NAME_LOCAL of a new name, __loop_exit__)
- *     must NOT resolve in the next invocation, so it park-rejects.
+ *   - the fixed slots exist. Discard any by-name tail before reuse
+ *     so a skipped branch cannot see the previous call's locals.
  *     (An underfed call, argc < param_count, null-binds its unsent
  *     params by name since #1661, so it parks like a full call.)
  * Parked slots are dropped to slot_null (no value pinning) with
- * assign_counts zeroed; param names/hash/binding_version survive. Under
+ * assign_counts zeroed; param names survive. Only a change of
+ * shape invalidates the hash and binding caches. Under
  * EIGS_SLOT_CHECKS the parameter slots get SLOT_PARKED_PARAM_BITS instead
  * (#2754), so a call entry that skips a bind refuses at the read instead of
  * reading null.
@@ -492,7 +492,10 @@ int vm_park_call_env(EigsChunk *chunk, Env *env) {
     if (env->captured || env->env_refcount != 1) return 0;
     int expected = chunk->local_count > chunk->param_count
                  ? chunk->local_count : chunk->param_count;
-    if (env->count != expected) return 0;
+    if (env->count < expected) return 0;
+    /* Bound the extra storage retained per chunk even for a callee
+     * that creates an arbitrary number of names at runtime. */
+    if (env->count - expected > ENV_INIT_CAP) return 0;
     /* Every param must be name-bound, or the recycled env would
      * resolve params by slot but not by name. A single-arg OP_DISPATCH
      * to a multi-param fn used to bind only param 0 (slots 1+ came from
@@ -512,6 +515,12 @@ int vm_park_call_env(EigsChunk *chunk, Env *env) {
         env->values[i] = slot_null();
 #endif
         if (env->assign_counts) env->assign_counts[i] = 0;
+    }
+    if (env->count > expected) {
+        /* Names are borrowed. Invalidate every cached resolution through
+         * this env, including misses that resolved in a parent. */
+        for (int i = expected; i < env->count; i++) env->names[i] = NULL;
+        env_reset_layout(env, expected);
     }
     /* Observer state is part of binding identity. Destroy the inner rings and
      * logically clear every allocated slot, but keep the outer table when it
