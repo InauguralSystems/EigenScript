@@ -51,10 +51,13 @@ unset EIGS_HASH_KEY EIGS_REPLAY EIGS_TRACE
 
 # Read the patched header only after normal shutdown. A fixed constant
 # independent of the supplied value must not pass the measurement test.
+. "$TESTS_DIR/lsan_classify.sh" || exit 1
 fixture="$TESTS_DIR/test_dict.eigs"
 fixed=0123456789abcdef0011223344556677
 record_key() {
-    EIGS_TRACE="$WORK/key.tape" "$EIGS" "$fixture" >/dev/null || return 1
+    local result status
+    result=$(EIGS_TRACE="$WORK/key.tape" "$EIGS" "$fixture" 2>&1); status=$?
+    [ "$(lsan_classify_name "$result")" = none ] && [ "$status" = 0 ] || return 1
     awk 'NR == 1 && $1 == "V" {print $4}' "$WORK/key.tape"
 }
 if first=$(record_key) && second=$(record_key) &&
@@ -70,10 +73,13 @@ else
 fi
 for invalid in '' abc "${fixed}0" "${fixed%?}g"; do
     EIGS_HASH_KEY="$invalid" "$EIGS" "$fixture" >"$WORK/out" 2>"$WORK/err"; rc=$?
-    if [ "$rc" = 1 ] && [ ! -s "$WORK/out" ] && grep -q EIGS_HASH_KEY "$WORK/err"; then
+    # This standalone child rejects every sanitizer report, including leaks.
+    diagnostic=$(cat "$WORK/err")
+    if [ "$(lsan_classify_name "$diagnostic")" = none ] && [ "$rc" = 1 ] &&
+       [ ! -s "$WORK/out" ] && [ "$diagnostic" = "EIGS_HASH_KEY: expected exactly 32 lowercase hexadecimal digits" ]; then
         ok "reject malformed hash key before execution"
     else
-        fail "malformed hash key"
+        fail "malformed hash key" "rc=$rc $diagnostic"
     fi
 done
 
