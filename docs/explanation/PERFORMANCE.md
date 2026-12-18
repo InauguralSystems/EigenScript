@@ -167,8 +167,8 @@ negative difference is fixed instruction-layout noise, not observer cost).
 <!-- observer-ir:start -->
 | workload | Callgrind median `Ir` (n=5) | Cachegrind baseline `Ir` |
 |---|---:|---:|
-| `observed_loop` | 40,679,618 | 41,038,873 |
-| `unobserved_loop` | 40,691,864 | 41,051,252 |
+| `observed_loop` | 40,679,618 | 40,982,045 |
+| `unobserved_loop` | 40,691,864 | 40,994,215 |
 | observed overhead | -0.03% | -0.03% |
 
 There remains one narrow use for `unobserved:`. The gate deliberately stays
@@ -193,12 +193,13 @@ re-measuring all four arms. Each row is one run from the repository root of
 
 ```sh
 env -i PATH=/usr/bin:/bin EIGS_HASH_KEY=0123456789abcdef0123456789abcdef \
-  valgrind --tool=callgrind --callgrind-out-file=/dev/null src/eigenscript bench/<arm>.eigs
+  valgrind --tool=callgrind --callgrind-out-file=/dev/null src/eigenscript bench/<arm>.eigs \
+  2>&1 | grep Collected
 ```
 
-The fixed key and the empty environment make a row byte-identical on rerun
-in the same checkout; another checkout path moves it by a few dozen
-instructions. The suite requires exactly five measurements per
+The fixed key, the empty environment and the pipe make a row byte-identical
+on rerun in the same checkout; another checkout path, or output sent
+elsewhere, moves it by a few dozen instructions. The suite requires exactly five measurements per
 arm, checks the generated medians, and publishes the two corresponding values
 and derived overhead from the local Cachegrind regression baseline in the table.
 Its self-test independently changes a Callgrind measurement and a
