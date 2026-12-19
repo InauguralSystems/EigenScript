@@ -2607,7 +2607,12 @@ jobs:
             if command -v python3; then echo "python3 is present; this leg must build without it"; exit 1; fi
             git config --global --add safe.directory /src
             touch lib/*.eigs tools/api_reference.py src/ext_names.h
-            make install PREFIX=/tmp/prefix
+            make install PREFIX=/tmp/prefix 2>&1 | tee /tmp/install.log
+            test "${PIPESTATUS[0]}" = 0
+            for h in src/lsp_stdlib_index.h src/lsp_builtin_index.h; do
+              grep -F "python3 not found; keeping the committed $h" /tmp/install.log \
+                || { echo "the no-python fallback did not run for $h"; exit 1; }
+            done
             git diff --exit-code -- src/lsp_stdlib_index.h src/lsp_builtin_index.h
             printf "import list\nprint of (list.flatten of ([[1], [2]]))\n" > /tmp/t.eigs
             OUT=$(cd / && /tmp/prefix/bin/eigenscript /tmp/t.eigs)

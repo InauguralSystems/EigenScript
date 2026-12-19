@@ -253,10 +253,10 @@ C_KEYWORDS = {'if', 'while', 'for', 'switch', 'return', 'sizeof', 'do', 'else',
 def source_files(src):
     """The files the inventory scans: the TRACKED *.c and *.h directly in
     `src`, sorted. Inside a git work tree the list comes from `git ls-files`:
-    an ignored, generated header (src/lsp_stdlib_index.h, which `make lsp`
-    writes) is not a source, and a fresh clone does not have it -- scanning
-    it made the committed inventory say `files=65` on a box that had run
-    `make lsp` and fail `--check` everywhere else (CI, the R1.1 fix round).
+    an untracked file a local build left in src/ is not a source, and a
+    fresh clone does not have it -- scanning one made the committed inventory
+    say `files=65` on a box that had run `make lsp` and fail `--check`
+    everywhere else (CI, the R1.1 fix round).
     Outside a work tree (a `git archive` export, or a calibration copy that
     holds only tracked files) every file present is tracked by construction.
     A file listed but missing from disk is skipped (a deletion not yet
