@@ -1,0 +1,1 @@
+- Tiny changes in same-sign steps no longer make a visibly decaying modulated envelope read `diverging` when the observer can resolve a common decay rate.

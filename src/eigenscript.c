@@ -1090,6 +1090,111 @@ static int obs_prior_index(const ObserverSlot *s, int back) {
     return OBSERVER_WINDOW_N + (s->v_window_head + half - 1 - back) % half;
 }
 
+/* A Bernstein polynomial lies within the range of its coefficients.
+ * Subdivide at the midpoint when the signs disagree. If the bound
+ * stays inconclusive, keep the raw veto. */
+static int obs_positive_poly(const double *p, int depth) {
+    if (!(p[0] > 0 && p[8] > 0)) return 0;
+    int i = 1;
+    while (i < 8 && p[i] > 0) i++;
+    if (i == 8) return 1;
+    if (!depth) return 0;
+    double left[9], right[9];
+    for (i = 0; i <= 8; i++) left[i] = p[i];
+    right[8] = p[8];
+    for (int j = 1; j <= 8; j++) {
+        for (i = 8; i >= j; i--) left[i] = (left[i] + left[i-1])*0.5;
+        right[8-j] = left[8];
+    }
+    return obs_positive_poly(left, depth - 1) &&
+           obs_positive_poly(right, depth - 1);
+}
+
+/* Exclude every competing radius r >= limit, even if a local solver
+ * would miss it. For fixed r the recurrence is v = a*u. The minimum
+ * squared residual times ||u||^2 is the sum of squared 2x2 minors
+ * of [u,v]. Form those minors directly to avoid Gram cancellation. */
+static int obs_radius_resolved(const double *x, int n, double limit, double tolerance) {
+    double p[9] = {0};
+    /* A competing fit within tolerance on each row would have
+     * squared residual at most this budget. */
+    double budget = (n-3)*tolerance*tolerance;
+    for (int i = 0; i < n-3; i++) {
+        /* Coefficients in t = r - limit. */
+        double u = x[i+1] - limit*x[i+2], d = -x[i+2];
+        p[0] -= budget*u*u;
+        p[1] -= budget*2*u*d;
+        p[2] -= budget*d*d;
+        for (int j = 0; j < i; j++) {
+            double uj = x[j+1] - limit*x[j+2], e = -x[j+2];
+            /* Expand u_i*x_j - u_j*x_i - (limit+t)^3*(a+b*t). */
+            double a = u*x[j+3] - uj*x[i+3];
+            double b = d*x[j+3] - e*x[i+3];
+            double h[5] = {
+                u*x[j] - uj*x[i] - limit*limit*limit*a,
+                d*x[j] - e*x[i] - limit*limit*(3*a + limit*b),
+                -3*limit*(a + limit*b), -a - 3*limit*b, -b
+            };
+            for (int k = 0; k <= 4; k++)
+                for (int l = 0; l <= 4; l++) p[k+l] += h[k]*h[l];
+        }
+    }
+    /* Substitute t = z/(1-z) and multiply by (1-z)^8. Divide by
+     * binomial coefficients to obtain Bernstein form on [0,1]. */
+    static const double choose[9] = {1,8,28,56,70,56,28,8,1};
+    for (int i = 0; i <= 8; i++) p[i] /= choose[i];
+    return obs_positive_poly(p, 12);
+}
+
+/* For r, r exp(±iw) the recurrence has only two parameters:
+ * a = r(1 + 2 cos w), b = -ar, c = r^3. Fit a and r together by
+ * Gauss-Newton over every row. A local solution only supplies a candidate.
+ * The polynomial bound must independently rule out slow decay. */
+static int obs_shared_radius(const double *x, int n) {
+    const double tolerance = 1e-7;
+    double r = 0.98;
+    double a = 3*r;
+    /* Bound the work even when the two Jacobian columns u and v
+     * become nearly parallel. Check the final residual independently. */
+    for (int k = 0; k < 12; k++) {
+        double uu = 0, uv = 0, vv = 0, ue = 0, ve = 0;
+        for (int i = 0; i < n - 3; i++) {
+            double u = x[i+1] - r*x[i+2];
+            double v = 3*r*r*x[i+3] - a*x[i+2];
+            double e = x[i] - a*u - r*r*r*x[i+3];
+            uu += u*u;
+            uv += u*v;
+            vv += v*v;
+            ue += u*e;
+            ve += v*e;
+        }
+        double det = uu*vv - uv*uv;
+        if (!(det > sqrt(DBL_EPSILON) * uu*vv)) return 0;
+        r += (uu*ve - uv*ue)/det;
+        a += (vv*ue - uv*ve)/det;
+    }
+    if (!(r > 0)) return 0;
+    double cs = (a/r - 1)*0.5;
+    if (!(fabs(cs) < 1)) return 0;
+    /* A near-unit triple root amplifies step errors by up to
+     * 1 + 3 + 3 + 1. Allow a little headroom for rounding. */
+    for (int i = 0; i < n - 3; i++) {
+        double u = x[i+1] - r*x[i+2];
+        if (!(fabs(x[i] - a*u - r*r*r*x[i+3]) < tolerance)) return 0;
+    }
+    /* Demand a larger loss when the unconstrained fit is noisy. */
+    double limit = pow(0.95, 1.0/n);
+    if (!(r < limit)) return 0;
+    /* Put three adjacent samples on the same scale. The symmetric
+     * sum gives the baseline and the difference gives the quadrature
+     * component. A same-sign envelope needs amplitude below the baseline magnitude. */
+    double mid = r*x[1], left = r*r*x[2], right = x[0];
+    double base = (left+right-2*cs*mid)/(2*(1-cs));
+    double sine = (left-right)*0.5;
+    return (mid-base)*(mid-base) + sine*sine/(1-cs*cs) < base*base &&
+           obs_radius_resolved(x, n, limit, tolerance);
+}
+
 /* Steps proportional to r^k (1 + m cos(w k + phase)) have modes
  * r and r exp(±iw). Only a well-resolved contraction of all three
  * across the available history may override the raw mean test. */
@@ -1158,14 +1263,18 @@ static int obs_modulated_decay(const ObserverSlot *s) {
         }
     }
     double c = rows[2][3] / rows[2][2];
-    if (!(c > 0 && c < 1)) return 0;
     double b = (rows[1][3] - c*rows[1][2]) / rows[1][1];
     double a = (rows[0][3] - c*rows[0][2] - b*rows[0][1]) / rows[0][0];
     /* A residual small against the peak can swamp a weak mode. */
     for (int i = 0; i < n - 3; i++) {
         double fit = a*x[i+1] + b*x[i+2] + c*x[i+3];
-        if (!(fabs(x[i] - fit) <= 1e-4 * signal)) return 0;
+        if (!(fabs(x[i] - fit) <= 1e-4 * signal)) {
+            /* Noise in the weakest mode can move the free roots apart.
+             * Try the common radius only after all pivots pass. */
+            return obs_shared_radius(x, n);
+        }
     }
+    if (!(c > 0 && c < 1)) return 0;
     /* The three modulation modes share a radius. Require even the
      * slowest to lose 0.5% over the history and at least half the
      * mean log decay (c is the product of the roots). Apply Jury to
