@@ -1146,21 +1146,22 @@ static int obs_radius_resolved(const double *x, int n, double limit, double tole
     return obs_positive_poly(p, 12);
 }
 
-/* With stride s the shared radius is q = r^s and the recurrence
- * coefficients are a = q(1 + 2 cos(sw)), -aq, q^3. A second stride
- * separates close modes over a longer baseline. For stride two,
- * project the Gauss-Newton update for q onto the allowed interval
- * before updating a so the two coefficients remain consistent. */
-static int obs_radius_candidate(const double *x, int n, int stride,
-                                double q, double cap) {
+/* For r, r exp(±iw) the recurrence has only two parameters:
+ * a = r(1 + 2 cos w), b = -ar, c = r^3. Fit a and r together by
+ * Gauss-Newton over every row. A local solution only supplies a candidate.
+ * The polynomial bound must independently rule out slow decay. */
+static int obs_shared_radius(const double *x, int n) {
     const double tolerance = 1e-7;
-    double a = 3*q;
+    double r = 0.98;
+    double a = 3*r;
+    /* Bound the work even when the two Jacobian columns u and v
+     * become nearly parallel. Check the final residual independently. */
     for (int k = 0; k < 12; k++) {
         double uu = 0, uv = 0, vv = 0, ue = 0, ve = 0;
-        for (int i = 0; i < n - 3*stride; i++) {
-            double u = x[i+stride] - q*x[i+2*stride];
-            double v = 3*q*q*x[i+3*stride] - a*x[i+2*stride];
-            double e = x[i] - a*u - q*q*q*x[i+3*stride];
+        for (int i = 0; i < n - 3; i++) {
+            double u = x[i+1] - r*x[i+2];
+            double v = 3*r*r*x[i+3] - a*x[i+2];
+            double e = x[i] - a*u - r*r*r*x[i+3];
             uu += u*u;
             uv += u*v;
             vv += v*v;
@@ -1169,54 +1170,35 @@ static int obs_radius_candidate(const double *x, int n, int stride,
         }
         double det = uu*vv - uv*uv;
         if (!(det > sqrt(DBL_EPSILON) * uu*vv)) return 0;
-        double dq = (uu*ve - uv*ue)/det;
-        if (stride == 2 && q + dq > cap) dq = cap - q;
-        q += dq;
-        a += stride == 2 ? (ue - uv*dq)/uu : (vv*ue - uv*ve)/det;
+        r += (uu*ve - uv*ue)/det;
+        a += (vv*ue - uv*ve)/det;
     }
-    if (!(q > 0 && q < 1) || (stride == 1 && q >= cap)) return 0;
-    /* A near-unit triple root amplifies relative step errors by
-     * roughly 1 + 3 + 3 + 1. Leave room for rounding. */
-    for (int i = 0; i < n - 3*stride; i++) {
-        double u = x[i+stride] - q*x[i+2*stride];
-        if (!(fabs(x[i] - a*u - q*q*q*x[i+3*stride]) < tolerance)) return 0;
-    }
-    double cs = (a/q - 1)*0.5;
+    if (!(r > 0)) return 0;
+    double cs = (a/r - 1)*0.5;
     if (!(fabs(cs) < 1)) return 0;
-    double r = q;
-    if (stride == 2) {
-        /* Subsampling aliases the sign of cos(w). Check the original
-         * steps as well so neither parity can hide a mismatch. */
-        r = sqrt(q);
-        cs = sqrt((1 + cs)*0.5);
-        for (int sign = 1; sign >= -1; sign -= 2) {
-            a = r*(1 + 2*sign*cs);
-            int i = 0;
-            for (; i < n - 3; i++) {
-                double u = x[i+1] - r*x[i+2];
-                if (!(fabs(x[i] - a*u - r*r*r*x[i+3]) < tolerance)) break;
-            }
-            if (i == n - 3) {
-                cs *= sign;
-                break;
-            }
-            if (sign < 0) return 0;
-        }
+    /* A near-unit triple root amplifies step errors by up to
+     * 1 + 3 + 3 + 1. Allow a little headroom for rounding. */
+    for (int i = 0; i < n - 3; i++) {
+        double u = x[i+1] - r*x[i+2];
+        if (!(fabs(x[i] - a*u - r*r*r*x[i+3]) < tolerance)) return 0;
     }
-    /* Put three adjacent samples on the same scale. Their symmetric
-     * sum gives the baseline, their difference the quadrature term.
-     * For an ambiguous fit leave 10% headroom before a sign change. */
+    /* Demand a larger loss when the unconstrained fit is noisy. */
+    double limit = pow(0.95, 1.0/n);
+    if (!(r < limit)) return 0;
+    /* Put three adjacent samples on the same scale. The symmetric
+     * sum gives the baseline and the difference gives the quadrature
+     * component. A same-sign envelope needs amplitude below the baseline magnitude. */
     double mid = r*x[1], left = r*r*x[2], right = x[0];
     double base = (left+right-2*cs*mid)/(2*(1-cs));
     double sine = (left-right)*0.5;
-    double bound = stride == 2 ? 0.9*base : base;
-    return (mid-base)*(mid-base) + sine*sine/(1-cs*cs) < bound*bound;
+    return (mid-base)*(mid-base) + sine*sine/(1-cs*cs) < base*base &&
+           obs_radius_resolved(x, n, limit, tolerance);
 }
 
-/* Only a resolved contraction can lift the settlement veto. For the
- * divergence question alone, a competing visible decay makes a noisy
- * window inconclusive even if growth cannot be ruled out. */
-static int obs_modulated_decay(const ObserverSlot *s, int settlement) {
+/* Steps proportional to r^k (1 + m cos(w k + phase)) have modes
+ * r and r exp(±iw). Only a well-resolved contraction of all three
+ * across the available history may override the raw mean test. */
+static int obs_modulated_decay(const ObserverSlot *s) {
     if (s->v_cap != OBSERVER_WINDOW_N || obs_v_count(s) != OBSERVER_WINDOW_N) return 0;
     double x[OBSERVER_WINDOW_N + OBSERVER_WINDOW_N / 2];
     int n = OBSERVER_WINDOW_N;
@@ -1283,37 +1265,28 @@ static int obs_modulated_decay(const ObserverSlot *s, int settlement) {
     double c = rows[2][3] / rows[2][2];
     double b = (rows[1][3] - c*rows[1][2]) / rows[1][1];
     double a = (rows[0][3] - c*rows[0][2] - b*rows[0][1]) / rows[0][0];
-    double residual = 0;
+    /* A residual small against the peak can swamp a weak mode. */
     for (int i = 0; i < n - 3; i++) {
-        double error = fabs(x[i] - (a*x[i+1] + b*x[i+2] + c*x[i+3]));
-        if (!isfinite(error)) return 0;
-        if (error > residual) residual = error;
+        double fit = a*x[i+1] + b*x[i+2] + c*x[i+3];
+        if (!(fabs(x[i] - fit) <= 1e-4 * signal)) {
+            /* Noise in the weakest mode can move the free roots apart.
+             * Try the common radius only after all pivots pass. */
+            return obs_shared_radius(x, n);
+        }
     }
-    if (residual > 1e-4 * signal) {
-        /* Noise can separate the free roots. Exclude all slow radii
-         * before accepting the constrained fit as proof of decay. */
-        double limit = pow(0.95, 1.0/n);
-        if (obs_radius_candidate(x, n, 1, 0.98, limit) &&
-            obs_radius_resolved(x, n, limit, 1e-7)) return 1;
-    } else if (c > 0 && c < 1) {
-        /* Require even the slowest root to lose 0.5% over the history
-         * and exceed half the mean log decay. Apply Jury after scaling. */
-        double radius = pow(0.995, 1.0/n);
-        double slow_limit = pow(c, 1.0/6.0);
-        if (slow_limit < radius) radius = slow_limit;
-        a /= radius;
-        b /= radius * radius;
-        c /= radius * radius * radius;
-        if (c < 1 && 1 - a - b - c > 0 && 1 + a - b + c > 0 &&
-            1 + b + a*c - c*c > 0) return 1;
-    }
-    /* Keep the free fit decisive at roundoff. Otherwise look for a
-     * competing model with at least 0.1 log loss in the history.
-     * Start at the constraint and farther inside the decaying region. */
-    if (settlement || residual <= 4096*DBL_EPSILON) return 0;
-    double cap = exp(-0.2/n);
-    return obs_radius_candidate(x, n, 2, cap, cap) ||
-           obs_radius_candidate(x, n, 2, 0.92, cap);
+    if (!(c > 0 && c < 1)) return 0;
+    /* The three modulation modes share a radius. Require even the
+     * slowest to lose 0.5% over the history and at least half the
+     * mean log decay (c is the product of the roots). Apply Jury to
+     * roots divided by this radius without computing them explicitly. */
+    double radius = pow(0.995, 1.0/n);
+    double slow_limit = pow(c, 1.0/6.0);
+    if (slow_limit < radius) radius = slow_limit;
+    a /= radius;
+    b /= radius * radius;
+    c /= radius * radius * radius;
+    return c < 1 && 1 - a - b - c > 0 && 1 + a - b + c > 0 &&
+           1 + b + a*c - c*c > 0;
 }
 
 /* #1755: with strictly alternating steps, compare each parity with
@@ -1335,7 +1308,7 @@ static int obs_alternating_runaway(const ObserverSlot *s) {
     return 1;
 }
 
-static int obs_raw_drift_veto(const ObserverSlot *s, int settlement) {
+static int observer_slot_raw_diverging(const ObserverSlot *s) {
     size_t cnt = obs_v_count(s);
     if (cnt < 4) return 0;
     double first = observer_slot_vr_get(s, 0);
@@ -1343,7 +1316,7 @@ static int obs_raw_drift_veto(const ObserverSlot *s, int settlement) {
     if (!observer_slot_raw_nonvanishing(s)) return 0;
     for (size_t i = 1; i < cnt; i++)
         if (observer_slot_vr_get(s, i) * first <= 0.0) return 0;
-    return !obs_modulated_decay(s, settlement);
+    return !obs_modulated_decay(s);
 }
 
 static int observer_slot_raw_oscillating(const ObserverSlot *s) {
@@ -1894,12 +1867,12 @@ static int obs_num_oscillating(const ObserverSlot *s) {
 }
 
 /* Finite drift can look small relative to the current value. Check
- * both alternating parity drift and same-sign progress. A plausible
- * decay can leave both divergence and settlement unproved. */
+ * both alternating parity drift and same-sign progress without a
+ * resolved decaying envelope, as in the settlement veto. */
 static int obs_num_diverging(const ObserverSlot *s) {
     if (isnan(s->last_value)) return 0;
     if (isinf(s->last_value)) return !obs_num_opposite_inf(s);
-    return obs_raw_drift_veto(s, 0);
+    return observer_slot_raw_diverging(s);
 }
 
 /* D2's bounded approximation uses reference.py's diverging, not the
@@ -1981,14 +1954,14 @@ static int obs_swing_veto(const ObserverSlot *s, int all_zero) {
 }
 
 /* A full finite window of relative steps under dh_zero, with raw
- * guards for possible drift (including ambiguous decay) and swings. */
+ * guards for persistent drift and repeating swings. */
 static int obs_num_converged(const ObserverSlot *s) {
     if (obs_v_count(s) < EIGS_NARROW(size_t, observer_slot_window(s))
         || !obs_num_finite_window(s)) return 0;
     int all_zero, all_small;
     obs_num_flags(s, &all_zero, &all_small);
     if (!all_zero) return 0;
-    if (obs_raw_drift_veto(s, 1) || obs_swing_veto(s, all_zero)) return 0;
+    if (observer_slot_raw_diverging(s) || obs_swing_veto(s, all_zero)) return 0;
     return 1;
 }
 
@@ -2034,8 +2007,8 @@ static int obs_num_equilibrium(const ObserverSlot *s) {
 /* Stable, the incumbent's test (v0.47.0, restored by the reveal, #2407) on
  * this build's observations: small motion. A full window of relative steps,
  * every one under dh_small, no two steps in a row of opposite sign that are
- * both above dh_zero, and no raw swing or unresolved drift.
- * It may carry steady drift (a harmonic-class crawl reads
+ * both above dh_zero, and the window neither raw-diverging nor
+ * raw-oscillating. It may carry steady drift (a harmonic-class crawl reads
  * stable). A window holding a value that is not finite is refused.
  * converged implies stable. */
 static int obs_num_stable(const ObserverSlot *s) {
@@ -2043,7 +2016,7 @@ static int obs_num_stable(const ObserverSlot *s) {
     if (obs_v_count(s) < N || !obs_num_finite_window(s)) return 0;
     int all_zero, all_small;
     obs_num_flags(s, &all_zero, &all_small);
-    if (!all_small || obs_raw_drift_veto(s, 1) || obs_swing_veto(s, all_zero)) return 0;
+    if (!all_small || observer_slot_raw_diverging(s) || obs_swing_veto(s, all_zero)) return 0;
     for (size_t i = 0; i + 1 < N; i++) {
         double a = observer_slot_v_get(s, i);
         double b = observer_slot_v_get(s, i + 1);

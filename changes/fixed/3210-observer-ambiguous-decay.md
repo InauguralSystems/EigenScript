@@ -1,1 +1,1 @@
-- Tiny step perturbations no longer force a visibly decaying modulation to read `diverging` when both growth and decay fit. Ambiguous motion still blocks `stable` and `converged`.
+- (Reverted before release by the revert of #3213; #3210 stays open. A release cut drops this line.)
