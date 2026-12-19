@@ -4,6 +4,26 @@ All notable changes to EigenScript are documented here.
 
 ## [Unreleased]
 
+## [0.49.1] - 2026-12-19
+
+### Fixed
+
+- `make install` builds again without `python3` (#3204). Since 0.49.0 the LSP library index generator is
+  Python and the header was not committed, so a source build on a system with only a C compiler and `make`
+  stopped at `src/lsp_stdlib_index.h`. The header is now committed and checked for freshness alongside
+  `src/lsp_builtin_index.h`, and both generators keep the committed copy when `python3` is missing. A CI
+  leg builds and installs in a container without Python.
+
+- Growing same-sign steps retain the raw divergence veto when the fitted decay is ill-conditioned or too slow to see in the available history (#3207).
+
+- Known limit: when the envelope rate is between 0.96 and 1, a perturbation in the 10th significant digit of the steps can still change the `diverging`, `stable` and `converged` verdicts on a slowly modulated window, and in that band this happens more often than in 0.49.0. A referee ruling on #3210 sets this band and the guarantees outside it; the tests and docs that state them are still to come (#3210).
+
+- On exact input, far fewer visibly decaying, slowly modulated windows read `diverging` than in 0.49.0 (#3211).
+
+### Documentation
+
+- The wider folding test in 0.49.0 also adds `oscillating` reads. With at least two reversals above the deadband, net travel up to 35% of the path can qualify, up from 30% (#3206). Persistent non-shrinking drift on both alternating parities excludes oscillation (#3208).
+
 ## [0.49.0] - 2026-12-18
 
 ### Breaking changes

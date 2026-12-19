@@ -1,1 +1,0 @@
-- On exact input, far fewer visibly decaying, slowly modulated windows read `diverging` than in 0.49.0 (#3211).
