@@ -478,10 +478,11 @@ A larger residual can mean that noise has separated modes that share
 one decay rate. In that case the observer fits the more restrictive
 model with roots `r` and `r exp(±iw)`. It requires every normalized
 residual below 1e-7, modulation amplitude below the magnitude of the
-baseline, and more than 5% envelope loss over the history. A competing
-fit from a flat or growing starting rate that meets the residual bound
-without that loss leaves the mean test in force. Irregular
-modulation and short histories can still fool the half-window test.
+baseline, and more than 5% envelope loss over the history. To exclude a competing
+slow or growing envelope, it bounds the least possible sum of squared
+residuals over all radii with at most 5% loss. The mean test stands
+unless that bound exceeds the number of recurrence rows times 1e-14.
+Irregular modulation and short histories can still fool the half-window test.
 
 On strictly alternating steps, persistent non-shrinking two-step
 progress of both the even and odd subsequences in the same direction

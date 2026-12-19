@@ -117,6 +117,14 @@ for shift in [0.0, 1.0, -1.0, 10.0]:
             check_runaway of [arc, shift, trial + 3207, noise]
 check_runaway of [[0.0, 0.00001, 0.00003, 0.00006, 0.00010, 0.00015, 0.00021, 0.00028, 0.00036, 0.00045, 0.00055], 1.0, 1, 0.0]
 
+# A growing envelope can also admit a local decaying fit. Its small
+# relative steps must not certify settlement at a nonzero offset.
+ambiguous is 1.0
+for delta in [1.291733679, 1.302934083, 1.314080340, 1.325170067, 1.336200906, 1.347170533, 1.358076667, 1.368917111, 1.379689733, 1.390392455]:
+    ambiguous is ambiguous + 0.0001 * delta
+assert of [(report of ambiguous) == "diverging", "ambiguous growing envelope"]
+assert of [(diverging of ambiguous) and not (converged of ambiguous) and not (stable of ambiguous), "ambiguous raw veto"]
+
 diverging_hits is 0
 
 # Each call starts with a fresh observed binding. Replay the same noise
