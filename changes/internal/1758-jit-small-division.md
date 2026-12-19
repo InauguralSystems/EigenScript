@@ -1,1 +1,0 @@
-- Keep true division of small integers and integer results from builtins such as `floor` on the existing JIT arithmetic and indexing paths.

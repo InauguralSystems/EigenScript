@@ -1,1 +1,0 @@
-- Removed `vm.c`'s switch-dispatch fallback for non-GNU compilers, which never compiled (#2642).

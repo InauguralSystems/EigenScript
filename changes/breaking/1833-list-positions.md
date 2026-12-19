@@ -1,1 +1,0 @@
-- Reject invalid list insertion and removal positions with `index_range`. Lint W027 reports function definitions outside snake_case.

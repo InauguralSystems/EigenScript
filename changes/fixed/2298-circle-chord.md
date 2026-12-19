@@ -1,1 +1,0 @@
-- Compute circle intersections from the two squared distance gaps to retain small chords and distinguish internal and external tangency (#2298).

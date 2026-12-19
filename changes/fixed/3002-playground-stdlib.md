@@ -1,1 +1,0 @@
-- The browser playground resolves imports and `load_file` against its embedded standard library, including imports made by other modules (#3002).

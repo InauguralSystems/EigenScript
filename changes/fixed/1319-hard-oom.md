@@ -1,1 +1,0 @@
-- Report hard checked-allocation failures with exit status 71 and include optional observer storage in allocation statistics.

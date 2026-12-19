@@ -1,1 +1,0 @@
-- `gfx_line` and `gfx_point` accept an optional trailing alpha channel. Omitting it keeps the existing opaque color.

@@ -1,1 +1,0 @@
-- Text input navigation, selection, deletion and combobox backspace now preserve whole UTF-8 characters. Editable fields and code views also clip text at character boundaries (#2674, #2675).

@@ -1,1 +1,0 @@
-- Wake senders waiting for a zero-capacity channel handoff during shutdown so an unjoined worker cannot hang the process after a receive fails during replay.

@@ -1,1 +1,0 @@
-- Document the remaining limit in direct-builtin sandbox latch coverage (#2623).

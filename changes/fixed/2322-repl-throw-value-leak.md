@@ -1,1 +1,0 @@
-- A REPL session whose last uncaught error was a `throw` no longer leaks the thrown value at exit. The script path already released it; the REPL teardown now does the same. LeakSanitizer reported it once suite section `[0fj]` began reading the session's exit status (#2322).

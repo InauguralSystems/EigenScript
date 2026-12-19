@@ -1,1 +1,0 @@
-- The hex view draws every printable ASCII byte that fits inside the widget under proportional fonts, and keeps text readable over every highlight and cursor fill (#1646).

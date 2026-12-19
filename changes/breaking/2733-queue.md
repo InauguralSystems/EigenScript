@@ -1,1 +1,0 @@
-- In `bench/queue/queue.eigs`, queue and stack operations mutate in place with amortised constant-time ends. The priority queue uses a stable binary min-heap. Pop results contain the same structure.

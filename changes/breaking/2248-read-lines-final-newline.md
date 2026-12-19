@@ -1,1 +1,0 @@
-- In `examples/support/io.eigs`, `read_lines` no longer appends a synthetic empty element for a final newline (#2248).

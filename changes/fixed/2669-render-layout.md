@@ -1,1 +1,0 @@
-- UI `render` lays out its tree before drawing, so changing a label updates its box and its siblings in a render-only loop. Drawing a placed subtree on its own preserves the geometry its container assigned.

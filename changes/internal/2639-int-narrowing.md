@@ -1,1 +1,0 @@
-- Implicit integer narrowing is a compile error over the float-to-int census units (`tools/int_narrowing_check.py`); a narrowing that is meant goes through `EIGS_NARROW` (`src/int_narrow.h`) (#2639).
