@@ -1110,6 +1110,24 @@ static int obs_modulated_decay(const ObserverSlot *s) {
     }
     if (!isfinite(peak) || !peak) return 0;
     for (int i = 0; i < n; i++) x[i] /= peak;
+    /* Geometric steps make the first two columns proportional. Test
+     * the second pivot before building the matrix so a steady ratio
+     * costs only a scan. Use the same first pivot and elimination
+     * order as the full fit, including ties. */
+    int first_row = 0;
+    for (int i = 1; i < n - 3; i++)
+        if (fabs(x[i+1]) > fabs(x[first_row+1])) first_row = i;
+    double first = x[first_row+1];
+    if (!(fabs(first) > sqrt(DBL_EPSILON))) return 0;
+    int independent = 0;
+    for (int i = 0; i < n - 3; i++) {
+        double residual = x[i+2] - (x[i+1] / first) * x[first_row+2];
+        if (fabs(residual) > sqrt(DBL_EPSILON)) {
+            independent = 1;
+            break;
+        }
+    }
+    if (!independent) return 0;
     /* Fit x[i] = a*x[i+1] + b*x[i+2] + c*x[i+3] (newest first).
      * Pivot over the whole history so a single phase cannot choose
      * three nearly dependent equations. After peak normalization the
@@ -1121,9 +1139,11 @@ static int obs_modulated_decay(const ObserverSlot *s) {
     }
     double signal = 1.0;
     for (int j = 0; j < 3; j++) {
-        int p = j;
-        for (int i = j + 1; i < n - 3; i++)
-            if (fabs(rows[i][j]) > fabs(rows[p][j])) p = i;
+        int p = j == 0 ? first_row : j;
+        if (j != 0) {
+            for (int i = j + 1; i < n - 3; i++)
+                if (fabs(rows[i][j]) > fabs(rows[p][j])) p = i;
+        }
         for (int k = j; k < 4; k++) {
             double tmp = rows[p][k];
             rows[p][k] = rows[j][k];
