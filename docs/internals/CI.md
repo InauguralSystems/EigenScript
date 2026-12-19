@@ -1327,6 +1327,7 @@ scripts, `schedule:` triggers) are listed in #1278.
 | `tsan (concurrency race gate)` | 1 | gate |
 | `tsan-http (race gate over ext_http)` | 1 | gate: sections `0f2 44 45 45a 45b 45f 45f2 45g 45h 45i 45j 45m 45n 99s` under a TSan build with ext_http compiled in, which the stock `tsan` build compiles out (#1139) |
 | `install.sh (interpreter + eigenlsp on PATH)` | 1 | gate |
+| `make install without python3 (#3204)` | 1 | gate: `make install` in a plain Debian image (docker run, not the dev image) with a C compiler and make only, generator inputs touched so the committed LSP headers are kept rather than regenerated |
 | `bench (instruction-count regression gate)` | 1 | gate (in the dev image like `valgrind`, #2341; undeclared rows also use the candidate base; declared rows use the named pre-number-model runtime; the queue base is `merge_group.base_sha`, so a PR is never charged for PRs queued ahead of it). The same job runs `bench/str_len_scaling.sh` on its release binary: string length and indexing must each cost no more than 1.10 times the `Ir` per call at 160,000 characters as at 20,000 (#1192). No sanitizer lane runs it |
 | `nightly / macos-latest full suite` | **2** (`nightly.yml`) | arm64 full suite (#2963) |
 | `nightly / macos-15-intel full suite` | **2** (`nightly.yml`) | port lane, slow: hit its timeout on nearly every main push (#1265) |

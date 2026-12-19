@@ -2578,6 +2578,48 @@ jobs:
         if: (!cancelled()) && needs.scope.outputs.code == 'true'
         run: bash tools/cc_guard.sh --report
 
+  # #3204: the minimal Linux build is a C compiler and make. A fresh clone
+  # gives files arbitrary times, so make may regenerate the committed LSP
+  # headers, whose generator is Python; with no python3 the generator keeps
+  # the committed copy. This leg has no python3 and touches the generator
+  # inputs so the regenerate path always runs.
+  build-no-python:
+    name: make install without python3 (#3204)
+    env:
+      CI_DISPATCH_LANES: linux
+      SLIM_IMAGE: mirror.gcr.io/library/debian:stable-slim@sha256:cca278b81870b7181a348383880667206bd348c46de2d4aca3db9eb0ca94f873
+    if: (github.event_name != 'push') && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'linux')
+    needs: scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # The build runs in a plain Debian image started with docker run, not a
+      # job container: job containers here use the dev image, which has python3.
+      - if: needs.scope.outputs.code == 'true'
+        name: make install in an image with a C compiler and make only
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src "$SLIM_IMAGE" bash -euc '
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends gcc libc6-dev make git ca-certificates >/dev/null
+            if command -v python3; then echo "python3 is present; this leg must build without it"; exit 1; fi
+            git config --global --add safe.directory /src
+            touch lib/*.eigs tools/api_reference.py src/ext_names.h
+            make install PREFIX=/tmp/prefix 2>&1 | tee /tmp/install.log
+            test "${PIPESTATUS[0]}" = 0
+            for h in src/lsp_stdlib_index.h src/lsp_builtin_index.h; do
+              grep -F "python3 not found; keeping the committed $h" /tmp/install.log \
+                || { echo "the no-python fallback did not run for $h"; exit 1; }
+            done
+            git diff --exit-code -- src/lsp_stdlib_index.h src/lsp_builtin_index.h
+            printf "import list\nprint of (list.flatten of ([[1], [2]]))\n" > /tmp/t.eigs
+            OUT=$(cd / && /tmp/prefix/bin/eigenscript /tmp/t.eigs)
+            echo "$OUT"
+            test "$OUT" = "[1, 2]"
+          '
+
   # Performance regression gate (#398). Wall-clock flakes on shared runners, so
   # the gate compares deterministic cachegrind instruction counts (Ir) of THIS
   # commit against its queue base and the named pre-number-model commit. All

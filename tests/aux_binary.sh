@@ -31,7 +31,7 @@
 # mtimes. That is a hand-maintained prerequisite list standing in for the
 # real one, and it was already wrong: `src/freestanding/mini_libc.h` sits a
 # directory down and was invisible to it, as would be the Makefile itself and
-# every generated header (build/eigs_embed.h, lsp_stdlib_index.h).
+# every generated header (build/eigs_embed.h, src/lsp_stdlib_index.h).
 # `make -q <target>` answers the same question from the build system's own
 # post-expansion dependency graph — the `-MMD -MP` .d files included — so it
 # cannot drift from what an actual build would do.

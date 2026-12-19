@@ -47,8 +47,6 @@ tests/tmp_mod_373*.eigs
 build/
 # #1940: the per-tree make lock (Makefile, tools/stop_gate.sh)
 /.make.lock
-# Generated LSP stdlib index (make lsp / build.sh lsp, #590)
-src/lsp_stdlib_index.h
 src/eigsdap
 
 # Python bytecode caches. tests/test_doc_examples.py is IMPORTED (not just
