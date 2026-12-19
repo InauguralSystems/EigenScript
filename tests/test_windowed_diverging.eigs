@@ -125,8 +125,6 @@ for delta in [1.291733679, 1.302934083, 1.314080340, 1.325170067, 1.336200906, 1
 assert of [(report of ambiguous) == "diverging", "ambiguous growing envelope"]
 assert of [(diverging of ambiguous) and not (converged of ambiguous) and not (stable of ambiguous), "ambiguous raw veto"]
 
-diverging_hits is 0
-
 # Each call starts with a fresh observed binding. Replay the same noise
 # at each amplitude so changing jitter never changes the seed or phase.
 define probe_decay(rate, depth, freq, phase, seed, jitter, visible) as:
@@ -147,8 +145,6 @@ define probe_decay(rate, depth, freq, phase, seed, jitter, visible) as:
     expected is contender and not visible
     verdict is diverging of x
     assert of [verdict == expected, f"rate {rate}, depth {depth}, frequency {freq}, phase {phase}, seed {seed}, jitter {jitter}, expected {expected}"]
-    if verdict:
-        diverging_hits is diverging_hits + 1
     if contender:
         return 1
     return 0
@@ -158,18 +154,62 @@ define probe_decay(rate, depth, freq, phase, seed, jitter, visible) as:
 assert of [(probe_decay of [0.999, 0.3, 0.005, 4.71238898038469, 1, 0.0, false]) == 1, "unresolved modulation"]
 assert of [(probe_decay of [0.99, 0.84, 0.3, 3.141592653589793, 1, 0.0, true]) == 1, "decay overrides a rising mean"]
 
-# Count phases reaching the fit separately from diverging hits. Each
-# seeded window must be non-diverging even before aggregating the cell.
-for rate in [0.97, 0.98, 0.99]:
+# Replay all four amplitudes with the same generated steps and noise.
+# Compare each report with the exact window before counting it.
+define check_phase(rate, depth, freq, phase, seed) as:
+    clean is 0.0
+    tiny is 0.0
+    small is 0.0
+    noisy is 0.0
+    state is (seed * 7919 + 12345) % 2147483648
+    for i in range of 10:
+        state is ((state % 1048576) * 1103515245 + 12345 + state // 7) % 2147483648
+        u is state / 1073741824.0 - 1.0
+        step is 0.0001 * (pow of [rate, i]) * (1.0 + depth * (cos of (freq * i + phase)))
+        clean is clean + step
+        tiny is tiny + step * (1.0 + 1e-10 * u)
+        small is small + step * (1.0 + 1e-9 * u)
+        noisy is noisy + step * (1.0 + 1e-8 * u)
+        if i == 4:
+            halfway is clean
+    label is report of clean
+    if label == "diverging" or (report of tiny) != label or (report of small) != label or (report of noisy) != label:
+        assert of [false, f"rate {rate}, depth {depth}, frequency {freq}, phase {phase}, seed {seed}: {label}, {report of tiny}, {report of small}, {report of noisy}"]
+    if (diverging of clean) or (diverging of tiny) or (diverging of small) or (diverging of noisy):
+        return 1
+    if clean - halfway >= halfway * (1.0 - 1e-9):
+        rising is rising + 1
+    return 0
+
+# A constant offset makes every relative step small. Plausible decay
+# removes the divergence label without proving that the drift is safe.
+shifted is 1.0
+for i in range of 10:
+    perturb is 1.0 + 1e-8 * (cos of (2.0 * i))
+    shifted is shifted + 0.0001 * (pow of [0.99, i]) * (1.0 + 0.84 * (cos of (0.01 * i + 4.1))) * perturb
+assert of [not (diverging of shifted) and not (stable of shifted) and not (converged of shifted), "ambiguous decay cannot certify settlement"]
+
+rising is 0
+for trial in range of 20:
+    assert of [(check_phase of [0.99, 0.3, 0.034, 4.516039439535327, trial + 1]) == 0, "off-grid decay"]
+
+# Park-Miller draws phases independently of the step jitter. Reuse
+# the phase stream in every cell so comparisons have paired inputs.
+for rate in [0.95, 0.97, 0.98, 0.99]:
     for depth in [0.3, 0.84]:
-        for freq in [0.034, 0.3, 2.0]:
-            for noise in [0.0, 1e-10, 1e-9, 1e-8]:
-                hits is 0
-                diverging_hits is 0
-                for j in range of 16:
-                    for trial in range of 20:
-                        hits is hits + (probe_decay of [rate, depth, freq, j * 0.39269908169872414, trial + 1, noise, true])
-                print of f"rate {rate}, depth {depth}, frequency {freq}, jitter {noise}: rising means {hits}/320, diverging {diverging_hits}/320"
+        for freq in [0.01, 0.02, 0.034, 0.1, 0.3, 2.0]:
+            phase_state is 3210
+            examined is 0
+            hits is 0
+            rising is 0
+            for j in range of 128:
+                phase_state is (phase_state * 16807) % 2147483647
+                angle is 6.283185307179586 * phase_state / 2147483647.0
+                for trial in range of 20:
+                    hits is hits + (check_phase of [rate, depth, freq, angle, trial + 1])
+                    examined is examined + 1
+            print of f"rate {rate}, depth {depth}, frequency {freq}, rising means {rising}/{examined}, diverging {hits}/{examined}"
+            assert of [examined >= 2560 and hits == 0, "incomplete or diverging decay cell"]
 
 # A noisy flat or growing envelope can admit a second, decaying fit.
 # Keep the raw veto when the common radius is ambiguous.
@@ -180,7 +220,7 @@ for rate in [1.0, 1.001, 1.01]:
 
 # Independent exact controls bracket visibility with about 1% loss
 # versus 0.1% loss over ten steps. Flat and growing envelopes keep the veto.
-for rate in [0.995, 0.999, 0.9999, 1.0, 1.001, 1.01]:
+for rate in [0.97, 0.98, 0.99, 0.995, 0.999, 0.9999, 1.0, 1.001, 1.01]:
     hits is 0
     for depth in [0.3, 0.84]:
         for freq in [0.034, 0.3, 2.0]:

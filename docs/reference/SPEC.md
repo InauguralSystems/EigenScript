@@ -2960,7 +2960,9 @@ advance in one direction by non-shrinking two-step steps is `diverging`
 and not `oscillating` (#1755). For modulated decay the default window can consult five earlier raw
 steps (`prior_raw` in a full numeric trajectory). A near-singular fit or
 one without visible decay across that history leaves the raw mean test
-in force. A numeric binding is
+in force for settlement. After the rank check, noisy steps consistent
+with both growth and visible decay can fail all three predicates
+`diverging`, `stable` and `converged`. A numeric binding is
 not `oscillating` when its ten-step raw window is a sampled damped
 sinusoid (every d[k]² − d[k−1]·d[k+1] > 0, shrinking by one constant
 ratio below 1) or a strictly alternating, strictly shrinking run with no

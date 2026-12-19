@@ -481,7 +481,20 @@ residual below 1e-7, modulation amplitude below the magnitude of the
 baseline, and more than 5% envelope loss over the history. To exclude a competing
 slow or growing envelope, it bounds the least possible sum of squared
 residuals over all radii with at most 5% loss. The mean test stands
-unless that bound exceeds the number of recurrence rows times 1e-14.
+for settlement unless that bound exceeds the number of recurrence
+rows times 1e-14.
+
+A noisy window can support both growth and visible decay. In that case
+the observer can withhold `diverging` without allowing `converged` or
+`stable`. After the pivot checks, if the free recurrence misses by more
+than 4096 machine epsilons and decay remains unproved, the observer also
+fits every other step. This increases the separation of nearby modes.
+The candidate must lose at least 0.1 in log amplitude over the history,
+keep the modulation amplitude below 90% of the baseline magnitude, and have residuals below 1e-7 both at
+stride two and on consecutive steps. Checking both strides guards
+against aliasing. Such an ambiguous window can read `moving` even if
+the underlying envelope is growing. The raw settlement veto still holds.
+
 Irregular modulation and short histories can still fool the half-window test.
 
 On strictly alternating steps, persistent non-shrinking two-step

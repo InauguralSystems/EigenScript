@@ -296,7 +296,9 @@ false
   step `abs(r) < 0.001`, no raw runaway or swing. `stable`: each
   `abs(r) < 0.01`, no two steps in a row of opposite sign both above 0.001,
   no raw runaway or swing. For same-sign steps, a near-singular fit or
-  decay too slow to resolve leaves the half-window mean test in force.
+  decay too slow to resolve leaves the half-window mean test in force
+  for settlement. If noisy steps fit both growth and visible decay,
+  `diverging`, `stable` and `converged` can all be false.
   `improving` is D2's Keras
   running lower best with relative `min_delta = 0.001·max(abs(best), 0.001)`
   and ten-step patience, with the reference boundedness approximation.
