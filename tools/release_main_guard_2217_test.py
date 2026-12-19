@@ -258,13 +258,49 @@ def main() -> int:
         git(review_work, "push", "-q", "origin", "main", "refs/tags/v9.9.9")
         record = review_work / "docs/release-reviews/v10.0.0.md"
         record.parent.mkdir(parents=True)
-        record.write_text(f"Range: v9.9.9..{reviewed}\nVerdict: clean\n")
+        record.write_text(f"Range: v9.9.9..{reviewed}\nVerdict: PASS\n")
         git(review_work, "add", str(record.relative_to(review_work)))
         git(review_work, "commit", "-qm", "commit release review")
         review_commit = git(review_work, "rev-parse", "HEAD")
         recorded = review_guard(review_work, "v10.0.0")
         check(recorded.returncode == 0,
               "review record committed after its candidate passes")
+
+        def verdict_plant(body: str):
+            record.write_text(f"Range: v9.9.9..{reviewed}\n{body}")
+            git(review_work, "add", str(record.relative_to(review_work)))
+            git(review_work, "commit", "-qm", "review verdict plant")
+            return review_guard(review_work, "v10.0.0")
+
+        unfilled = verdict_plant("Verdict: VERDICT_LINE\n")
+        check(unfilled.returncode == 1 and "VERDICT_LINE" in unfilled.stderr,
+              "an unfilled Verdict token is RED")
+        git(review_work, "reset", "--hard", review_commit)
+
+        not_pass = verdict_plant("Verdict: clean\n")
+        check(not_pass.returncode == 1 and "must record 'Verdict: PASS'" in not_pass.stderr,
+              "a Verdict other than PASS is RED")
+        git(review_work, "reset", "--hard", review_commit)
+
+        later_pass = verdict_plant("Verdict: FAIL\nVerdict: PASS\n")
+        check(later_pass.returncode == 1,
+              "a later PASS cannot override the first Verdict line")
+        git(review_work, "reset", "--hard", review_commit)
+
+        outside_span = verdict_plant("Verdict: PASS\nCANDIDATE_SHA\n")
+        check(outside_span.returncode == 1 and "CANDIDATE_SHA" in outside_span.stderr,
+              "an unfilled token outside a code span is RED")
+        git(review_work, "reset", "--hard", review_commit)
+
+        inside_span = verdict_plant("Verdict: PASS\nSee `CANDIDATE_SHA` and `REVIEW_TOKEN`.\n")
+        check(inside_span.returncode == 0,
+              "placeholder-shaped tokens inside code spans are ignored")
+        git(review_work, "reset", "--hard", review_commit)
+
+        fenced = verdict_plant("Verdict: PASS\n```\nREVIEW_TOKEN\n```\n")
+        check(fenced.returncode == 0,
+              "placeholder-shaped tokens inside fenced blocks are ignored")
+        git(review_work, "reset", "--hard", review_commit)
 
         (review_work / "unreviewed-code.c").write_text("unreviewed\n")
         git(review_work, "add", "unreviewed-code.c")
