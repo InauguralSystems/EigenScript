@@ -1148,8 +1148,9 @@ static int obs_radius_resolved(const double *x, int n, double limit, double tole
 
 /* With stride s the shared radius is q = r^s and the recurrence
  * coefficients are a = q(1 + 2 cos(sw)), -aq, q^3. A second stride
- * separates close modes over a longer baseline. Bound the step in q
- * and solve for a conditional on that step (projected Gauss-Newton). */
+ * separates close modes over a longer baseline. For stride two,
+ * project the Gauss-Newton update for q onto the allowed interval
+ * before updating a so the two coefficients remain consistent. */
 static int obs_radius_candidate(const double *x, int n, int stride,
                                 double q, double cap) {
     const double tolerance = 1e-7;
