@@ -204,6 +204,8 @@ def main():
         outputs[doc] = markdown(doc.read_text(), entries)
         doc = ROOT / 'docs/reference/STDLIB.md'
         outputs[doc] = markdown(doc.read_text(), library()[0], library=True)
+        # Committed so a build without python3 can use it (#3204).
+        outputs[ROOT / 'src/lsp_stdlib_index.h'] = library()[1]
     for path, content in outputs.items():
         if options.check:
             # Compare a private regeneration so checks never repair a stale checkout.

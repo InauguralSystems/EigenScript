@@ -32,6 +32,9 @@ check
 echo '/* stale */' >>src/lsp_builtin_index.h
 reject lsp_builtin_index.h
 python3 tools/api_reference.py
+echo '/* stale */' >>src/lsp_stdlib_index.h
+reject lsp_stdlib_index.h
+python3 tools/api_reference.py
 sed -i.bak '/^<!-- api:begin /a\
 stale
 ' docs/reference/BUILTINS.md
@@ -47,4 +50,4 @@ reject 'undocumented: missing @api'
 sed -i.bak "/undocumented/d" src/builtins.c
 echo "define new_function(x) as:" >>lib/list.eigs
 reject "new_function: missing @api"
-echo 'lsp-builtin-index selftest: 5 passed, 0 failed'
+echo 'lsp-builtin-index selftest: 6 passed, 0 failed'
