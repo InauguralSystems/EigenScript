@@ -1131,7 +1131,7 @@ static int obs_modulated_decay(const ObserverSlot *s) {
         }
         double pivot = rows[j][j];
         if (!(fabs(pivot) > sqrt(DBL_EPSILON))) return 0;
-        signal = fmin(signal, fabs(pivot));
+        if (fabs(pivot) < signal) signal = fabs(pivot);
         for (int i = j + 1; i < n - 3; i++) {
             double scale = rows[i][j] / pivot;
             for (int k = j + 1; k < 4; k++) rows[i][k] -= scale * rows[j][k];
@@ -1149,8 +1149,10 @@ static int obs_modulated_decay(const ObserverSlot *s) {
     /* The three modulation modes share a radius. Require even the
      * slowest to lose 0.5% over the history and at least half the
      * mean log decay (c is the product of the roots). Apply Jury to
-     * roots divided by this radius, avoiding a cubic root solve. */
-    double radius = fmin(pow(0.995, 1.0/n), pow(c, 1.0/6.0));
+     * roots divided by this radius without computing them explicitly. */
+    double radius = pow(0.995, 1.0/n);
+    double slow_limit = pow(c, 1.0/6.0);
+    if (slow_limit < radius) radius = slow_limit;
     a /= radius;
     b /= radius * radius;
     c /= radius * radius * radius;
