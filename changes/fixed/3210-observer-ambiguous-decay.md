@@ -1,1 +1,1 @@
-- (Reverted before release by the revert of #3213; #3210 stays open. A release cut drops this line.)
+- Known limit: near an envelope rate of 0.99 the `diverging` verdict on a slowly modulated decaying window can still depend on the 10th significant digit (#3210).
