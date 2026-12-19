@@ -465,14 +465,22 @@ in `prior_raw` whenever a snapshot holds a full numeric history. Missing history
 counts as zero. For steps of the form `c r^k (1 + m cos(w k + phase))`,
 successive three-by-three Hankel determinants have ratio `r^3`. The ratio alone
 cannot detect growth in a single mode. The observer fits a third-order
-recurrence and uses the cubic Jury stability criterion to require all
-three roots inside the unit circle. Over n available steps, each root
-must satisfy `abs(root)^n < 0.995` and decay at more than half the mean
-log decay rate of the three modes. After peak normalization, elimination
-with partial pivoting requires pivots above the square root of machine
-epsilon. The residual at every step may be at most 0.0001 times the
-smallest pivot magnitude (capped at 1). Near-singular fits and fits
-without visible decay fall back to the mean test. Irregular
+recurrence to the peak-normalized steps. Elimination with partial
+pivoting requires every pivot to exceed the square root of machine
+epsilon. If any pivot fails, the mean test stands.
+
+When each residual is at most 0.0001 times the smallest pivot magnitude
+(capped at 1), the cubic Jury test checks the three roots independently.
+Over n available steps, each root must satisfy `abs(root)^n < 0.995` and
+decay at more than half the mean log decay rate of the three modes.
+
+A larger residual can mean that noise has separated modes that share
+one decay rate. In that case the observer fits the more restrictive
+model with roots `r` and `r exp(±iw)`. It requires every normalized
+residual below 1e-7, modulation amplitude below the magnitude of the
+baseline, and more than 5% envelope loss over the history. A competing
+fit from a flat or growing starting rate that meets the residual bound
+without that loss leaves the mean test in force. Irregular
 modulation and short histories can still fool the half-window test.
 
 On strictly alternating steps, persistent non-shrinking two-step

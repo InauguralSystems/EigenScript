@@ -1090,6 +1090,51 @@ static int obs_prior_index(const ObserverSlot *s, int back) {
     return OBSERVER_WINDOW_N + (s->v_window_head + half - 1 - back) % half;
 }
 
+/* For r, r exp(±iw) the recurrence has only two parameters:
+ * a = r(1 + 2 cos w), b = -ar, c = r^3. Fit a and r together by
+ * Gauss-Newton over every row. Return +1 for resolved decay, -1 for
+ * a competing slow or growing fit, and zero for an unusable fit. */
+static int obs_shared_radius(const double *x, int n, double r) {
+    double a = 3*r;
+    /* Bound the work even when the two Jacobian columns u and v
+     * become nearly parallel. Check the final residual independently. */
+    for (int k = 0; k < 12; k++) {
+        double uu = 0, uv = 0, vv = 0, ue = 0, ve = 0;
+        for (int i = 0; i < n - 3; i++) {
+            double u = x[i+1] - r*x[i+2];
+            double v = 3*r*r*x[i+3] - a*x[i+2];
+            double e = x[i] - a*u - r*r*r*x[i+3];
+            uu += u*u;
+            uv += u*v;
+            vv += v*v;
+            ue += u*e;
+            ve += v*e;
+        }
+        double det = uu*vv - uv*uv;
+        if (!(det > sqrt(DBL_EPSILON) * uu*vv)) return 0;
+        r += (uu*ve - uv*ue)/det;
+        a += (vv*ue - uv*ve)/det;
+    }
+    if (!(r > 0)) return 0;
+    double cs = (a/r - 1)*0.5;
+    if (!(fabs(cs) < 1)) return 0;
+    /* A near-unit triple root amplifies step errors by up to
+     * 1 + 3 + 3 + 1. Allow a little headroom for rounding. */
+    for (int i = 0; i < n - 3; i++) {
+        double u = x[i+1] - r*x[i+2];
+        if (!(fabs(x[i] - a*u - r*r*r*x[i+3]) < 1e-7)) return 0;
+    }
+    /* Demand a larger loss when the unconstrained fit is noisy. */
+    if (pow(r, n) >= 0.95) return -1;
+    /* Put three adjacent samples on the same scale. The symmetric
+     * sum gives the baseline and the difference gives the quadrature
+     * component. A same-sign envelope needs amplitude below the baseline magnitude. */
+    double mid = r*x[1], left = r*r*x[2], right = x[0];
+    double base = (left+right-2*cs*mid)/(2*(1-cs));
+    double sine = (left-right)*0.5;
+    return (mid-base)*(mid-base) + sine*sine/(1-cs*cs) < base*base;
+}
+
 /* Steps proportional to r^k (1 + m cos(w k + phase)) have modes
  * r and r exp(±iw). Only a well-resolved contraction of all three
  * across the available history may override the raw mean test. */
@@ -1158,14 +1203,21 @@ static int obs_modulated_decay(const ObserverSlot *s) {
         }
     }
     double c = rows[2][3] / rows[2][2];
-    if (!(c > 0 && c < 1)) return 0;
     double b = (rows[1][3] - c*rows[1][2]) / rows[1][1];
     double a = (rows[0][3] - c*rows[0][2] - b*rows[0][1]) / rows[0][0];
     /* A residual small against the peak can swamp a weak mode. */
     for (int i = 0; i < n - 3; i++) {
         double fit = a*x[i+1] + b*x[i+2] + c*x[i+3];
-        if (!(fabs(x[i] - fit) <= 1e-4 * signal)) return 0;
+        if (!(fabs(x[i] - fit) <= 1e-4 * signal)) {
+            /* Noise in the weakest mode can move the free roots apart.
+             * Try the common radius only after all pivots pass. Start
+             * on both sides of unity and veto ambiguous contractions. */
+            return obs_shared_radius(x, n, 0.98) > 0 &&
+                   obs_shared_radius(x, n, 1.0) >= 0 &&
+                   obs_shared_radius(x, n, 1.02) >= 0;
+        }
     }
+    if (!(c > 0 && c < 1)) return 0;
     /* The three modulation modes share a radius. Require even the
      * slowest to lose 0.5% over the history and at least half the
      * mean log decay (c is the product of the roots). Apply Jury to
