@@ -581,6 +581,8 @@ alerts, or debugging without writing logging code. For noisy measurements,
 test `converged of x` directly. A signal within tolerance can still read
 `oscillating` in a report. Same-sign drift can veto settlement even within
 that tolerance if the observer cannot resolve a decaying envelope.
+A noisy window consistent with both growth and decay can read `moving`
+while still blocking `stable` and `converged`.
 
 The reserved predicate `chaotic of x` (bare `chaotic` for the last
 observed binding) refines `oscillating`. It requires 17 finite numeric

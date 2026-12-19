@@ -975,7 +975,9 @@ sqrt(2) = 1.414213562373095
 `converged` reads the loop's last-assigned binding and asks that each of
 its last ten steps be under `0.001·max(abs(v), abs(v_prev), 0.001)`, with no
 raw runaway or swing. An ill-conditioned fit or decay too slow to see
-in the available history leaves the raw drift test in force. This run exits through the predicate itself in 13
+in the available history leaves the raw drift test in force for settlement.
+A noisy window that also fits visible decay can read `moving` while
+settlement remains blocked. This run exits through the predicate itself in 13
 iterations. The tolerance is fixed. This is a finite-window
 stopping rule; slow divergence can still fit its band. The named form needs
 an explicit cap. The bare observer loop also has a stall backstop that
