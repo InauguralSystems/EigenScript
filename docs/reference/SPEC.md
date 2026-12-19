@@ -2955,8 +2955,12 @@ is exact, incumbent raw-motion tests use zero noise floor. Otherwise the
 floating noise floor applies. The relative steps `r` also serve the
 oscillation and equilibrium tests and numeric `how`. Divergence uses
 raw steps, including two-step advances on both parities of an alternating
-run. For modulated decay the default window can consult five earlier raw
-steps (`prior_raw` in a full numeric trajectory). A numeric binding is
+run. A strictly alternating run whose even and odd subsequences both
+advance in one direction by non-shrinking two-step steps is `diverging`
+and not `oscillating` (#1755). For modulated decay the default window can consult five earlier raw
+steps (`prior_raw` in a full numeric trajectory). A near-singular fit or
+one without visible decay across that history leaves the raw mean test
+in force. A numeric binding is
 not `oscillating` when its ten-step raw window is a sampled damped
 sinusoid (every d[k]² − d[k−1]·d[k+1] > 0, shrinking by one constant
 ratio below 1) or a strictly alternating, strictly shrinking run with no
@@ -2964,7 +2968,9 @@ persistent residual swing: such a sequence tends to a limit, at any
 sampling rate. `report` then reads `improving`, then `moving` until it
 settles within tolerance. For example, x″ = −x − 0.2x′ (ζ = 0.1, about
 8 samples per period) reads 1 `equilibrium`, 10 `improving` and 49
-`moving` over 60 frames. An undamped cycle reads `oscillating` at about 8 samples per period; sampled
+`moving` over 60 frames. A full window with at least two reversals above
+the deadband and |net| <= 0.35 x path reads `oscillating` (a sampled cycle
+spanning a fractional period, #1751). An undamped cycle reads `oscillating` at about 8 samples per period; sampled
 more finely (about 16 per period) it reads `moving`, and some frames read
 `diverging` (#3180). Below the convergence band, an inexact raw swing
 vetoes settlement when its steps have fixed magnitude or repeat within floating-point noise for
