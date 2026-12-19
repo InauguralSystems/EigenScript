@@ -1,0 +1,1 @@
+- Growing same-sign steps retain the raw divergence veto when the fitted decay is ill-conditioned or too slow to see in the available history (#3207).

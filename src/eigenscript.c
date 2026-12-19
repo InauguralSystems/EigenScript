@@ -1085,23 +1085,14 @@ static int observer_slot_raw_nonvanishing(const ObserverSlot *s) {
     return recent >= older * (1.0 - 1e-9);
 }
 
-/* #1891. For d[k] = c r^k (1 + m cos(w k + phase)), the three
- * exponential modes have bases r, r exp(iw), r exp(-iw). Advancing
- * the 3x3 Hankel matrix by one multiplies its determinant by their
- * product r^3, independent of phase. Require consistent contraction
- * across the entire available history (10 to 15 steps). Degenerate
- * matrices, roundoff and unmodelled motion retain the mean test. */
-/* Determinant of three columns of consecutive steps. */
-static double obs_det3(const double *u, const double *v, const double *w) {
-    return u[0] * (v[1]*w[2] - v[2]*w[1]) - v[0] * (u[1]*w[2] - u[2]*w[1])
-         + w[0] * (u[1]*v[2] - u[2]*v[1]);
-}
-
 static int obs_prior_index(const ObserverSlot *s, int back) {
     int half = OBSERVER_WINDOW_N / 2;
     return OBSERVER_WINDOW_N + (s->v_window_head + half - 1 - back) % half;
 }
 
+/* Steps proportional to r^k (1 + m cos(w k + phase)) have modes
+ * r and r exp(±iw). Only a well-resolved contraction of all three
+ * across the available history may override the raw mean test. */
 static int obs_modulated_decay(const ObserverSlot *s) {
     if (s->v_cap != OBSERVER_WINDOW_N || obs_v_count(s) != OBSERVER_WINDOW_N) return 0;
     double x[OBSERVER_WINDOW_N + OBSERVER_WINDOW_N / 2];
@@ -1119,25 +1110,52 @@ static int obs_modulated_decay(const ObserverSlot *s) {
     }
     if (!isfinite(peak) || !peak) return 0;
     for (int i = 0; i < n; i++) x[i] /= peak;
-    double newer = obs_det3(x, x+1, x+2);
-    if (!(fabs(newer) > 1e-9)) return 0;
-    double next = obs_det3(x+1, x+2, x+3);
-    if (!(fabs(next) > 1e-9)) return 0;
-    /* A shrinking product alone can mask one growing mode. Solve
-     * d[k] = a d[k-1] + b d[k-2] + c d[k-3] by Cramer's rule and
-     * apply the cubic Jury test: all roots must lie inside the unit
-     * circle. Confirm the fit beyond the three equations used. */
-    double c = newer / next;
-    if (!(c > 0 && c < 1 - 1e-6)) return 0;
-    double a = obs_det3(x, x+2, x+3) / next;
-    double b = obs_det3(x+1, x, x+3) / next;
-    if (!(1 - a - b - c > 1e-6 && 1 + a - b + c > 1e-6 &&
-          1 + b + a*c - c*c > 1e-6)) return 0;
-    for (int i = 3; i < n - 3; i++) {
-        double fit = a*x[i+1] + b*x[i+2] + c*x[i+3];
-        if (!(fabs(x[i] - fit) <= 1e-4)) return 0;
+    /* Fit x[i] = a*x[i+1] + b*x[i+2] + c*x[i+3] (newest first).
+     * Pivot over the whole history so a single phase cannot choose
+     * three nearly dependent equations. After peak normalization the
+     * smallest pivot estimates how much independent signal remains. */
+    double rows[OBSERVER_WINDOW_N + OBSERVER_WINDOW_N / 2 - 3][4];
+    for (int i = 0; i < n - 3; i++) {
+        for (int j = 0; j < 3; j++) rows[i][j] = x[i+j+1];
+        rows[i][3] = x[i];
     }
-    return 1;
+    double signal = 1.0;
+    for (int j = 0; j < 3; j++) {
+        int p = j;
+        for (int i = j + 1; i < n - 3; i++)
+            if (fabs(rows[i][j]) > fabs(rows[p][j])) p = i;
+        for (int k = j; k < 4; k++) {
+            double tmp = rows[p][k];
+            rows[p][k] = rows[j][k];
+            rows[j][k] = tmp;
+        }
+        double pivot = rows[j][j];
+        if (!(fabs(pivot) > sqrt(DBL_EPSILON))) return 0;
+        signal = fmin(signal, fabs(pivot));
+        for (int i = j + 1; i < n - 3; i++) {
+            double scale = rows[i][j] / pivot;
+            for (int k = j + 1; k < 4; k++) rows[i][k] -= scale * rows[j][k];
+        }
+    }
+    double c = rows[2][3] / rows[2][2];
+    if (!(c > 0 && c < 1)) return 0;
+    double b = (rows[1][3] - c*rows[1][2]) / rows[1][1];
+    double a = (rows[0][3] - c*rows[0][2] - b*rows[0][1]) / rows[0][0];
+    /* A residual small against the peak can swamp a weak mode. */
+    for (int i = 0; i < n - 3; i++) {
+        double fit = a*x[i+1] + b*x[i+2] + c*x[i+3];
+        if (!(fabs(x[i] - fit) <= 1e-4 * signal)) return 0;
+    }
+    /* The three modulation modes share a radius. Require even the
+     * slowest to lose 0.5% over the history and at least half the
+     * mean log decay (c is the product of the roots). Apply Jury to
+     * roots divided by this radius, avoiding a cubic root solve. */
+    double radius = fmin(pow(0.995, 1.0/n), pow(c, 1.0/6.0));
+    a /= radius;
+    b /= radius * radius;
+    c /= radius * radius * radius;
+    return c < 1 && 1 - a - b - c > 0 && 1 + a - b + c > 0 &&
+           1 + b + a*c - c*c > 0;
 }
 
 /* #1755: with strictly alternating steps, compare each parity with
@@ -1717,8 +1735,9 @@ static int obs_num_oscillating(const ObserverSlot *s) {
     return !obs_alternating_runaway(s) && !obs_contracting_swing(s);
 }
 
-/* Divergence: a non-finite position, or the #422 raw test: non-vanishing
- * same-sign steps sum without bound no matter how small delta/value looks. */
+/* Finite drift can look small relative to the current value. Check
+ * both alternating parity drift and same-sign progress without a
+ * resolved decaying envelope, as in the settlement veto. */
 static int obs_num_diverging(const ObserverSlot *s) {
     if (isnan(s->last_value)) return 0;
     if (isinf(s->last_value)) return !obs_num_opposite_inf(s);

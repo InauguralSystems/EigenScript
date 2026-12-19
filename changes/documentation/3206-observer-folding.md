@@ -1,0 +1,1 @@
+- The wider folding test in 0.49.0 also adds `oscillating` reads. With at least two reversals above the deadband, net travel up to 35% of the path can qualify, up from 30% (#3206). Persistent non-shrinking drift on both alternating parities excludes oscillation (#3208).
