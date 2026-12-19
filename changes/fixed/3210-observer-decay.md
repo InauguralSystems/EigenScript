@@ -1,1 +1,1 @@
-- Tiny changes in same-sign steps no longer make a visibly decaying modulated envelope read `diverging` when the observer can resolve a common decay rate (#3211).
+- On exact input, far fewer visibly decaying, slowly modulated windows read `diverging` than in 0.49.0 (#3211).
