@@ -307,6 +307,22 @@ def main() -> int:
               "a template placeholder is RED even inside a code span")
         git(review_work, "reset", "--hard", review_commit)
 
+        template_in_fence = verdict_plant("Verdict: PASS\n```\nREVIEW_PR\n```\n")
+        check(template_in_fence.returncode == 1 and "REVIEW_PR" in template_in_fence.stderr,
+              "a template placeholder is RED even inside a fenced block")
+        git(review_work, "reset", "--hard", review_commit)
+
+        critic_in_span = verdict_plant("Verdict: PASS\nSee `CRITIC_PENDING`.\n")
+        check(critic_in_span.returncode == 1 and "CRITIC_PENDING" in critic_in_span.stderr,
+              "every template placeholder name is RED inside a code span")
+        git(review_work, "reset", "--hard", review_commit)
+
+        binary_record = verdict_plant(
+            "Verdict: PASS\n" + "lorem ipsum dolor sit amet\n" * 8000 + "\x00\nCRITIC_PENDING\n")
+        check(binary_record.returncode == 1 and "CRITIC_PENDING" in binary_record.stderr,
+              "a NUL byte does not make grep hide a template placeholder")
+        git(review_work, "reset", "--hard", review_commit)
+
         inside_span = verdict_plant("Verdict: PASS\nSee `RANGE_SHA` and `REVIEW_TOKEN`.\n")
         check(inside_span.returncode == 0,
               "placeholder-shaped tokens inside code spans are ignored")

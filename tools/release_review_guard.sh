@@ -58,7 +58,9 @@ if ! git diff --quiet "$reviewed..$release" -- changes; then
 fi
 
 # The template's own placeholder names are refused anywhere, code included.
-template=$(grep -Eo 'CANDIDATE_SHA|CRITIC_PENDING|REVIEW_PR' "$rec" | head -1) || :
+# grep -a throughout: GNU grep prints "binary file matches" and no match for a
+# file it takes as binary (a NUL byte), which would empty these captures.
+template=$(grep -aEo 'CANDIDATE_SHA|CRITIC_PENDING|REVIEW_PR' "$rec" | head -1) || :
 if [ -n "$template" ]; then
     echo "::error::$rec contains the release-review placeholder '$template'" >&2
     exit 1
@@ -69,13 +71,13 @@ placeholder=$(awk '
     /^[[:space:]]*(```|~~~)/ { fenced = !fenced; next }
     !fenced { print }
 ' "$rec" | sed -e 's/``[^`]*``//g' -e 's/`[^`]*`//g' |
-    grep -Eo '[A-Z][A-Z0-9]*_[A-Z0-9_]+' | head -1)
+    grep -aEo '[A-Z][A-Z0-9]*_[A-Z0-9_]+' | head -1)
 if [ -n "$placeholder" ]; then
     echo "::error::$rec contains an unfilled release-review token '$placeholder'" >&2
     exit 1
 fi
 
-verdict=$(grep '^Verdict: ' "$rec" | head -1)
+verdict=$(grep -a '^Verdict: ' "$rec" | head -1)
 [ -n "$verdict" ] || { echo "::error::$rec has no 'Verdict:' line" >&2; exit 1; }
 if ! printf '%s\n' "$verdict" | grep -Eq '^Verdict: PASS([^A-Za-z0-9_]|$)'; then
     echo "::error::$rec must record 'Verdict: PASS' (optionally followed by text), got '$verdict'" >&2
