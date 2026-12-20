@@ -27,6 +27,9 @@
 # examined a different number of commits than `git rev-list --count` names
 # (zero included). An empty range passes and says so.
 set -euo pipefail
+# Bytes, not characters: the patterns and ranges below mean the same thing in
+# every locale, and a byte above 0x7f is never a letter.
+export LC_ALL=C
 
 # classify_email EMAIL -> prints a reason when EMAIL is a placeholder, nothing when real.
 classify_email() {
@@ -39,10 +42,16 @@ classify_email() {
     esac
     local_part=${e%@*}; domain=${e##*@}
     [ -n "$local_part" ] || { echo "the email has nothing before the @"; return; }
+    case "$local_part" in *@*) echo "the email has more than one @"; return ;; esac
     [ -n "$domain" ] || { echo "the email has no domain"; return; }
     d=$(printf '%s' "$domain" | tr '[:upper:]' '[:lower:]')
+    # An internationalized domain may hold non-ASCII bytes (UTF-8); any other
+    # character outside [a-z0-9.-], such as git's `(none)`, is malformed.
+    rest=${d//[a-z0-9.-]/}
+    case "$rest" in
+        *[[:print:][:cntrl:]]*) echo "the domain '$domain' is malformed"; return ;;
+    esac
     case "$d" in
-        *[!a-z0-9.-]*) echo "the domain '$domain' is malformed"; return ;;
         .*|*.|*..*) echo "the domain '$domain' has an empty label"; return ;;
         *.*) ;;
         *) echo "the domain '$domain' has no dot, so it is not a real mail domain"; return ;;
@@ -92,11 +101,13 @@ filter_safe() {
 # committer of everything after the bad commit.
 fix_hint() {
     local field="$1" sha="$2" bad="$3" mb="$4" line="${5:-}" enc="${6:-}" var
-    # git log shows a commit stored in another encoding as UTF-8, while the
-    # filters read the stored bytes, so a pasted value may not match.
+    # ENC is "SHA ENCODING" for a commit in merge-base..HEAD stored in another
+    # encoding than UTF-8. git log shows such a commit transcoded while the
+    # filters read its stored bytes, and filter-branch rewrites it without its
+    # encoding header, so no filter over that range is safe.
     if [ -n "$enc" ]; then
-        echo "    # the commit is stored as $enc, so no filter is printed:"
-        echo "    # fix $(git rev-parse --short "$sha") by hand, e.g. git rebase -i --rebase-merges $mb"
+        echo "    # commit $(git rev-parse --short "${enc%% *}") in this range is stored as ${enc#* }, which a filter-branch"
+        echo "    # rewrite would garble, so no filter is printed: fix $(git rev-parse --short "$sha") by hand, e.g. git rebase -i --rebase-merges $mb"
         return
     fi
     case "$field" in
@@ -151,6 +162,12 @@ check_range() {
     tip=$(git rev-parse --verify --quiet "$head^{commit}") || { echo "::error::commit-identity: HEAD '$2' does not resolve to a commit (is the clone deep enough?)"; exit 1; }
     mb=$(git merge-base "$base" "$tip") || { echo "::error::commit-identity: no merge base for $base and $tip (fetch more history)"; exit 1; }
     want=$(git rev-list --count "$mb..$tip")
+    # Any commit the repair would rewrite that is stored in another encoding.
+    enc=
+    while IFS= read -r sha; do
+        value=$(message_encoding "$sha")
+        if [ -n "$value" ]; then enc="$sha $value"; break; fi
+    done < <(git rev-list "$mb..$tip")
     report() {   # report FIELD VALUE REASON [LINE]
         bad=$((bad + 1))
         echo "::error::commit $sha ($subject): $1 '$2' is a placeholder identity: $3"
@@ -168,7 +185,6 @@ check_range() {
     while IFS= read -r sha; do
         commits=$((commits + 1))
         subject=$(git log -1 --format=%s "$sha")
-        enc=$(message_encoding "$sha")
         ae=$(git log -1 --format=%ae "$sha"); ce=$(git log -1 --format=%ce "$sha")
         idents=$((idents + 2))
         reason=$(classify_email "$ae"); [ -z "$reason" ] || report author "$ae" "$reason"
@@ -229,7 +245,7 @@ selftest() {
     want_bad me@sub.example.org; want_bad me@example.io; want_bad me@mail.example
     want_bad me@host.invalid; want_bad me@foo.test
     want_bad_r "" 'is empty'; want_bad "no-at-sign"; want_bad "@gmail.com"; want_bad_r "me@" 'no domain'; want_bad "me@gmail..com"
-    want_bad "me@.gmail.com"; want_bad "me@gmail.com."; want_bad "me@host.(none)"; want_bad "me @gmail.com"
+    want_bad_r "typo@@gmail.com" 'more than one @'; want_bad_r "a@b@gmail.com" 'more than one @'; want_bad "me@.gmail.com"; want_bad "me@gmail.com."; want_bad "me@host.(none)"; want_bad "me @gmail.com"
     want_bad_t " x <x@x>"; want_bad_t_r " Name <>" 'is empty'; want_bad_t " Name <me@example.com>"; want_bad_t " Name"
     want_bad_t " me@gmail.com"; want_bad_t " <me@gmail.com>"; want_bad_t " Name <me@gmail.com"; want_bad_t ""
     want_bad_t " Name <a@b> trailing"
@@ -238,6 +254,7 @@ selftest() {
     want_ok 41898282+github-actions[bot]@users.noreply.github.com; want_ok 49699333+dependabot[bot]@users.noreply.github.com
     want_ok 75166987+Nitjsefnie@users.noreply.github.com; want_ok dyk1454683243-sudo@users.noreply.github.com
     want_ok InauguralPhysicist@gmail.com; want_ok jon92087@yahoo.com; want_ok cursoragent@cursor.com; want_ok noreply@kimi.com
+    want_ok "user@$(printf 'm\303\274nchen').de"; want_ok user@xn--mnchen-3ya.de; want_ok "$(printf 'j\303\266rg')@gmail.com"; want_bad me@host_name.com
     want_ok x@test.com; want_ok test@gmail.com; want_ok a@myexample.com; want_ok a@contest.dev; want_ok a@examples.com; want_ok Me@Gmail.COM
     want_ok_t " Claude Opus 4.6 (1M context) <noreply@anthropic.com>"; want_ok_t " Codex <codex@openai.com>"
     want_ok_t " GPT-5.6-Luna <noreply@openai.com>"; want_ok_t " Peter Z <75166987+Nitjsefnie@users.noreply.github.com>"
@@ -320,8 +337,9 @@ Co-authored-by: Codex <codex@openai.com>'; echo 2 >> f; $C commit -q -a -m after
     fixrun "fix: a CRLF trailer line" "echo 1 >> f; $C commit -q -a --cleanup=verbatim -F crlf.msg"
     still "fix: the CRLF message kept its other lines byte for byte" 'm=$(git log -1 --format=%B); cr=$(printf "\r"); [[ $m == *"Codex <codex@openai.com>$cr"* && $m == "crlf$cr"* && $m != *"x <x@x>"* ]]'
     # A message stored as ISO-8859-1: the trailer is still found, and the repair is by hand.
-    case_ "a trailer in a non-UTF-8 message is found and repaired by hand" 1 "Co-authored-by trailer 'Ren.* <x@x>'.*stored as ISO-8859-1, so no filter is printed" "printf 'latin\\n\\nCo-authored-by: Ren\\351 <x@x>\\n' > l1.msg; $C -c i18n.commitEncoding=ISO-8859-1 commit -q --allow-empty -F l1.msg"
-    case_ "an author in a non-UTF-8 commit gets the by-hand repair" 1 "author 'x@x'.*stored as ISO-8859-1, so no filter is printed" "printf 'latin\\n' > l1.msg; $C -c i18n.commitEncoding=ISO-8859-1 commit -q --allow-empty --author='x <x@x>' -F l1.msg"
+    case_ "a trailer in a non-UTF-8 message is found and repaired by hand" 1 "Co-authored-by trailer 'Ren.* <x@x>'.*stored as ISO-8859-1.*no filter is printed" "printf 'latin\\n\\nCo-authored-by: Ren\\351 <x@x>\\n' > l1.msg; $C -c i18n.commitEncoding=ISO-8859-1 commit -q --allow-empty -F l1.msg"
+    case_ "an author in a non-UTF-8 commit gets the by-hand repair" 1 "author 'x@x'.*stored as ISO-8859-1.*no filter is printed" "printf 'latin\\n' > l1.msg; $C -c i18n.commitEncoding=ISO-8859-1 commit -q --allow-empty --author='x <x@x>' -F l1.msg"
+    case_ "a non-UTF-8 commit elsewhere in the range blocks the filter" 1 "author 'x@x'.*stored as ISO-8859-2.*no filter is printed" "$C commit -q --allow-empty --author='x <x@x>' -m bad; printf 'Name: \\243ukasz\\n' > l2.msg; $C -c i18n.commitEncoding=ISO-8859-2 commit -q --allow-empty -F l2.msg"
     fixrun "fix: a message that is only the bad trailer" "echo 1 >> f; $C commit -q -a -m 'Co-authored-by: x <x@x>'; echo 2 >> f; $C commit -q -a -m after"
     out=$(fix_hint author 0123456789012345678901234567890123456789 "it's\$bad" base 2>/dev/null || :)
     if [[ $out == *"by hand"* && $out != *"filter-branch"* ]]; then ok "fix: an unquotable address gets a by-hand repair, not a filter"; else no "fix: an unquotable address gets a by-hand repair, not a filter: it gave $out"; fi
@@ -333,7 +351,7 @@ Co-authored-by: Codex <codex@openai.com>'; echo 2 >> f; $C commit -q -a -m after
     echo "commit_identity_check selftest: $((n - fail)) of $n passed"
     [ "$fail" -eq 0 ]
 }
-SELFTEST_PLAN=91
+SELFTEST_PLAN=98
 
 usage() { echo "usage: tools/commit_identity_check.sh BASE HEAD | --classify | --selftest" >&2; exit 2; }
 case "${1:-}" in
