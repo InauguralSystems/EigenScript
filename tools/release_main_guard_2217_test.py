@@ -292,6 +292,16 @@ def main() -> int:
               "an unfilled token outside a code span is RED")
         git(review_work, "reset", "--hard", review_commit)
 
+        general_token = verdict_plant("Verdict: PASS\nFOO_BAR\n")
+        check(general_token.returncode == 1 and "FOO_BAR" in general_token.stderr,
+              "an unfilled token outside the old fixed list is RED")
+        git(review_work, "reset", "--hard", review_commit)
+
+        passed_word = verdict_plant("Verdict: PASSED\n")
+        check(passed_word.returncode == 1,
+              "a Verdict word that only starts with PASS is RED")
+        git(review_work, "reset", "--hard", review_commit)
+
         inside_span = verdict_plant("Verdict: PASS\nSee `CANDIDATE_SHA` and `REVIEW_TOKEN`.\n")
         check(inside_span.returncode == 0,
               "placeholder-shaped tokens inside code spans are ignored")
