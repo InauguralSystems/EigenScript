@@ -595,6 +595,37 @@ limitations, not acceptance exceptions. The numbers are those of
   respectively, with cost growing approximately as ln(scale)/ln|r| as r
   approaches -1. These are ruled costs, not a new predicate or stall rule.
 
+**Jitter near the decay and growth boundary.** For same-sign steps
+`sgn · amp · r^k · (1 + m cos(w k + φ)) · (1 + j u_k)`, let ρ be the
+newer-half sum divided by the older-half sum of the last ten generated
+steps. This is also the half-mean ratio. The indeterminate band is
+**0.96 < r < 1**. Inside it, `diverging` may change under jitter.
+
+- **H1.** A window with r ≥ 1 and ρ ≥ 1 never reads `stable` or
+  `converged`, at any jitter.
+- **H2.** A window with r ≥ 1 and ρ ≥ 1+1e-6 reads `diverging` at every
+  jitter level.
+- **D.** A window with r ≤ 0.96 and m ≤ 0.85 never reads `diverging`.
+
+The seeded check samples 0.90 ≤ r ≤ 1.5, 0.05 ≤ m ≤ 0.85 and
+0.005 ≤ w ≤ 2 with |u_k| ≤ 1 and j in {0, 1e-10, 1e-9, 1e-8}.
+It excludes |ρ−1| < 1e-6 from its assertions because the half-mean
+test itself can flip there. The m bound matters even below r = 0.96.
+With m above about 0.93, deep modulation can cause a jitter flip at
+r = 0.9514699217770248.
+
+In the sweep on 7b8ef17e the first flip appeared at r ≈ 0.974.
+That measured edge depends on the sample. For example, with ten
+steps from zero, amp = 1e-4 and seed 1, r = 0.99, m = 0.3, w = 0.034
+and φ = 4.516039439535327 give `moving` on exact input and `diverging`
+at all three nonzero jitter levels.
+
+The excluded deep-modulation example uses the same setup with
+r = 0.9514699217770248, m = 0.9886628169286996, w = 0.01971192230903626
+and φ = 3.7775320111773905. It reads `moving` at 0 and 1e-10 and
+`diverging` at 1e-9 and 1e-8. Holding r, w and φ fixed put the onset
+between m = 0.933 and m = 0.989. This is why D stops at m = 0.85.
+
 `converged` is a stopping criterion, not proof of arrival or of a finite
 limit. Pair it with a residual test when the destination matters.
 
