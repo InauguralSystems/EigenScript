@@ -91,7 +91,14 @@ filter_safe() {
 # A rebase would drop or redo merges and stamp the person running it as the
 # committer of everything after the bad commit.
 fix_hint() {
-    local field="$1" sha="$2" bad="$3" mb="$4" line="${5:-}" var
+    local field="$1" sha="$2" bad="$3" mb="$4" line="${5:-}" enc="${6:-}" var
+    # git log shows a commit stored in another encoding as UTF-8, while the
+    # filters read the stored bytes, so a pasted value may not match.
+    if [ -n "$enc" ]; then
+        echo "    # the commit is stored as $enc, so no filter is printed:"
+        echo "    # fix $(git rev-parse --short "$sha") by hand, e.g. git rebase -i --rebase-merges $mb"
+        return
+    fi
     case "$field" in
         author|committer)
             var=$(printf '%s' "$field" | tr '[:lower:]' '[:upper:]')
@@ -124,8 +131,21 @@ trailer_lines() {
     done <<< "$msg"
 }
 
+# message_encoding SHA -> the commit's `encoding` header unless it is UTF-8.
+message_encoding() {
+    local raw hdr h
+    raw=$(git cat-file commit "$1")
+    hdr=${raw%%$'\n\n'*}
+    while IFS= read -r h; do
+        case "$h" in
+            "encoding "[Uu][Tt][Ff]-8|"encoding "[Uu][Tt][Ff]8) ;;
+            "encoding "*) printf '%s\n' "${h#encoding }" ;;
+        esac
+    done <<< "$hdr"
+}
+
 check_range() {
-    local base="$1" head="$2" mb tip want sha subject ae ce line value reason
+    local base="$1" head="$2" mb tip want sha subject ae ce line value reason enc
     local commits=0 idents=0 bad=0
     base=$(git rev-parse --verify --quiet "$base^{commit}") || { echo "::error::commit-identity: BASE '$1' does not resolve to a commit (is the clone deep enough?)"; exit 1; }
     tip=$(git rev-parse --verify --quiet "$head^{commit}") || { echo "::error::commit-identity: HEAD '$2' does not resolve to a commit (is the clone deep enough?)"; exit 1; }
@@ -143,11 +163,12 @@ check_range() {
                 echo "  Give the co-author's real address in that line, or delete the line: run this on your branch"
                 echo "  with a clean working tree, then force-push. To repair it:" ;;
         esac
-        fix_hint "$1" "$sha" "$2" "$mb" "${4:-}"
+        fix_hint "$1" "$sha" "$2" "$mb" "${4:-}" "$enc"
     }
     while IFS= read -r sha; do
         commits=$((commits + 1))
         subject=$(git log -1 --format=%s "$sha")
+        enc=$(message_encoding "$sha")
         ae=$(git log -1 --format=%ae "$sha"); ce=$(git log -1 --format=%ce "$sha")
         idents=$((idents + 2))
         reason=$(classify_email "$ae"); [ -z "$reason" ] || report author "$ae" "$reason"
@@ -298,6 +319,9 @@ Co-authored-by: Codex <codex@openai.com>'; echo 2 >> f; $C commit -q -a -m after
     printf 'crlf\r\n\r\nCo-authored-by: x <x@x>\r\nCo-authored-by: Codex <codex@openai.com>\r\n' > "$d/crlf.msg"
     fixrun "fix: a CRLF trailer line" "echo 1 >> f; $C commit -q -a --cleanup=verbatim -F crlf.msg"
     still "fix: the CRLF message kept its other lines byte for byte" 'm=$(git log -1 --format=%B); cr=$(printf "\r"); [[ $m == *"Codex <codex@openai.com>$cr"* && $m == "crlf$cr"* && $m != *"x <x@x>"* ]]'
+    # A message stored as ISO-8859-1: the trailer is still found, and the repair is by hand.
+    case_ "a trailer in a non-UTF-8 message is found and repaired by hand" 1 "Co-authored-by trailer 'Ren.* <x@x>'.*stored as ISO-8859-1, so no filter is printed" "printf 'latin\\n\\nCo-authored-by: Ren\\351 <x@x>\\n' > l1.msg; $C -c i18n.commitEncoding=ISO-8859-1 commit -q --allow-empty -F l1.msg"
+    case_ "an author in a non-UTF-8 commit gets the by-hand repair" 1 "author 'x@x'.*stored as ISO-8859-1, so no filter is printed" "printf 'latin\\n' > l1.msg; $C -c i18n.commitEncoding=ISO-8859-1 commit -q --allow-empty --author='x <x@x>' -F l1.msg"
     fixrun "fix: a message that is only the bad trailer" "echo 1 >> f; $C commit -q -a -m 'Co-authored-by: x <x@x>'; echo 2 >> f; $C commit -q -a -m after"
     out=$(fix_hint author 0123456789012345678901234567890123456789 "it's\$bad" base 2>/dev/null || :)
     if [[ $out == *"by hand"* && $out != *"filter-branch"* ]]; then ok "fix: an unquotable address gets a by-hand repair, not a filter"; else no "fix: an unquotable address gets a by-hand repair, not a filter: it gave $out"; fi
@@ -309,7 +333,7 @@ Co-authored-by: Codex <codex@openai.com>'; echo 2 >> f; $C commit -q -a -m after
     echo "commit_identity_check selftest: $((n - fail)) of $n passed"
     [ "$fail" -eq 0 ]
 }
-SELFTEST_PLAN=89
+SELFTEST_PLAN=91
 
 usage() { echo "usage: tools/commit_identity_check.sh BASE HEAD | --classify | --selftest" >&2; exit 2; }
 case "${1:-}" in
