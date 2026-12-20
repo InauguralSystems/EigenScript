@@ -204,7 +204,13 @@ STUB
     # profile: the gate's own measurement must call it superlinear.
     write_probe "$WORK/list.eigs" 'fill of [target, 0]' 'len of s' target
     OUT=$(judge "$WORK/list.eigs" 2>&1); RC=$?
-    expect "real runtime: len of a list (O(1) in every profile) passes" 0 "worst growth: 1.0" "$OUT" "$RC"
+    # Flat reads within rounding of 1: the count is printed to four places and
+    # a flat cost can read 0.9999 (nightly 2026-12-19), so pin a band, not a prefix.
+    G=$(printf '%s\n' "$OUT" | sed -n 's/^worst growth: \([0-9.]*\).*/\1/p')
+    if [ "$RC" -eq 0 ] && awk -v g="$G" 'BEGIN { exit !(g != "" && g + 0 >= 0.95 && g + 0 <= 1.05) }'; then
+        ok "real runtime: len of a list (O(1) in every profile) passes, growth $G in [0.95, 1.05] (rc $RC)"
+    else no "real runtime: len of a list (O(1) in every profile) (rc $RC, growth '$G', want rc 0 and growth in [0.95, 1.05])"
+        printf '%s\n' "$OUT" | sed 's/^/      /'; fi
     write_probe "$WORK/scan.eigs" "$STR_SUBJECT" 'path_ext of s' '""'
     OUT=$(judge "$WORK/scan.eigs" 2>&1); RC=$?
     expect "real runtime: an O(n) scan per call (path_ext) is caught" 1 "worst growth:" "$OUT" "$RC"
