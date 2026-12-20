@@ -88,16 +88,34 @@ if ! body=$(awk '
     exit 1
 fi
 
-# Unfilled tokens outside code. A backslash before a backtick is an escape in
-# prose but literal inside a code span, and sed cannot tell which it is, so
-# scan twice (escapes dropped, escapes kept) and refuse a token either finds:
-# an ambiguous record fails closed.
-scan_tokens() {
-    printf '%s\n' "$body" | sed "$@" -e 's/``[^`]*``//g' -e 's/`[^`]*`//g' |
-        { grep -Eo '[A-Z][A-Z0-9]*_[A-Z0-9_]+' || true; } | head -1
-}
-placeholder=$(scan_tokens -e 's/\\`//g')
-[ -n "$placeholder" ] || placeholder=$(scan_tokens -e '')
+# Unfilled tokens outside code, with code spans found as CommonMark finds
+# them: outside a span a backslash escapes the next character; a run of N
+# backticks opens a span only if a run of exactly N backticks closes it later
+# on the line, and inside a span a backslash is literal; an unmatched run is
+# prose. A span that continues onto the next line is read as prose, which can
+# refuse a good record but never accept a bad one.
+placeholder=$(printf '%s\n' "$body" | awk '
+    {
+        s = $0; L = length(s); out = ""; i = 1
+        while (i <= L) {
+            c = substr(s, i, 1)
+            if (c == "\\" && i < L) { out = out substr(s, i + 1, 1); i += 2; continue }
+            if (c != "`") { out = out c; i++; continue }
+            n = 0
+            while (substr(s, i + n, 1) == "`") n++
+            j = i + n; close_at = 0
+            while (j <= L) {
+                if (substr(s, j, 1) != "`") { j++; continue }
+                m = 0
+                while (substr(s, j + m, 1) == "`") m++
+                if (m == n) { close_at = j; break }
+                j += m
+            }
+            if (close_at) { out = out " "; i = close_at + n }
+            else { out = out substr(s, i, n); i += n }
+        }
+        print out
+    }' | { grep -Eo '[A-Z][A-Z0-9]*_[A-Z0-9_]+' || true; } | head -1)
 if [ -n "$placeholder" ]; then
     echo "::error::$rec contains an unfilled release-review token '$placeholder'" >&2
     exit 1

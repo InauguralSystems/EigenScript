@@ -334,6 +334,16 @@ def main() -> int:
               "a backslash ending a code span does not hide a token")
         git(review_work, "reset", "--hard", review_commit)
 
+        escaped_run = verdict_plant("Verdict: PASS\nSee \\`` CANDIDATE_SHA ``.\n")
+        check(escaped_run.returncode == 1 and "CANDIDATE_SHA" in escaped_run.stderr,
+              "an escaped backtick leaves an unmatched run, not a span")
+        git(review_work, "reset", "--hard", review_commit)
+
+        double_span = verdict_plant("Verdict: PASS\nSee ``x` CANDIDATE_SHA`` here.\n")
+        check(double_span.returncode == 0,
+              "a double-backtick span may hold a single backtick and a token")
+        git(review_work, "reset", "--hard", review_commit)
+
         fenced_verdict = verdict_plant("```\nVerdict: FAIL\n```\nVerdict: PASS\n")
         check(fenced_verdict.returncode == 0,
               "a Verdict quoted in a fenced example is not the record's verdict")
