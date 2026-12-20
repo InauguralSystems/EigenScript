@@ -72,8 +72,11 @@ classify_trailer() {
 }
 
 FIX_NAME='<Your Name>'
-# A value this plain can sit inside the quoted --exec filter below.
-SAFE_RE='^[][A-Za-z0-9._%+@-]+$'
+# exec_safe VALUE: true when VALUE can sit inside the --exec filter below, a
+# "..." string inside a '...' one: no quote, $, backquote or backslash.
+exec_safe() {
+    case "$1" in *"'"*|*'"'*|*'$'*|*'`'*|*'\'*) return 1 ;; esac
+}
 FIX_EMAIL='<your email>'
 
 # fix_hint FIELD SHA BAD TIP MB -> the command that repairs this one finding.
@@ -84,10 +87,14 @@ fix_hint() {
         author)
             if [ "$sha" = "$tip" ]; then
                 echo "    $ident commit --amend --no-edit --reset-author"
-            elif [[ "$bad" =~ $SAFE_RE ]]; then
+            elif exec_safe "$bad"; then
                 echo "    $ident rebase --force-rebase --exec 'test \"\$(git log -1 --format=%ae)\" = \"$bad\" || exit 0; git commit --amend --no-edit --reset-author' $sha^"
             else
-                echo "    $ident rebase --force-rebase --exec 'git commit --amend --no-edit --reset-author' $sha^"
+                # Filtering on this value would need quoting a contributor cannot
+                # paste reliably, and an unfiltered --exec resets every later
+                # author: stop at this one commit instead.
+                echo "    git rebase -i $sha^    # mark $(git rev-parse --short "$sha") 'edit', then run:"
+                echo "    $ident commit --amend --no-edit --reset-author && git rebase --continue"
             fi ;;
         committer)
             if [ "$sha" = "$tip" ]; then
@@ -177,7 +184,8 @@ classify_stdin() {
 selftest() {
     local fail=0 n=0 out rc
     d=$(mktemp -d "${TMPDIR:-/tmp}/commit_identity.XXXXXX"); trap 'rm -rf "$d"' EXIT
-    export GIT_CONFIG_NOSYSTEM=1 HOME="$d/home"; mkdir -p "$HOME"
+    # No editor: an interactive command a broken hint emits fails instead of hanging.
+    export GIT_CONFIG_NOSYSTEM=1 HOME="$d/home" GIT_EDITOR=false GIT_SEQUENCE_EDITOR=false; mkdir -p "$HOME"
     git -C "$d" init -q; git -C "$d" symbolic-ref HEAD refs/heads/base
     G() { git -C "$d" -c user.name=Base -c user.email=base@users.noreply.github.com "$@"; }
     G commit -q --allow-empty -m root
@@ -266,6 +274,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'"
     fixrun "fix: author on the tip" "echo \$RANDOM >> f; $C commit -q -a --author='x <x@x>' -m bad"
     fixrun "fix: author on a middle commit keeps other authors" "echo \$RANDOM >> f; $C commit -q -a --author='x <x@x>' -m bad; echo \$RANDOM >> f; $C commit -q -a --author='Codex <codex@openai.com>' -m codex"
     if [ "$(git -C "$d" log -1 --format=%ae)" = codex@openai.com ]; then ok "fix: the later Codex author survived"; else no "fix: the later Codex author survived: it was reset"; fi
+    fixrun "fix: malformed middle author keeps other authors" "echo \$RANDOM >> f; $C commit -q -a --author='x <broken@host.(none)>' -m bad; echo \$RANDOM >> f; $C commit -q -a --author='Codex <codex@openai.com>' -m codex"
+    if [ "$(git -C "$d" log -1 --format=%ae)" = codex@openai.com ]; then ok "fix: the later author survived a malformed-address repair"; else no "fix: the later author survived a malformed-address repair: it was reset"; fi
+    fixrun "fix: empty middle author keeps other authors" "echo \$RANDOM >> f; $C commit -q -a --author='x <>' -m bad; echo \$RANDOM >> f; $C commit -q -a --author='Codex <codex@openai.com>' -m codex"
+    out=$(fix_hint author 0123456789012345678901234567890123456789 "it's\$bad" tip 2>/dev/null || :)
+    if [[ $out == *"rebase -i "* && $out != *"--exec"* ]]; then ok "fix: an unquotable address gets the one-commit interactive repair"; else no "fix: an unquotable address gets the one-commit interactive repair: it gave $out"; fi
     fixrun "fix: committer on the tip" "echo \$RANDOM >> f; git -c user.name=x -c user.email=x@x commit -q -a --author='Real <real@users.noreply.github.com>' -m bad"
     fixrun "fix: committer on a middle commit" "echo \$RANDOM >> f; git -c user.name=x -c user.email=x@x commit -q -a --author='Real <real@users.noreply.github.com>' -m bad; echo \$RANDOM >> f; $C commit -q -a -m last"
 
@@ -274,7 +287,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'"
     echo "commit_identity_check selftest: $((n - fail)) of $n passed"
     [ "$fail" -eq 0 ]
 }
-SELFTEST_PLAN=75
+SELFTEST_PLAN=79
 
 usage() { echo "usage: tools/commit_identity_check.sh BASE HEAD | --classify | --selftest" >&2; exit 2; }
 case "${1:-}" in
