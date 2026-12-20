@@ -65,7 +65,11 @@ fi
 # hides its tail in an unterminated block is refused, not trusted.
 if ! body=$(awk '
     function fence(line,   t, n) {
-        t = line; sub(/^ ? ? ?/, "", t)
+        # Strip up to three leading spaces by counting: some mawk builds
+        # match /^ ? ? ?/ against one space only.
+        k = 0
+        while (k < 3 && substr(line, k + 1, 1) == " ") k++
+        t = substr(line, k + 1)
         fc = substr(t, 1, 1)
         if (fc != "`" && fc != "~") return 0
         n = 0
@@ -77,9 +81,10 @@ if ! body=$(awk '
     {
         if (open_n) {
             if (fence($0) && fc == open_c && fn >= open_n && fr ~ /^[ \t]*$/) open_n = 0
+            print ""
             next
         }
-        if (fence($0) && !(fc == "`" && index(fr, "`"))) { open_c = fc; open_n = fn; next }
+        if (fence($0) && !(fc == "`" && index(fr, "`"))) { open_c = fc; open_n = fn; print ""; next }
         print
     }
     END { if (open_n) exit 3 }
@@ -90,11 +95,13 @@ fi
 
 # Unfilled tokens outside code, with code spans found as CommonMark finds
 # them: outside a span a backslash escapes the next character; a run of N
-# backticks opens a span only if a run of exactly N backticks closes it later
-# on the line, and inside a span a backslash is literal; an unmatched run is
-# prose. A span that continues onto the next line is read as prose, which can
-# refuse a good record but never accept a bad one.
-placeholder=$(printf '%s\n' "$body" | awk '
+# backticks opens a span only if a later run of exactly N backticks closes it,
+# and inside a span a backslash is literal; an unmatched run is prose. A span
+# may run across the lines of a paragraph, and which runs pair depends on
+# where the paragraph ends, so the record is read twice, a line at a time and
+# a paragraph (blank-line block) at a time, and a token either reading leaves
+# outside code is refused.
+span_awk='
     {
         s = $0; L = length(s); out = ""; i = 1
         while (i <= L) {
@@ -115,7 +122,10 @@ placeholder=$(printf '%s\n' "$body" | awk '
             else { out = out substr(s, i, n); i += n }
         }
         print out
-    }' | { grep -Eo '[A-Z][A-Z0-9]*_[A-Z0-9_]+' || true; } | head -1)
+    }'
+placeholder=$( { printf '%s\n' "$body" | awk "$span_awk"
+                 printf '%s\n' "$body" | awk -v RS= "$span_awk"; } |
+    { grep -Eo '[A-Z][A-Z0-9]*_[A-Z0-9_]+' || true; } | head -1)
 if [ -n "$placeholder" ]; then
     echo "::error::$rec contains an unfilled release-review token '$placeholder'" >&2
     exit 1

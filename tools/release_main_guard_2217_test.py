@@ -344,6 +344,17 @@ def main() -> int:
               "a double-backtick span may hold a single backtick and a token")
         git(review_work, "reset", "--hard", review_commit)
 
+        indented_close = verdict_plant(
+            "Verdict: PASS\n\n```\nx\n   ```\n\nCANDIDATE_SHA\n")
+        check(indented_close.returncode == 1 and "CANDIDATE_SHA" in indented_close.stderr,
+              "a closing fence indented three spaces closes the block")
+        git(review_work, "reset", "--hard", review_commit)
+
+        uneven_runs = verdict_plant("Verdict: PASS\nSee ` CANDIDATE_SHA ``.\n")
+        check(uneven_runs.returncode == 1 and "CANDIDATE_SHA" in uneven_runs.stderr,
+              "backtick runs of different lengths do not make a span")
+        git(review_work, "reset", "--hard", review_commit)
+
         fenced_verdict = verdict_plant("```\nVerdict: FAIL\n```\nVerdict: PASS\n")
         check(fenced_verdict.returncode == 0,
               "a Verdict quoted in a fenced example is not the record's verdict")
