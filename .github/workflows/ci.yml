@@ -243,6 +243,16 @@ jobs:
         run: |
           set -o pipefail
           bash tools/gfx137_once.sh scope "$GFX137_BASE" "$GFX137_HEAD" | tee -a "$GITHUB_OUTPUT"
+      # A PR's own commits (merge-base..head, never main's history) must carry
+      # real identities: author, committer and every Co-authored-by trailer.
+      # The head is the PR's head SHA, not the synthetic merge checkout. Its
+      # --selftest is a tools/selftests.d/ row.
+      - name: Refuse placeholder commit identities
+        if: github.event_name == 'pull_request'
+        env:
+          IDENTITY_BASE: ${{ github.event.pull_request.base.sha }}
+          IDENTITY_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bash tools/commit_identity_check.sh "$IDENTITY_BASE" "$IDENTITY_HEAD"
 
   # Release inputs select the Linux recipe on PRs and queue candidates.
   # Both macOS recipes run nightly and in explicit full dispatches.

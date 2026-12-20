@@ -101,7 +101,15 @@ section file. The runner sources those files in byte-sorted pathname order,
 and all runner-analysis gates expand the same list. There are no counts to
 bump and no documentation numbers to edit.
 
-Two gates worth knowing before you push:
+Three gates worth knowing before you push:
+
+- **Your commits need a real identity.** CI refuses a commit on your branch
+  whose author, committer or `Co-authored-by:` trailer email is a
+  placeholder (a domain with no dot such as `x@x`, `localhost`, `example.com`,
+  or the `.test` and `.invalid` domains). Your GitHub noreply address counts
+  as real. The failure names the commit and prints the command that repairs it;
+  `bash tools/commit_identity_check.sh origin/main HEAD` runs the same check
+  locally.
 
 - **The suite must also pass under sanitizers** (CI enforces it):
   `make asan-server && cd tests && ASAN_OPTIONS=detect_leaks=1 bash run_all_tests.sh`.
