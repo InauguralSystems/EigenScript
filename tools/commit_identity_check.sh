@@ -72,41 +72,38 @@ classify_trailer() {
 }
 
 FIX_NAME='<Your Name>'
-# exec_safe VALUE: true when VALUE can sit inside the --exec filter below, a
-# "..." string inside a '...' one: no quote, $, backquote or backslash.
-exec_safe() {
+FIX_EMAIL='<your email>'
+FB='FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f'
+
+# filter_safe VALUE: true when VALUE can sit inside the filters below, a "..."
+# string inside a '...' one: no quote, $, backquote or backslash.
+filter_safe() {
     case "$1" in *"'"*|*'"'*|*'$'*|*'`'*|*'\'*) return 1 ;; esac
 }
-FIX_EMAIL='<your email>'
 
-# fix_hint FIELD SHA BAD TIP MB -> the command that repairs this one finding.
+# fix_hint FIELD SHA BAD MB [LINE] -> the command that repairs this finding.
+# git filter-branch rewrites only the field it is told to on the commits that
+# carry the bad value, keeps every tree byte for byte (a merge's own changes
+# and conflict resolutions included) and leaves every other identity alone.
+# A rebase would drop or redo merges and stamp the person running it as the
+# committer of everything after the bad commit.
 fix_hint() {
-    local field="$1" sha="$2" bad="$3" tip="$4" ident
-    ident="git -c user.name=\"$FIX_NAME\" -c user.email=\"$FIX_EMAIL\""
+    local field="$1" sha="$2" bad="$3" mb="$4" line="${5:-}" var
     case "$field" in
-        author)
-            if [ "$sha" = "$tip" ]; then
-                echo "    $ident commit --amend --no-edit --reset-author"
-            elif exec_safe "$bad"; then
-                echo "    $ident rebase --force-rebase --exec 'test \"\$(git log -1 --format=%ae)\" = \"$bad\" || exit 0; git commit --amend --no-edit --reset-author' $sha^"
+        author|committer)
+            var=$(printf '%s' "$field" | tr '[:lower:]' '[:upper:]')
+            if filter_safe "$bad"; then
+                echo "    $FB --env-filter 'if [ \"\$GIT_${var}_EMAIL\" = \"$bad\" ]; then export GIT_${var}_NAME=\"$FIX_NAME\" GIT_${var}_EMAIL=\"$FIX_EMAIL\"; fi' $mb..HEAD"
             else
-                # Filtering on this value would need quoting a contributor cannot
-                # paste reliably, and an unfiltered --exec resets every later
-                # author: stop at this one commit instead.
-                echo "    git rebase -i $sha^    # mark $(git rev-parse --short "$sha") 'edit', then run:"
-                echo "    $ident commit --amend --no-edit --reset-author && git rebase --continue"
-            fi ;;
-        committer)
-            if [ "$sha" = "$tip" ]; then
-                echo "    $ident commit --amend --no-edit"
-            else
-                echo "    $ident rebase --force-rebase $sha^"
+                echo "    # the address holds a quote, \$, backquote or backslash, so no filter is printed:"
+                echo "    # set the $field of $(git rev-parse --short "$sha") by hand, e.g. git rebase -i --rebase-merges $mb"
             fi ;;
         *)
-            if [ "$sha" = "$tip" ]; then
-                echo "    git commit --amend    # fix or delete that Co-authored-by line"
+            if filter_safe "$line"; then
+                echo "    $FB --msg-filter 'grep -vxF \"$line\"' $mb..HEAD    # deletes the line; to correct it instead, edit the message by hand"
             else
-                echo "    git rebase -i $sha^    # mark $(git rev-parse --short "$sha") 'reword', then fix or delete that Co-authored-by line"
+                echo "    # the line holds a quote, \$, backquote or backslash, so no filter is printed:"
+                echo "    # edit the message of $(git rev-parse --short "$sha") by hand, e.g. git rebase -i --rebase-merges $mb"
             fi ;;
     esac
 }
@@ -131,18 +128,18 @@ check_range() {
     tip=$(git rev-parse --verify --quiet "$head^{commit}") || { echo "::error::commit-identity: HEAD '$2' does not resolve to a commit (is the clone deep enough?)"; exit 1; }
     mb=$(git merge-base "$base" "$tip") || { echo "::error::commit-identity: no merge base for $base and $tip (fetch more history)"; exit 1; }
     want=$(git rev-list --count "$mb..$tip")
-    report() {   # report FIELD VALUE REASON
+    report() {   # report FIELD VALUE REASON [LINE]
         bad=$((bad + 1))
         echo "::error::commit $sha ($subject): $1 '$2' is a placeholder identity: $3"
         case "$1" in
             author|committer)
                 echo "  Put your real name and email (or your GitHub noreply address, ID+login at users.noreply.github.com)"
-                echo "  in place of the two <...> values below, run it, then force-push. To repair this commit:" ;;
+                echo "  in place of the two <...> values below, run it on your branch, then force-push. To repair it:" ;;
             *)
-                echo "  Give the co-author's real address in that line, or delete the line, then force-push."
-                echo "  To repair this commit:" ;;
+                echo "  Give the co-author's real address in that line, or delete the line; run this on your branch,"
+                echo "  then force-push. To repair it:" ;;
         esac
-        fix_hint "$1" "$sha" "$2" "$tip"
+        fix_hint "$1" "$sha" "$2" "$mb" "${4:-}"
     }
     while IFS= read -r sha; do
         commits=$((commits + 1))
@@ -154,7 +151,7 @@ check_range() {
         while IFS= read -r line; do
             idents=$((idents + 1))
             value=${line#*:}
-            reason=$(classify_trailer "$value"); [ -z "$reason" ] || report "Co-authored-by trailer" "${value# }" "$reason"
+            reason=$(classify_trailer "$value"); [ -z "$reason" ] || report "Co-authored-by trailer" "${value# }" "$reason" "$line"
         done < <(trailer_lines "$sha")
     done < <(walk_commits "$mb" "$tip")
     echo "commit-identity: examined $commits commits and $idents identities in ${mb:0:12}..${tip:0:12} (rev-list names $want)"
@@ -246,7 +243,7 @@ selftest() {
     case_ "real trailers pass" 0 'examined 1 commits and 4 identities' "$C commit -q --allow-empty -m ok -m 'Co-authored-by: Codex <codex@openai.com>
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'"
     case_ "fault in a middle commit names that commit" 1 "commit [0-9a-f]{40} \\(middle\\): author 'a@b'" "$C commit -q --allow-empty -m first; $C commit -q --allow-empty --author='a <a@b>' -m middle; $C commit -q --allow-empty -m last"
-    case_ "message gives a fix command" 1 "git -c user.name=.* rebase --force-rebase --exec" "$C commit -q --allow-empty --author='a <a@b>' -m middle; $C commit -q --allow-empty -m last"
+    case_ "message gives a fix command" 1 "filter-branch -f --env-filter 'if \\[ \"\\\$GIT_AUTHOR_EMAIL\" = \"a@b\" \\]" "$C commit -q --allow-empty --author='a <a@b>' -m middle; $C commit -q --allow-empty -m last"
     # main moved on with a placeholder commit and the branch merged it: that commit is main's, not the PR's.
     CASE_BASE=main2 case_ "main merged into the branch is not judged" 0 'examined 2 commits and 4 identities.*rev-list names 2' "git branch -f main2 base; git checkout -q main2; git -c user.name=x -c user.email=x@x commit -q --allow-empty -m 'later placeholder on main'; git checkout -q t$n; $C commit -q --allow-empty -m mine; $C merge -q --no-edit main2"
     case_ "merge commits in range are walked" 0 'examined 3 commits and 6 identities.*rev-list names 3' "git checkout -q -b side; $C commit -q --allow-empty -m s; git checkout -q t$n; $C commit -q --allow-empty -m m; $C merge -q --no-edit side"
@@ -255,39 +252,56 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'"
     CASE_PRE='walk_commits() { :; }' case_ "zero examined on a non-empty range fails" 1 'examined 0 commits .*rev-list names 1' "$C commit -q --allow-empty -m one"
     # A walk that drops a commit fails the same way.
     CASE_PRE='walk_commits() { git rev-list --reverse "$1..$2" | tail -n +2; }' case_ "a walk that skips a commit fails" 1 'examined 1 commits .*rev-list names 2' "$C commit -q --allow-empty --author='x <x@x>' -m one; $C commit -q --allow-empty -m two"
-    # The fix commands, run verbatim with the two placeholders filled, repair the range.
+    # The fix commands, run verbatim with the two placeholders filled, repair
+    # the range and keep every tree: the rewrite touches identities only.
     fixrun() {
-        local name="$1" setup="$2" cmd
+        local name="$1" setup="$2" cmd tree
         git -C "$d" checkout -q -B "t$n" base
-        # Real commits change a file: git refuses to amend an empty one.
         ( cd "$d" && eval "$setup" ) >/dev/null
-        cmd=$(cd "$d" && check_range base HEAD 2>&1 | grep -A1 'To repair this commit:' | sed -n '2p' || :)
+        tree=$(git -C "$d" rev-parse 'HEAD^{tree}')
+        cmd=$(cd "$d" && check_range base HEAD 2>&1 | grep -A1 'To repair it:' | sed -n '2p' || :)
         cmd=${cmd//$FIX_NAME/Real}; cmd=${cmd//$FIX_EMAIL/real@users.noreply.github.com}
         if [ -n "$cmd" ] && ( cd "$d" && eval "$cmd" ) >/dev/null 2>&1 &&
+                [ "$(git -C "$d" rev-parse 'HEAD^{tree}')" = "$tree" ] &&
                 out=$(cd "$d" && check_range base HEAD 2>&1); then
             ok "$name"
         else
             no "$name: '$cmd' did not repair the range"; printf '%s\n' "${out:-}" | sed 's/^/      /'
         fi
     }
+    # still NAME TEST: a property of the repaired branch.
+    still() { if ( cd "$d" && eval "$2" ); then ok "$1"; else no "$1: it did not hold"; fi; }
+    X='git -c user.name=x -c user.email=x@x'
+    K='git -c user.name=Codex -c user.email=codex@openai.com'
     touch "$d/f"; git -C "$d" checkout -q base; git -C "$d" add f; G commit -q -m "add f"
-    fixrun "fix: author on the tip" "echo \$RANDOM >> f; $C commit -q -a --author='x <x@x>' -m bad"
-    fixrun "fix: author on a middle commit keeps other authors" "echo \$RANDOM >> f; $C commit -q -a --author='x <x@x>' -m bad; echo \$RANDOM >> f; $C commit -q -a --author='Codex <codex@openai.com>' -m codex"
-    if [ "$(git -C "$d" log -1 --format=%ae)" = codex@openai.com ]; then ok "fix: the later Codex author survived"; else no "fix: the later Codex author survived: it was reset"; fi
-    fixrun "fix: malformed middle author keeps other authors" "echo \$RANDOM >> f; $C commit -q -a --author='x <broken@host.(none)>' -m bad; echo \$RANDOM >> f; $C commit -q -a --author='Codex <codex@openai.com>' -m codex"
-    if [ "$(git -C "$d" log -1 --format=%ae)" = codex@openai.com ]; then ok "fix: the later author survived a malformed-address repair"; else no "fix: the later author survived a malformed-address repair: it was reset"; fi
-    fixrun "fix: empty middle author keeps other authors" "echo \$RANDOM >> f; $C commit -q -a --author='x <>' -m bad; echo \$RANDOM >> f; $C commit -q -a --author='Codex <codex@openai.com>' -m codex"
-    out=$(fix_hint author 0123456789012345678901234567890123456789 "it's\$bad" tip 2>/dev/null || :)
-    if [[ $out == *"rebase -i "* && $out != *"--exec"* ]]; then ok "fix: an unquotable address gets the one-commit interactive repair"; else no "fix: an unquotable address gets the one-commit interactive repair: it gave $out"; fi
-    fixrun "fix: committer on the tip" "echo \$RANDOM >> f; git -c user.name=x -c user.email=x@x commit -q -a --author='Real <real@users.noreply.github.com>' -m bad"
-    fixrun "fix: committer on a middle commit" "echo \$RANDOM >> f; git -c user.name=x -c user.email=x@x commit -q -a --author='Real <real@users.noreply.github.com>' -m bad; echo \$RANDOM >> f; $C commit -q -a -m last"
+    fixrun "fix: author on the tip" "echo 1 >> f; $C commit -q -a --author='x <x@x>' -m bad"
+    fixrun "fix: author on a middle commit" "echo 1 >> f; $C commit -q -a --author='x <x@x>' -m bad; echo 2 >> f; $K commit -q -a -m codex"
+    still "fix: the later commit kept its Codex author and committer" '[ "$(git log -1 --format=%ae/%ce)" = codex@openai.com/codex@openai.com ]'
+    fixrun "fix: malformed middle author" "echo 1 >> f; $C commit -q -a --author='x <broken@host.(none)>' -m bad; echo 2 >> f; $K commit -q -a -m codex"
+    still "fix: the later author survived a malformed-address repair" '[ "$(git log -1 --format=%ae)" = codex@openai.com ]'
+    fixrun "fix: empty middle author" "echo 1 >> f; $C commit -q -a --author='x <>' -m bad; echo 2 >> f; $K commit -q -a -m codex"
+    still "fix: the later author survived an empty-address repair" '[ "$(git log -1 --format=%ae)" = codex@openai.com ]'
+    fixrun "fix: committer on the tip" "echo 1 >> f; $X commit -q -a --author='Real <real@users.noreply.github.com>' -m bad"
+    fixrun "fix: committer on a middle commit" "echo 1 >> f; $X commit -q -a --author='Real <real@users.noreply.github.com>' -m bad; echo 2 >> f; $K commit -q -a -m last"
+    still "fix: the later commit kept its Codex committer" '[ "$(git log -1 --format=%ce)" = codex@openai.com ]'
+    # A merge whose tree holds a change of its own (a conflict resolution, say):
+    # a rebase drops it, the repair must not.
+    fixrun "fix: a placeholder merge keeps its own change" "git checkout -q -b side$n; echo s >> s; git add s; $C commit -q -m side; git checkout -q t$n; echo 1 >> f; $C commit -q -a -m main-side; $X merge -q --no-ff --no-commit side$n; echo merge-only > m; git add m; $C commit -q --author='x <x@x>' -m 'bad merge'; echo 2 >> f; $C commit -q -a -m after"
+    still "fix: the merge is still a merge holding its own file" '[ "$(git rev-list --merges --count base..HEAD)" = 1 ] && [ "$(git show HEAD^:m)" = merge-only ]'
+    fixrun "fix: trailer line deleted" "echo 1 >> f; $C commit -q -a -m bad -m 'Body text stays.' -m 'Co-authored-by: x <x@x>
+Co-authored-by: Codex <codex@openai.com>'; echo 2 >> f; $C commit -q -a -m after"
+    still "fix: the rest of the message survived the trailer repair" 'm=$(git log -1 --format=%B HEAD^); [[ $m == *"Body text stays."* && $m == *"Co-authored-by: Codex <codex@openai.com>"* && $m != *"x <x@x>"* ]]'
+    out=$(fix_hint author 0123456789012345678901234567890123456789 "it's\$bad" base 2>/dev/null || :)
+    if [[ $out == *"by hand"* && $out != *"filter-branch"* ]]; then ok "fix: an unquotable address gets a by-hand repair, not a filter"; else no "fix: an unquotable address gets a by-hand repair, not a filter: it gave $out"; fi
+    out=$(fix_hint "Co-authored-by trailer" 0123456789012345678901234567890123456789 'x' base 'Co-authored-by: a"b <a@b>' 2>/dev/null || :)
+    if [[ $out == *"by hand"* && $out != *"filter-branch"* ]]; then ok "fix: an unquotable trailer line gets a by-hand repair"; else no "fix: an unquotable trailer line gets a by-hand repair: it gave $out"; fi
 
     [ "$n" -eq "$SELFTEST_PLAN" ] || { echo "commit_identity_check selftest: ran $n cases, want $SELFTEST_PLAN"; exit 1; }
     echo "PLAN: $n"
     echo "commit_identity_check selftest: $((n - fail)) of $n passed"
     [ "$fail" -eq 0 ]
 }
-SELFTEST_PLAN=79
+SELFTEST_PLAN=86
 
 usage() { echo "usage: tools/commit_identity_check.sh BASE HEAD | --classify | --selftest" >&2; exit 2; }
 case "${1:-}" in
