@@ -328,6 +328,12 @@ def main() -> int:
               "backslash-escaped backticks do not hide a token")
         git(review_work, "reset", "--hard", review_commit)
 
+        span_backslash = verdict_plant(
+            "Verdict: PASS\nSee `x\\` CANDIDATE_SHA `y`.\n")
+        check(span_backslash.returncode == 1 and "CANDIDATE_SHA" in span_backslash.stderr,
+              "a backslash ending a code span does not hide a token")
+        git(review_work, "reset", "--hard", review_commit)
+
         fenced_verdict = verdict_plant("```\nVerdict: FAIL\n```\nVerdict: PASS\n")
         check(fenced_verdict.returncode == 0,
               "a Verdict quoted in a fenced example is not the record's verdict")

@@ -88,10 +88,16 @@ if ! body=$(awk '
     exit 1
 fi
 
-# Unfilled tokens outside code. A backslash-escaped backtick is literal prose,
-# so it is dropped before code spans are removed and cannot hide a token.
-placeholder=$(printf '%s\n' "$body" | sed -e 's/\\`//g' -e 's/``[^`]*``//g' -e 's/`[^`]*`//g' |
-    { grep -Eo '[A-Z][A-Z0-9]*_[A-Z0-9_]+' || true; } | head -1)
+# Unfilled tokens outside code. A backslash before a backtick is an escape in
+# prose but literal inside a code span, and sed cannot tell which it is, so
+# scan twice (escapes dropped, escapes kept) and refuse a token either finds:
+# an ambiguous record fails closed.
+scan_tokens() {
+    printf '%s\n' "$body" | sed "$@" -e 's/``[^`]*``//g' -e 's/`[^`]*`//g' |
+        { grep -Eo '[A-Z][A-Z0-9]*_[A-Z0-9_]+' || true; } | head -1
+}
+placeholder=$(scan_tokens -e 's/\\`//g')
+[ -n "$placeholder" ] || placeholder=$(scan_tokens -e '')
 if [ -n "$placeholder" ]; then
     echo "::error::$rec contains an unfilled release-review token '$placeholder'" >&2
     exit 1
