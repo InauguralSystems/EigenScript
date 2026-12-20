@@ -57,18 +57,49 @@ if ! git diff --quiet "$reviewed..$release" -- changes; then
     bash tools/changelog_fragments.sh check "$reviewed"
 fi
 
-# Ignore fenced blocks and inline code spans when looking for unfilled tokens.
-placeholder=$(awk '
-    /^[[:space:]]*(```|~~~)/ { fenced = !fenced; next }
-    !fenced { print }
-' "$rec" | sed -e 's/``[^`]*``//g' -e 's/`[^`]*`//g' |
-    grep -Eo '[A-Z][A-Z0-9]*_[A-Z0-9_]+' | head -1)
+# Read the record as CommonMark does for fenced blocks: an opening fence is
+# up to three spaces, then three or more backticks or tildes (a backtick
+# fence's info string holds no backtick, so a one-line ```x``` is an inline
+# span, not a fence); it closes only on the same character, at least as many
+# times, with nothing after it. An unclosed fence fails closed: a record that
+# hides its tail in an unterminated block is refused, not trusted.
+if ! body=$(awk '
+    function fence(line,   t, n) {
+        t = line; sub(/^ ? ? ?/, "", t)
+        fc = substr(t, 1, 1)
+        if (fc != "`" && fc != "~") return 0
+        n = 0
+        while (substr(t, n + 1, 1) == fc) n++
+        if (n < 3) return 0
+        fn = n; fr = substr(t, n + 1)
+        return 1
+    }
+    {
+        if (open_n) {
+            if (fence($0) && fc == open_c && fn >= open_n && fr ~ /^[ \t]*$/) open_n = 0
+            next
+        }
+        if (fence($0) && !(fc == "`" && index(fr, "`"))) { open_c = fc; open_n = fn; next }
+        print
+    }
+    END { if (open_n) exit 3 }
+' "$rec"); then
+    echo "::error::$rec has a fenced block that is never closed" >&2
+    exit 1
+fi
+
+# Unfilled tokens outside code. A backslash-escaped backtick is literal prose,
+# so it is dropped before code spans are removed and cannot hide a token.
+placeholder=$(printf '%s\n' "$body" | sed -e 's/\\`//g' -e 's/``[^`]*``//g' -e 's/`[^`]*`//g' |
+    { grep -Eo '[A-Z][A-Z0-9]*_[A-Z0-9_]+' || true; } | head -1)
 if [ -n "$placeholder" ]; then
     echo "::error::$rec contains an unfilled release-review token '$placeholder'" >&2
     exit 1
 fi
 
-verdict=$(grep '^Verdict: ' "$rec" | head -1)
+# The first Verdict line outside fenced blocks is the record's verdict; a
+# fenced reproduction that quotes another verdict is an example, not the result.
+verdict=$(printf '%s\n' "$body" | { grep '^Verdict: ' || true; } | head -1)
 [ -n "$verdict" ] || { echo "::error::$rec has no 'Verdict:' line" >&2; exit 1; }
 if ! printf '%s\n' "$verdict" | grep -Eq '^Verdict: PASS([^A-Za-z0-9_]|$)'; then
     echo "::error::$rec must record 'Verdict: PASS' (optionally followed by text), got '$verdict'" >&2

@@ -16,7 +16,7 @@ Over the range `<previous-tag>..<candidate>`:
 
 ## Record format
 
-The workflow checks two lines; the rest is for readers.
+The workflow reads the whole record. It checks the `Range:` line and the first `Verdict:` line outside fenced blocks, and it refuses any unfilled token of the form `[A-Z][A-Z0-9]*_[A-Z0-9_]+` outside code. Put names such as opcodes or environment variables in backticks.
 
 - `Range: <previous-tag>..<candidate-sha>`
 - one row per finding: `| category | location | FIXED #<PR> |` or `| category | location | FLAGGED #<issue> |`. A FIXED row names the pull request that carries the fix, usually the review PR itself. It does not name a branch commit: the merge queue squashes a PR's commits into one, so a branch SHA is not on main after the merge (#1950)

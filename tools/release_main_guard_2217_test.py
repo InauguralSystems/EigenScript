@@ -302,6 +302,42 @@ def main() -> int:
               "a Verdict word that only starts with PASS is RED")
         git(review_work, "reset", "--hard", review_commit)
 
+        long_fence = verdict_plant(
+            "Verdict: PASS\n````\n```\n````\nCANDIDATE_SHA\n")
+        check(long_fence.returncode == 1 and "CANDIDATE_SHA" in long_fence.stderr,
+              "a shorter fence line inside a longer fence does not close it")
+        git(review_work, "reset", "--hard", review_commit)
+
+        mixed_fence = verdict_plant("Verdict: PASS\n```\n~~~\n```\nCANDIDATE_SHA\n")
+        check(mixed_fence.returncode == 1 and "CANDIDATE_SHA" in mixed_fence.stderr,
+              "a tilde line does not close a backtick fence")
+        git(review_work, "reset", "--hard", review_commit)
+
+        inline_triple = verdict_plant("Verdict: PASS\n```x```\nCANDIDATE_SHA\n")
+        check(inline_triple.returncode == 1 and "CANDIDATE_SHA" in inline_triple.stderr,
+              "a one-line triple-backtick span is not a fence")
+        git(review_work, "reset", "--hard", review_commit)
+
+        unclosed = verdict_plant("Verdict: PASS\n```\nCANDIDATE_SHA\n")
+        check(unclosed.returncode == 1 and "never closed" in unclosed.stderr,
+              "an unclosed fence is RED")
+        git(review_work, "reset", "--hard", review_commit)
+
+        escaped = verdict_plant("Verdict: PASS\nSee \\`CANDIDATE_SHA\\`.\n")
+        check(escaped.returncode == 1 and "CANDIDATE_SHA" in escaped.stderr,
+              "backslash-escaped backticks do not hide a token")
+        git(review_work, "reset", "--hard", review_commit)
+
+        fenced_verdict = verdict_plant("```\nVerdict: FAIL\n```\nVerdict: PASS\n")
+        check(fenced_verdict.returncode == 0,
+              "a Verdict quoted in a fenced example is not the record's verdict")
+        git(review_work, "reset", "--hard", review_commit)
+
+        fenced_pass = verdict_plant("```\nVerdict: PASS\n```\nVerdict: FAIL\n")
+        check(fenced_pass.returncode == 1,
+              "a fenced PASS example cannot stand in for a real FAIL")
+        git(review_work, "reset", "--hard", review_commit)
+
         inside_span = verdict_plant("Verdict: PASS\nSee `CANDIDATE_SHA` and `REVIEW_TOKEN`.\n")
         check(inside_span.returncode == 0,
               "placeholder-shaped tokens inside code spans are ignored")
