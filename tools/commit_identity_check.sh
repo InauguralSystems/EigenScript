@@ -85,8 +85,9 @@ filter_safe() {
 # git filter-branch rewrites only the field it is told to on the commits that
 # carry the bad value, keeps every tree byte for byte (a merge's own changes
 # and conflict resolutions included) and leaves every other identity alone.
-# grep -v exits 1 when it deletes every line (a message that is only the bad
-# trailer): that is a repair, and only 2 is an error.
+# The trailer filter is awk, not grep -v: it drops the line whether or not it
+# ends in a CR (trailer_lines shows it without one) and prints every other
+# line byte for byte, and it succeeds when nothing is left.
 # A rebase would drop or redo merges and stamp the person running it as the
 # committer of everything after the bad commit.
 fix_hint() {
@@ -102,7 +103,7 @@ fix_hint() {
             fi ;;
         *)
             if filter_safe "$line"; then
-                echo "    $FB --msg-filter 'grep -vxF \"$line\"; [ \$? -le 1 ]' $mb..HEAD    # deletes the line; to correct it instead, edit the message by hand"
+                echo "    $FB --msg-filter 'awk -v bad=\"$line\" \"{ s = \\\$0; sub(/\\r\\\$/, \\\"\\\", s); if (s != bad) print }\"' $mb..HEAD    # deletes the line; to correct it instead, edit the message by hand"
             else
                 echo "    # the line holds a quote, \$, backquote or backslash, so no filter is printed:"
                 echo "    # edit the message of $(git rev-parse --short "$sha") by hand, e.g. git rebase -i --rebase-merges $mb"
@@ -294,6 +295,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'"
     fixrun "fix: trailer line deleted" "echo 1 >> f; $C commit -q -a -m bad -m 'Body text stays.' -m 'Co-authored-by: x <x@x>
 Co-authored-by: Codex <codex@openai.com>'; echo 2 >> f; $C commit -q -a -m after"
     still "fix: the rest of the message survived the trailer repair" 'm=$(git log -1 --format=%B HEAD^); [[ $m == *"Body text stays."* && $m == *"Co-authored-by: Codex <codex@openai.com>"* && $m != *"x <x@x>"* ]]'
+    printf 'crlf\r\n\r\nCo-authored-by: x <x@x>\r\nCo-authored-by: Codex <codex@openai.com>\r\n' > "$d/crlf.msg"
+    fixrun "fix: a CRLF trailer line" "echo 1 >> f; $C commit -q -a --cleanup=verbatim -F crlf.msg"
+    still "fix: the CRLF message kept its other lines byte for byte" 'm=$(git log -1 --format=%B); cr=$(printf "\r"); [[ $m == *"Codex <codex@openai.com>$cr"* && $m == "crlf$cr"* && $m != *"x <x@x>"* ]]'
     fixrun "fix: a message that is only the bad trailer" "echo 1 >> f; $C commit -q -a -m 'Co-authored-by: x <x@x>'; echo 2 >> f; $C commit -q -a -m after"
     out=$(fix_hint author 0123456789012345678901234567890123456789 "it's\$bad" base 2>/dev/null || :)
     if [[ $out == *"by hand"* && $out != *"filter-branch"* ]]; then ok "fix: an unquotable address gets a by-hand repair, not a filter"; else no "fix: an unquotable address gets a by-hand repair, not a filter: it gave $out"; fi
@@ -305,7 +309,7 @@ Co-authored-by: Codex <codex@openai.com>'; echo 2 >> f; $C commit -q -a -m after
     echo "commit_identity_check selftest: $((n - fail)) of $n passed"
     [ "$fail" -eq 0 ]
 }
-SELFTEST_PLAN=87
+SELFTEST_PLAN=89
 
 usage() { echo "usage: tools/commit_identity_check.sh BASE HEAD | --classify | --selftest" >&2; exit 2; }
 case "${1:-}" in
