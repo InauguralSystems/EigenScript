@@ -596,10 +596,16 @@ limitations, not acceptance exceptions. The numbers are those of
   approaches -1. These are ruled costs, not a new predicate or stall rule.
 
 **Jitter near the decay and growth boundary.** For same-sign steps
-`sgn · amp · r^k · (1 + m cos(w k + φ)) · (1 + j u_k)`, let ρ be the
+±A · rᵏ · (1 + m cos(w k + φ)) · (1 + j uₖ), let ρ be the
 newer-half sum divided by the older-half sum of the last ten generated
 steps. This is also the half-mean ratio. The indeterminate band is
 **0.96 < r < 1**. Inside it, `diverging` may change under jitter.
+
+The guarantees below apply to the sampled configurations. The triples
+(step count, starting value, signed amplitude) are (10, 0, +1e-4),
+(15, 1, −1e-4), (20, 1000, +1e-4), (20, 0, −1e-4) and (10, 1, +1e-5).
+The observer sees differences of rounded values. Growth below the
+binding's resolution or noise floor can look like settlement.
 
 - **H1.** A window with r ≥ 1 and ρ ≥ 1 never reads `stable` or
   `converged`, at any jitter.
