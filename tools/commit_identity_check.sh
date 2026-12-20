@@ -85,6 +85,8 @@ filter_safe() {
 # git filter-branch rewrites only the field it is told to on the commits that
 # carry the bad value, keeps every tree byte for byte (a merge's own changes
 # and conflict resolutions included) and leaves every other identity alone.
+# grep -v exits 1 when it deletes every line (a message that is only the bad
+# trailer): that is a repair, and only 2 is an error.
 # A rebase would drop or redo merges and stamp the person running it as the
 # committer of everything after the bad commit.
 fix_hint() {
@@ -100,7 +102,7 @@ fix_hint() {
             fi ;;
         *)
             if filter_safe "$line"; then
-                echo "    $FB --msg-filter 'grep -vxF \"$line\"' $mb..HEAD    # deletes the line; to correct it instead, edit the message by hand"
+                echo "    $FB --msg-filter 'grep -vxF \"$line\"; [ \$? -le 1 ]' $mb..HEAD    # deletes the line; to correct it instead, edit the message by hand"
             else
                 echo "    # the line holds a quote, \$, backquote or backslash, so no filter is printed:"
                 echo "    # edit the message of $(git rev-parse --short "$sha") by hand, e.g. git rebase -i --rebase-merges $mb"
@@ -134,10 +136,11 @@ check_range() {
         case "$1" in
             author|committer)
                 echo "  Put your real name and email (or your GitHub noreply address, ID+login at users.noreply.github.com)"
-                echo "  in place of the two <...> values below, run it on your branch, then force-push. To repair it:" ;;
-            *)
-                echo "  Give the co-author's real address in that line, or delete the line; run this on your branch,"
+                echo "  in place of the two <...> values below, run it on your branch with a clean working tree,"
                 echo "  then force-push. To repair it:" ;;
+            *)
+                echo "  Give the co-author's real address in that line, or delete the line: run this on your branch"
+                echo "  with a clean working tree, then force-push. To repair it:" ;;
         esac
         fix_hint "$1" "$sha" "$2" "$mb" "${4:-}"
     }
@@ -291,6 +294,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'"
     fixrun "fix: trailer line deleted" "echo 1 >> f; $C commit -q -a -m bad -m 'Body text stays.' -m 'Co-authored-by: x <x@x>
 Co-authored-by: Codex <codex@openai.com>'; echo 2 >> f; $C commit -q -a -m after"
     still "fix: the rest of the message survived the trailer repair" 'm=$(git log -1 --format=%B HEAD^); [[ $m == *"Body text stays."* && $m == *"Co-authored-by: Codex <codex@openai.com>"* && $m != *"x <x@x>"* ]]'
+    fixrun "fix: a message that is only the bad trailer" "echo 1 >> f; $C commit -q -a -m 'Co-authored-by: x <x@x>'; echo 2 >> f; $C commit -q -a -m after"
     out=$(fix_hint author 0123456789012345678901234567890123456789 "it's\$bad" base 2>/dev/null || :)
     if [[ $out == *"by hand"* && $out != *"filter-branch"* ]]; then ok "fix: an unquotable address gets a by-hand repair, not a filter"; else no "fix: an unquotable address gets a by-hand repair, not a filter: it gave $out"; fi
     out=$(fix_hint "Co-authored-by trailer" 0123456789012345678901234567890123456789 'x' base 'Co-authored-by: a"b <a@b>' 2>/dev/null || :)
@@ -301,7 +305,7 @@ Co-authored-by: Codex <codex@openai.com>'; echo 2 >> f; $C commit -q -a -m after
     echo "commit_identity_check selftest: $((n - fail)) of $n passed"
     [ "$fail" -eq 0 ]
 }
-SELFTEST_PLAN=86
+SELFTEST_PLAN=87
 
 usage() { echo "usage: tools/commit_identity_check.sh BASE HEAD | --classify | --selftest" >&2; exit 2; }
 case "${1:-}" in
