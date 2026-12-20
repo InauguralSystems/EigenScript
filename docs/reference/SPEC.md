@@ -2960,7 +2960,34 @@ advance in one direction by non-shrinking two-step steps is `diverging`
 and not `oscillating` (#1755). For modulated decay the default window can consult five earlier raw
 steps (`prior_raw` in a full numeric trajectory). A near-singular fit or
 one without visible decay across that history leaves the raw mean test
-in force. A numeric binding is
+in force.
+
+**Jitter near the decay and growth boundary.** For same-sign steps
+±A · rᵏ · (1 + m cos(w k + φ)) · (1 + j uₖ), let ρ be the
+newer-half sum divided by the older-half sum of the last ten generated
+steps. This is also the half-mean ratio. The indeterminate band is
+**0.96 < r < 1**. Inside it, `diverging` may change under jitter.
+
+The guarantees below apply to the sampled configurations. The triples
+(step count, starting value, signed amplitude) are (10, 0, +1e-4),
+(15, 1, −1e-4), (20, 1000, +1e-4), (20, 0, −1e-4) and (10, 1, +1e-5).
+The observer sees differences of rounded values. Growth below the
+binding's resolution or noise floor can look like settlement.
+
+- **H1.** A window with r ≥ 1 and ρ ≥ 1 never reads `stable` or
+  `converged`, at any jitter.
+- **H2.** A window with r ≥ 1 and ρ ≥ 1+1e-6 reads `diverging` at every
+  jitter level.
+- **D.** A window with r ≤ 0.96 and m ≤ 0.85 never reads `diverging`.
+
+The seeded check samples 0.90 ≤ r ≤ 1.5, 0.05 ≤ m ≤ 0.85 and
+0.005 ≤ w ≤ 2 with |u_k| ≤ 1 and j in {0, 1e-10, 1e-9, 1e-8}.
+It excludes |ρ−1| < 1e-6 from its assertions because the half-mean
+test itself can flip there. The m bound matters even below r = 0.96.
+With m above about 0.93, deep modulation can cause a jitter flip at
+r = 0.9514699217770248.
+
+A numeric binding is
 not `oscillating` when its ten-step raw window is a sampled damped
 sinusoid (every d[k]² − d[k−1]·d[k+1] > 0, shrinking by one constant
 ratio below 1) or a strictly alternating, strictly shrinking run with no
