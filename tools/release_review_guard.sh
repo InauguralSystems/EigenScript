@@ -57,6 +57,13 @@ if ! git diff --quiet "$reviewed..$release" -- changes; then
     bash tools/changelog_fragments.sh check "$reviewed"
 fi
 
+# The template's own placeholder names are refused anywhere, code included.
+template=$(grep -Eo 'CANDIDATE_SHA|CRITIC_PENDING|REVIEW_PR' "$rec" | head -1) || :
+if [ -n "$template" ]; then
+    echo "::error::$rec contains the release-review placeholder '$template'" >&2
+    exit 1
+fi
+
 # Ignore fenced blocks and inline code spans when looking for unfilled tokens.
 placeholder=$(awk '
     /^[[:space:]]*(```|~~~)/ { fenced = !fenced; next }

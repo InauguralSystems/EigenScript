@@ -302,7 +302,12 @@ def main() -> int:
               "a Verdict word that only starts with PASS is RED")
         git(review_work, "reset", "--hard", review_commit)
 
-        inside_span = verdict_plant("Verdict: PASS\nSee `CANDIDATE_SHA` and `REVIEW_TOKEN`.\n")
+        template_in_span = verdict_plant("Verdict: PASS\nSee `CANDIDATE_SHA`.\n")
+        check(template_in_span.returncode == 1 and "CANDIDATE_SHA" in template_in_span.stderr,
+              "a template placeholder is RED even inside a code span")
+        git(review_work, "reset", "--hard", review_commit)
+
+        inside_span = verdict_plant("Verdict: PASS\nSee `RANGE_SHA` and `REVIEW_TOKEN`.\n")
         check(inside_span.returncode == 0,
               "placeholder-shaped tokens inside code spans are ignored")
         git(review_work, "reset", "--hard", review_commit)
