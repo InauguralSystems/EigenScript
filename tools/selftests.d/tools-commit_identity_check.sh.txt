@@ -1,2 +1,2 @@
 # Placeholder commit identities (author, committer, Co-authored-by) are refused on a PR's own commits.
-tools/commit_identity_check.sh | timeout 60 bash tools/commit_identity_check.sh --selftest | [{"pattern":"^  PASS:","count":87},{"pattern":"^  FAIL:","count":0},{"pattern":"^PLAN: 87$","count":1},{"pattern":"^commit_identity_check selftest: 87 of 87 passed$","count":1}] | requires: none
+tools/commit_identity_check.sh | timeout 60 bash tools/commit_identity_check.sh --selftest | [{"pattern":"^  PASS:","count":89},{"pattern":"^  FAIL:","count":0},{"pattern":"^PLAN: 89$","count":1},{"pattern":"^commit_identity_check selftest: 89 of 89 passed$","count":1}] | requires: none
