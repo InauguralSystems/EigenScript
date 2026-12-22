@@ -167,6 +167,7 @@ int eigs_heap_unit_begin(void) {
     if (!eigs_current || eigs_current->heap_unit_open || !eigs_heap_capped())
         return 0;
     eigs_current->heap_unit_open = HEAP_UNIT_OPEN;
+    eigs_current->heap_unit_pools = eigs_number_pools();
     return 1;
 }
 
@@ -201,7 +202,8 @@ void eigs_heap_unit_read_end(int unit, size_t text_bytes) {
 
 EigsHeapPause eigs_heap_unit_pause(void) {
     EigsThread *t = eigs_current;
-    EigsHeapPause was = {t->heap_unit_open, t->heap_unit_base, t->heap_promised};
+    EigsHeapPause was = {t->heap_unit_open, t->heap_unit_base, t->heap_promised,
+                         t->heap_unit_pools};
     if (was.open) {
         /* A promised copy stays in flight in the sums, so other threads see it,
          * but nothing requested during the pause takes it. */
@@ -218,11 +220,16 @@ void eigs_heap_unit_resume(EigsHeapPause was) {
     t->heap_unit_open = was.open;
     t->heap_unit_base = was.base;
     t->heap_promised = was.promised;
+    t->heap_unit_pools = was.pools;
     t->heap_unit_reserved += was.promised;
 }
 
+/* The scope ends and the unit was not published, so its code never runs and
+ * is freed by now. Its number constants went to the thread's pools (up to
+ * 0.7 MB): kept there, they would count for every thread. */
 void eigs_heap_unit_end(int *unit) {
     if (!*unit) return;
+    eigs_number_pools_trim(eigs_current->heap_unit_pools);
     pthread_mutex_lock(&g_alloc_stats_lock);
     heap_unit_close_locked(unit);
     pthread_mutex_unlock(&g_alloc_stats_lock);

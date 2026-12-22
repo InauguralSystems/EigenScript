@@ -938,6 +938,8 @@ typedef struct {
 #define NUM_FREELIST_CAP          4096
 #define INT_FREELIST_CAP          4096
 #define ENV_NAME_INTERN_BUCKETS   4096
+/* How many dead number boxes a thread's freelists hold for reuse. */
+typedef struct { int floats, ints; } EigsNumberPools;
 
 typedef struct EnvNameIntern {
     char                 *name;
@@ -1488,6 +1490,7 @@ struct EigsThread {
     uint64_t             heap_unit_base;    /* of those, what paused units hold */
     uint64_t             heap_unit_reserved;
     uint64_t             heap_promised;     /* of those, admitted but not yet requested */
+    EigsNumberPools      heap_unit_pools;   /* when it opened */
     size_t               sandbox_byte_max;   /* 0 = no budget */
     /* #965 (fix5): sticky run-level sandbox POLICY refusal, distinct from the
      * catch-clearable g_has_error flag and from sandbox_error_latched (which
@@ -1981,6 +1984,7 @@ typedef struct {
     int open;
     uint64_t base;
     uint64_t promised;
+    EigsNumberPools pools;
 } EigsHeapPause;
 EigsHeapPause eigs_heap_unit_pause(void);
 void eigs_heap_unit_resume(EigsHeapPause was);
@@ -2064,10 +2068,9 @@ static inline int has_handle_tag(const Value *v, HandleType type) {
     return v && v->handle_kind == type + 1;
 }
 void recycle_intermediate(Value *v);
-/* How many dead number boxes the thread's pools hold for reuse. They count as
- * in use: trim the pools back after work that only a recording or only its
- * replay does (#3182). */
-typedef struct { int floats, ints; } EigsNumberPools;
+/* Dead number boxes count as in use. Trim the pools back after work that only
+ * a recording or only its replay does, and when a source unit is dropped
+ * (#3182). */
 static inline EigsNumberPools eigs_number_pools(void) {
     return (EigsNumberPools){g_num_freelist_count, g_int_freelist_count};
 }

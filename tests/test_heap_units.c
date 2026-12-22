@@ -289,6 +289,21 @@ static void test_accounting(void) {
     check(keeps_room, "reading a text does not withdraw a handler's room");
     eigs_current->heap_recovery = 0;
 
+    /* A dropped unit's numbers do not stay in the thread's pools as boxes for
+     * reuse, whatever a unit that opened meanwhile found there. */
+    eigs_number_pools_trim((EigsNumberPools){0, 0});
+    unit = eigs_heap_unit_begin();
+    paused = eigs_heap_unit_pause();
+    Value *real = make_float(0.5), *whole_number = make_int(1234567);
+    val_decref(real);
+    val_decref(whole_number);
+    nested = eigs_heap_unit_begin();
+    eigs_heap_unit_end(&nested);
+    eigs_heap_unit_resume(paused);
+    eigs_heap_unit_end(&unit);
+    EigsNumberPools pools = eigs_number_pools();
+    check(!pools.floats && !pools.ints, "a dropped unit leaves no number boxes in the pools");
+
     /* On the tape, an empty text looks like an import that the module cache
      * answered. Neither run may reclaim for it. */
     int64_t scanned;
@@ -563,6 +578,7 @@ static const struct { const char *name, *call; } front_ends[] = {
 };
 #define FRONT_ENDS (int)(sizeof front_ends / sizeof *front_ends)
 static int refusals[FRONT_ENDS];
+static size_t left_behind[FRONT_ENDS];
 
 static void *refused_thread(void *source) {
     EigsState *state = eigs_open();
@@ -579,6 +595,8 @@ static void *refused_thread(void *source) {
                  "refusal.kind + refusal.file == \"limit<embed>\"\n",
                  front_ends[i].call ? front_ends[i].call : "x is 0");
         reach(30 + 2 * i); wait_for(31 + 2 * i);
+        eigs_number_pools_trim((EigsNumberPools){0, 0});
+        size_t room = admitted();
         for (int round = 0; round < ROUNDS; round++) {
             if (!front_ends[i].call) {
                 EigsValue *value = eigs_eval_string(source);
@@ -591,6 +609,8 @@ static void *refused_thread(void *source) {
             refusals[i] += value && eigs_value_as_bool(value);
             if (value) eigs_value_release(value);
         }
+        size_t after = admitted();
+        left_behind[i] = room > after ? room - after : 0;
     }
     reach(30 + 2 * FRONT_ENDS);
     free(ballast);
@@ -619,6 +639,10 @@ static void test_code_that_does_not_fit(void) {
         check(refusals[i] == ROUNDS, what);
         snprintf(what, sizeof what, "code refused by %s does not raise another thread", front_ends[i].name);
         check(!raised, what);
+        /* Its 1000 number constants take 88 KB, also as boxes kept for reuse. */
+        snprintf(what, sizeof what, "code refused by %s is gone (%zu bytes left)",
+                 front_ends[i].name, left_behind[i]);
+        check(left_behind[i] < 32768, what);
     }
     if (pthread_join(thread, NULL) != 0) abort();
     eigs_close(state);

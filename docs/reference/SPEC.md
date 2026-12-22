@@ -203,9 +203,10 @@ uses the first recorded key even when a valid override is present. Never set a f
   it does, it counts for every thread as well, as does all that the code
   allocates. If it does not, `limit` is raised in the thread that compiled
   it, and none of the code runs. Code that is rejected for another reason
-  keeps that error. String constants stay until the thread
-  ends, also after a refusal, except that `sandbox_run` drops its own when
-  it returns. A source string that the program passes always counts.
+  keeps that error. Names and string constants stay, also after a refusal,
+  until the thread has ended and no function, module or dictionary from
+  there is left. Only `sandbox_run` drops its own when it returns. A source
+  string that the program passes always counts.
   Two checks do measure the whole process, so what other threads are
   compiling can refuse either. A source that has taken more than 512 KiB
   stops at the stop level below. Growth that is checked before it is made

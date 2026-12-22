@@ -383,6 +383,41 @@ done
 check "REPL input that does not fit once compiled" $((4 * MIB)) $((4 * MIB)) $((8 * MIB)) \
     'heap cap exceeded while compiling (EIGS_MAX_HEAP=4194304)' ''
 
+# Nothing of a source that was refused stays with its thread. Four workers in
+# turn evaluate one of 4,000 different numbers and wait. Their bytecode is
+# freed, but kept as boxes for reuse, the numbers of three would fill the
+# limit, and raise main, which only waits.
+python3 - "$d" <<'PY'
+import sys
+open(sys.argv[1] + '/numbers.txt', 'w').write(
+    ''.join('x is %d\ny is %d.5\n' % (10000 + i, i) for i in range(2000)))
+PY
+cat > "$d/numbers.eigs" <<'EIGS'
+source_text is read_text of "numbers.txt"
+refused is channel of 1
+gate is channel of 4
+define probe(arg) as:
+    kind is "no limit"
+    try:
+        eval of source_text
+    catch e:
+        kind is e.kind
+    send of [refused, kind]
+    recv of gate
+    return 0
+jobs is []
+loop while (len of jobs) < 4:
+    append of [jobs, spawn of [probe, 0]]
+    print of (recv of refused)[1]
+for job in jobs:
+    send of [gate, 1]
+for job in jobs:
+    thread_join of job
+print of "done"
+EIGS
+check "numbers of a refused source" $MIB $((2 * MIB)) $((6 * MIB)) \
+    $'limit\nlimit\nlimit\nlimit\ndone' numbers.eigs
+
 # Past the hard bound, an allocation with no bytecode frame above it cannot
 # raise and exits with status 71. Starting and joining a thread makes such
 # allocations. Main does both while a worker compiles one statement that holds
