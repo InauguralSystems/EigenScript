@@ -1,1 +1,0 @@
-- Added `gfx_blend_mode` to select alpha blending (the default), additive blending, or direct pixel replacement for subsequent primitive and texture draws.

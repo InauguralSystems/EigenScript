@@ -2,4 +2,15 @@
 # The editor consumes the same entries as the generated reference.
 set -eu
 cd "$(dirname "$0")/.."
-exec python3 tools/api_reference.py --header "${1:-src/lsp_builtin_index.h}"
+out=${1:-src/lsp_builtin_index.h}
+# The header is committed and CI checks it is current
+# (tools/lsp_builtin_index_check.sh). A fresh clone gives files arbitrary
+# times, so make may ask to regenerate it; a build without python3 keeps the
+# committed copy rather than failing (#3204). Generating a missing header still
+# needs python3.
+if ! command -v python3 >/dev/null 2>&1 && [ -f "$out" ]; then
+    echo "$0: python3 not found; keeping the committed $out" >&2
+    touch "$out"
+    exit 0
+fi
+exec python3 tools/api_reference.py --header "$out"

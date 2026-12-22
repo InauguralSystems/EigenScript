@@ -1,1 +1,0 @@
-- HTTP listeners accept an IPv4 address through `EIGS_HTTP_BIND` and refuse a busy port. The aggregate request budget includes read buffers from admission through close. Code routes can borrow a startup PostgreSQL session.

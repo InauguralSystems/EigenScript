@@ -32,9 +32,9 @@
 # Exit: 0 OK; 1 stale comment or unused waiver; 2 the scan itself failed
 # (no files, no comments, no guard sites, unterminated comment, awk error).
 #
-# Files: with no argument, the tracked src/*.c and src/*.h, so a build product
-# such as src/lsp_stdlib_index.h (made by `make lsp`) never changes the
-# verdict; the untracked files the glob also lists are named as not scanned.
+# Files: with no argument, the tracked src/*.c and src/*.h, so an untracked
+# build product in src/ never changes the verdict; the untracked files the
+# glob also lists are named as not scanned.
 # git runs with safe.directory set to this tree, because CI jobs that run in a
 # container see a checkout owned by another user. In a checkout (this tree has
 # a .git), a git that still refuses is a scan failure (exit 2), never a wider

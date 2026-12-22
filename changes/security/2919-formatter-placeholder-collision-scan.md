@@ -1,1 +1,0 @@
-- Formatter placeholder selection now scans source once, preventing crafted comments from causing disproportionate CPU use in CLI and LSP formatting.

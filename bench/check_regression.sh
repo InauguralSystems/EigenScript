@@ -32,8 +32,26 @@ ir_of() {  # ir_of <binary> <file> [jit|off] -> instruction count
     # shell pattern when a pipeline must preserve an earlier command's status
     # (rather than relying on the pipeline's final command or bash pipefail).
     out=$(mktemp) || return
-    env $(compgen -e | grep '^EIGS_' | sed 's/^/-u /') $tier_env \
-        "$VALGRIND" --tool=cachegrind --cachegrind-out-file=/dev/null "$1" "$2" >"$out" 2>&1
+    # Measure in a fixed environment. Since 0.49 each process draws a
+    # random SipHash key (#3179), and the count also rises about 800 Ir per
+    # environment variable, so the caller's shell would move every row.
+    # Start empty, pin the key, and pass through only the self-test's own
+    # stand-in variables (set only by --selftest), from the repository
+    # root (the working directory moves a count too). Builds before 0.49
+    # ignore EIGS_HASH_KEY. The spelling of the binary path still moves a
+    # count by up to a few hundred Ir (about 0.001%).
+    local vg pass=()
+    vg=$(command -v "$VALGRIND") || vg=$VALGRIND
+    case "$vg" in /*) ;; *) vg="$PWD/$vg" ;; esac
+    for v in $(compgen -e | grep -E '^(BENCH_SELFTEST_[A-Z_]+|MEASURE_LOG)$'); do
+        pass+=("$v=${!v}")
+    done
+    local bin=$1 file=$2
+    case "$bin" in /*) ;; *) bin="$PWD/$bin" ;; esac
+    case "$file" in /*) ;; *) file="$PWD/$file" ;; esac
+    (cd "$DIR/.." && env -i PATH=/usr/local/bin:/usr/bin:/bin ${pass[@]+"${pass[@]}"} $tier_env \
+        EIGS_HASH_KEY=0123456789abcdef0123456789abcdef \
+        "$vg" --tool=cachegrind --cachegrind-out-file=/dev/null "$bin" "$file") >"$out" 2>&1
     status=$?
     if [ "$status" -ne 0 ]; then
         cat "$out" >&2

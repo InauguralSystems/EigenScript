@@ -1,1 +1,0 @@
-- Spawned host callbacks now refuse to inspect, publish or record another thread’s container. Explicit tape recordings replay the owner error.

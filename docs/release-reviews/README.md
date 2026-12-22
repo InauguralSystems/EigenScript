@@ -2,6 +2,8 @@
 
 Before each release, the documentation and configuration that changed since the previous release are reviewed. Then the released state means what it says. One record per version, `vX.Y.Z.md`, is committed in the cut PR. The Release workflow (`.github/workflows/release.yml`) refuses to tag a version without its record.
 
+The records are listed in [`docs/release-reviews/` on GitHub](https://github.com/InauguralSystems/EigenScript/tree/main/docs/release-reviews/). The documentation map links this page rather than each record, because a cut PR may change only the record, `CHANGELOG.md`, `VERSION` and the consumed fragments (#3202).
+
 ## What the review covers
 
 Over the range `<previous-tag>..<candidate>`:
@@ -19,7 +21,7 @@ The workflow checks two lines; the rest is for readers.
 - `Range: <previous-tag>..<candidate-sha>`
 - one row per finding: `| category | location | FIXED #<PR> |` or `| category | location | FLAGGED #<issue> |`. A FIXED row names the pull request that carries the fix, usually the review PR itself. It does not name a branch commit: the merge queue squashes a PR's commits into one, so a branch SHA is not on main after the merge (#1950)
 - the instruments run, each with its result
-- `Verdict: <one line>`, for example `Verdict: clean, 4 fixed, 2 flagged`
+- `Verdict: PASS ...`, one line that must start with `PASS`, for example `Verdict: PASS, 4 fixed, 2 flagged`
 
 ## Local instruction counts at every cut
 

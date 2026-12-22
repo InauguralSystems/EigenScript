@@ -1085,23 +1085,119 @@ static int observer_slot_raw_nonvanishing(const ObserverSlot *s) {
     return recent >= older * (1.0 - 1e-9);
 }
 
-/* #1891. For d[k] = c r^k (1 + m cos(w k + phase)), the three
- * exponential modes have bases r, r exp(iw), r exp(-iw). Advancing
- * the 3x3 Hankel matrix by one multiplies its determinant by their
- * product r^3, independent of phase. Require consistent contraction
- * across the entire available history (10 to 15 steps). Degenerate
- * matrices, roundoff and unmodelled motion retain the mean test. */
-/* Determinant of three columns of consecutive steps. */
-static double obs_det3(const double *u, const double *v, const double *w) {
-    return u[0] * (v[1]*w[2] - v[2]*w[1]) - v[0] * (u[1]*w[2] - u[2]*w[1])
-         + w[0] * (u[1]*v[2] - u[2]*v[1]);
-}
-
 static int obs_prior_index(const ObserverSlot *s, int back) {
     int half = OBSERVER_WINDOW_N / 2;
     return OBSERVER_WINDOW_N + (s->v_window_head + half - 1 - back) % half;
 }
 
+/* A Bernstein polynomial lies within the range of its coefficients.
+ * Subdivide at the midpoint when the signs disagree. If the bound
+ * stays inconclusive, keep the raw veto. */
+static int obs_positive_poly(const double *p, int depth) {
+    if (!(p[0] > 0 && p[8] > 0)) return 0;
+    int i = 1;
+    while (i < 8 && p[i] > 0) i++;
+    if (i == 8) return 1;
+    if (!depth) return 0;
+    double left[9], right[9];
+    for (i = 0; i <= 8; i++) left[i] = p[i];
+    right[8] = p[8];
+    for (int j = 1; j <= 8; j++) {
+        for (i = 8; i >= j; i--) left[i] = (left[i] + left[i-1])*0.5;
+        right[8-j] = left[8];
+    }
+    return obs_positive_poly(left, depth - 1) &&
+           obs_positive_poly(right, depth - 1);
+}
+
+/* Exclude every competing radius r >= limit, even if a local solver
+ * would miss it. For fixed r the recurrence is v = a*u. The minimum
+ * squared residual times ||u||^2 is the sum of squared 2x2 minors
+ * of [u,v]. Form those minors directly to avoid Gram cancellation. */
+static int obs_radius_resolved(const double *x, int n, double limit, double tolerance) {
+    double p[9] = {0};
+    /* A competing fit within tolerance on each row would have
+     * squared residual at most this budget. */
+    double budget = (n-3)*tolerance*tolerance;
+    for (int i = 0; i < n-3; i++) {
+        /* Coefficients in t = r - limit. */
+        double u = x[i+1] - limit*x[i+2], d = -x[i+2];
+        p[0] -= budget*u*u;
+        p[1] -= budget*2*u*d;
+        p[2] -= budget*d*d;
+        for (int j = 0; j < i; j++) {
+            double uj = x[j+1] - limit*x[j+2], e = -x[j+2];
+            /* Expand u_i*x_j - u_j*x_i - (limit+t)^3*(a+b*t). */
+            double a = u*x[j+3] - uj*x[i+3];
+            double b = d*x[j+3] - e*x[i+3];
+            double h[5] = {
+                u*x[j] - uj*x[i] - limit*limit*limit*a,
+                d*x[j] - e*x[i] - limit*limit*(3*a + limit*b),
+                -3*limit*(a + limit*b), -a - 3*limit*b, -b
+            };
+            for (int k = 0; k <= 4; k++)
+                for (int l = 0; l <= 4; l++) p[k+l] += h[k]*h[l];
+        }
+    }
+    /* Substitute t = z/(1-z) and multiply by (1-z)^8. Divide by
+     * binomial coefficients to obtain Bernstein form on [0,1]. */
+    static const double choose[9] = {1,8,28,56,70,56,28,8,1};
+    for (int i = 0; i <= 8; i++) p[i] /= choose[i];
+    return obs_positive_poly(p, 12);
+}
+
+/* For r, r exp(±iw) the recurrence has only two parameters:
+ * a = r(1 + 2 cos w), b = -ar, c = r^3. Fit a and r together by
+ * Gauss-Newton over every row. A local solution only supplies a candidate.
+ * The polynomial bound must independently rule out slow decay. */
+static int obs_shared_radius(const double *x, int n) {
+    const double tolerance = 1e-7;
+    double r = 0.98;
+    double a = 3*r;
+    /* Bound the work even when the two Jacobian columns u and v
+     * become nearly parallel. Check the final residual independently. */
+    for (int k = 0; k < 12; k++) {
+        double uu = 0, uv = 0, vv = 0, ue = 0, ve = 0;
+        for (int i = 0; i < n - 3; i++) {
+            double u = x[i+1] - r*x[i+2];
+            double v = 3*r*r*x[i+3] - a*x[i+2];
+            double e = x[i] - a*u - r*r*r*x[i+3];
+            uu += u*u;
+            uv += u*v;
+            vv += v*v;
+            ue += u*e;
+            ve += v*e;
+        }
+        double det = uu*vv - uv*uv;
+        if (!(det > sqrt(DBL_EPSILON) * uu*vv)) return 0;
+        r += (uu*ve - uv*ue)/det;
+        a += (vv*ue - uv*ve)/det;
+    }
+    if (!(r > 0)) return 0;
+    double cs = (a/r - 1)*0.5;
+    if (!(fabs(cs) < 1)) return 0;
+    /* A near-unit triple root amplifies step errors by up to
+     * 1 + 3 + 3 + 1. Allow a little headroom for rounding. */
+    for (int i = 0; i < n - 3; i++) {
+        double u = x[i+1] - r*x[i+2];
+        if (!(fabs(x[i] - a*u - r*r*r*x[i+3]) < tolerance)) return 0;
+    }
+    /* Demand a larger loss when the unconstrained fit is noisy. */
+    double limit = pow(0.95, 1.0/n);
+    if (!(r < limit)) return 0;
+    /* Put three adjacent samples on the same scale. The symmetric
+     * sum gives the baseline and the difference gives the quadrature
+     * component. A same-sign envelope needs amplitude below the baseline magnitude. */
+    double mid = r*x[1], left = r*r*x[2], right = x[0];
+    double base = (left+right-2*cs*mid)/(2*(1-cs));
+    double sine = (left-right)*0.5;
+    return (mid-base)*(mid-base) + sine*sine/(1-cs*cs) < base*base &&
+           obs_radius_resolved(x, n, limit, tolerance);
+}
+
+/* Steps proportional to r^k (1 + m cos(w k + phase)) have modes
+ * r and r exp(±iw). Only a well-resolved contraction of all three
+ * across the available history may override the raw mean test. */
 static int obs_modulated_decay(const ObserverSlot *s) {
     if (s->v_cap != OBSERVER_WINDOW_N || obs_v_count(s) != OBSERVER_WINDOW_N) return 0;
     double x[OBSERVER_WINDOW_N + OBSERVER_WINDOW_N / 2];
@@ -1119,25 +1215,78 @@ static int obs_modulated_decay(const ObserverSlot *s) {
     }
     if (!isfinite(peak) || !peak) return 0;
     for (int i = 0; i < n; i++) x[i] /= peak;
-    double newer = obs_det3(x, x+1, x+2);
-    if (!(fabs(newer) > 1e-9)) return 0;
-    double next = obs_det3(x+1, x+2, x+3);
-    if (!(fabs(next) > 1e-9)) return 0;
-    /* A shrinking product alone can mask one growing mode. Solve
-     * d[k] = a d[k-1] + b d[k-2] + c d[k-3] by Cramer's rule and
-     * apply the cubic Jury test: all roots must lie inside the unit
-     * circle. Confirm the fit beyond the three equations used. */
-    double c = newer / next;
-    if (!(c > 0 && c < 1 - 1e-6)) return 0;
-    double a = obs_det3(x, x+2, x+3) / next;
-    double b = obs_det3(x+1, x, x+3) / next;
-    if (!(1 - a - b - c > 1e-6 && 1 + a - b + c > 1e-6 &&
-          1 + b + a*c - c*c > 1e-6)) return 0;
-    for (int i = 3; i < n - 3; i++) {
-        double fit = a*x[i+1] + b*x[i+2] + c*x[i+3];
-        if (!(fabs(x[i] - fit) <= 1e-4)) return 0;
+    /* Geometric steps make the first two columns proportional. Test
+     * the second pivot before building the matrix so a steady ratio
+     * costs only a scan. Use the same first pivot and elimination
+     * order as the full fit, including ties. */
+    int first_row = 0;
+    for (int i = 1; i < n - 3; i++)
+        if (fabs(x[i+1]) > fabs(x[first_row+1])) first_row = i;
+    double first = x[first_row+1];
+    if (!(fabs(first) > sqrt(DBL_EPSILON))) return 0;
+    int independent = 0;
+    for (int i = 0; i < n - 3; i++) {
+        double residual = x[i+2] - (x[i+1] / first) * x[first_row+2];
+        if (fabs(residual) > sqrt(DBL_EPSILON)) {
+            independent = 1;
+            break;
+        }
     }
-    return 1;
+    if (!independent) return 0;
+    /* Fit x[i] = a*x[i+1] + b*x[i+2] + c*x[i+3] (newest first).
+     * Pivot over the whole history so a single phase cannot choose
+     * three nearly dependent equations. After peak normalization the
+     * smallest pivot estimates how much independent signal remains. */
+    double rows[OBSERVER_WINDOW_N + OBSERVER_WINDOW_N / 2 - 3][4];
+    for (int i = 0; i < n - 3; i++) {
+        for (int j = 0; j < 3; j++) rows[i][j] = x[i+j+1];
+        rows[i][3] = x[i];
+    }
+    double signal = 1.0;
+    for (int j = 0; j < 3; j++) {
+        int p = j == 0 ? first_row : j;
+        if (j != 0) {
+            for (int i = j + 1; i < n - 3; i++)
+                if (fabs(rows[i][j]) > fabs(rows[p][j])) p = i;
+        }
+        for (int k = j; k < 4; k++) {
+            double tmp = rows[p][k];
+            rows[p][k] = rows[j][k];
+            rows[j][k] = tmp;
+        }
+        double pivot = rows[j][j];
+        if (!(fabs(pivot) > sqrt(DBL_EPSILON))) return 0;
+        if (fabs(pivot) < signal) signal = fabs(pivot);
+        for (int i = j + 1; i < n - 3; i++) {
+            double scale = rows[i][j] / pivot;
+            for (int k = j + 1; k < 4; k++) rows[i][k] -= scale * rows[j][k];
+        }
+    }
+    double c = rows[2][3] / rows[2][2];
+    double b = (rows[1][3] - c*rows[1][2]) / rows[1][1];
+    double a = (rows[0][3] - c*rows[0][2] - b*rows[0][1]) / rows[0][0];
+    /* A residual small against the peak can swamp a weak mode. */
+    for (int i = 0; i < n - 3; i++) {
+        double fit = a*x[i+1] + b*x[i+2] + c*x[i+3];
+        if (!(fabs(x[i] - fit) <= 1e-4 * signal)) {
+            /* Noise in the weakest mode can move the free roots apart.
+             * Try the common radius only after all pivots pass. */
+            return obs_shared_radius(x, n);
+        }
+    }
+    if (!(c > 0 && c < 1)) return 0;
+    /* The three modulation modes share a radius. Require even the
+     * slowest to lose 0.5% over the history and at least half the
+     * mean log decay (c is the product of the roots). Apply Jury to
+     * roots divided by this radius without computing them explicitly. */
+    double radius = pow(0.995, 1.0/n);
+    double slow_limit = pow(c, 1.0/6.0);
+    if (slow_limit < radius) radius = slow_limit;
+    a /= radius;
+    b /= radius * radius;
+    c /= radius * radius * radius;
+    return c < 1 && 1 - a - b - c > 0 && 1 + a - b + c > 0 &&
+           1 + b + a*c - c*c > 0;
 }
 
 /* #1755: with strictly alternating steps, compare each parity with
@@ -1717,8 +1866,9 @@ static int obs_num_oscillating(const ObserverSlot *s) {
     return !obs_alternating_runaway(s) && !obs_contracting_swing(s);
 }
 
-/* Divergence: a non-finite position, or the #422 raw test: non-vanishing
- * same-sign steps sum without bound no matter how small delta/value looks. */
+/* Finite drift can look small relative to the current value. Check
+ * both alternating parity drift and same-sign progress without a
+ * resolved decaying envelope, as in the settlement veto. */
 static int obs_num_diverging(const ObserverSlot *s) {
     if (isnan(s->last_value)) return 0;
     if (isinf(s->last_value)) return !obs_num_opposite_inf(s);

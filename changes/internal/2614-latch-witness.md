@@ -1,1 +1,0 @@
-- Correct the sandbox first-refusal regression witness to inspect the caught diagnostic it protects (#2614).

@@ -1,1 +1,0 @@
-- Tree widgets keep expansion arrows inside the visible row area and align the selection target with the node label (#2697).

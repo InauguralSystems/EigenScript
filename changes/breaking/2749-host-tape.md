@@ -1,1 +1,0 @@
-- Host functions registered with `eigs_register_function` record results automatically. Remove manual tape pairs, declare result kinds and use `eigs_register_function_live` for callbacks that must run on replay.

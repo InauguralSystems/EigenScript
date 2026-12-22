@@ -83,6 +83,46 @@ for invalid in '' abc "${fixed}0" "${fixed%?}g"; do
     fi
 done
 
+# #3183: a pin is consumed by the CLI. The script cannot read it, a traced
+# script's tape body never carries it, and a child draws its own key.
+printf 'print of (env_get of "EIGS_HASH_KEY")\n' > "$WORK/read_key.eigs"
+seen=$(EIGS_HASH_KEY="$fixed" EIGS_TRACE="$WORK/read_key.tape" "$EIGS" "$WORK/read_key.eigs" 2>&1); seen_rc=$?
+if [ "$(lsan_classify_name "$seen")" = none ] && [ "$seen_rc" = 0 ] && [ "$seen" = null ] &&
+   [ -s "$WORK/read_key.tape" ] && ! awk 'NR > 1' "$WORK/read_key.tape" | grep -qF "$fixed"; then
+    ok "pinned key is not visible to the script or its tape"
+else
+    fail "pinned key visible to the script" "rc=$seen_rc $seen"
+fi
+# unsetenv alone leaves the original bytes in the process's starting
+# environment, which a child can read back through /proc/<ppid>/environ.
+if [ -r /proc/self/environ ]; then
+    printf 'r is exec_capture of ["sh", "-c", "tr \\"\\\\0\\" \\"\\\\n\\" < /proc/$PPID/environ"]\nprint of (r[1])\n' > "$WORK/proc_env.eigs"
+    procenv=$(EIGS_HASH_KEY="$fixed" "$EIGS" "$WORK/proc_env.eigs" 2>&1); procenv_rc=$?
+    if [ "$(lsan_classify_name "$procenv")" = none ] && [ "$procenv_rc" = 0 ] &&
+       printf '%s' "$procenv" | grep -q '^PATH=' && ! printf '%s' "$procenv" | grep -qF "$fixed"; then
+        ok "pinned key is not readable from the parent's /proc environ"
+    else
+        fail "pinned key readable from /proc environ" "rc=$procenv_rc"
+    fi
+else
+    echo "  SKIP: /proc environ read-back (no /proc on this platform)"
+fi
+child_keys=
+for trial in 1 2; do
+    printf 'r is exec_capture of ["env", "EIGS_TRACE=%s", "%s", "%s"]\nprint of (r[0])\n' \
+        "$WORK/child$trial.tape" "$EIGS" "$fixture" > "$WORK/spawn.eigs"
+    spawned=$(EIGS_HASH_KEY="$fixed" "$EIGS" "$WORK/spawn.eigs" 2>&1); spawned_rc=$?
+    [ "$(lsan_classify_name "$spawned")" = none ] && [ "$spawned_rc" = 0 ] && [ "$spawned" = 0 ] || child_keys=bad
+    child_keys="$child_keys $(awk 'NR == 1 && $1 == "V" {print $4}' "$WORK/child$trial.tape")"
+done
+read -r k1 k2 extra <<< "$child_keys"
+if [[ $k1 =~ ^[0-9a-f]{32}$ && $k2 =~ ^[0-9a-f]{32}$ && -z $extra &&
+      $k1 != "$fixed" && $k2 != "$fixed" && $k1 != "$k2" ]]; then
+    ok "child of a pinned process draws a fresh key"
+else
+    fail "child inherits the pinned key" "$child_keys"
+fi
+
 # ASan reserves shadow memory incompatible with Valgrind.
 if command -v valgrind >/dev/null && ! grep -aq __asan_init "$EIGS"; then
     equal_ir() {

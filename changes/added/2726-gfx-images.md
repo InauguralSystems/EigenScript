@@ -1,1 +1,0 @@
-- Load PNGs through optional libpng 1.6, draw scaled and rotated textures with alpha, and capture framebuffer regions. Image handles expose their size and can be freed individually or with the window.

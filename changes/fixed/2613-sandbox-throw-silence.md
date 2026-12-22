@@ -1,1 +1,0 @@
-- Keep sandboxed uncaught throws silent and preserve the first refusal raised within a C call (#2613, #2614).

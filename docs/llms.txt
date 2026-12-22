@@ -295,7 +295,9 @@ false
 - Numeric `converged`: ten steps over eleven finite values, each relative
   step `abs(r) < 0.001`, no raw runaway or swing. `stable`: each
   `abs(r) < 0.01`, no two steps in a row of opposite sign both above 0.001,
-  no raw runaway or swing. `improving` is D2's Keras
+  no raw runaway or swing. For same-sign steps, a near-singular fit or
+  decay too slow to resolve leaves the half-window mean test in force.
+  `improving` is D2's Keras
   running lower best with relative `min_delta = 0.001·max(abs(best), 0.001)`
   and ten-step patience, with the reference boundedness approximation.
   The first finite value is a baseline, never an improvement; non-finite

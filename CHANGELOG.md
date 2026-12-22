@@ -4,6 +4,1113 @@ All notable changes to EigenScript are documented here.
 
 ## [Unreleased]
 
+## [0.49.1] - 2026-12-19
+
+### Fixed
+
+- `make install` builds again without `python3` (#3204). Since 0.49.0 the LSP library index generator is
+  Python and the header was not committed, so a source build on a system with only a C compiler and `make`
+  stopped at `src/lsp_stdlib_index.h`. The header is now committed and checked for freshness alongside
+  `src/lsp_builtin_index.h`, and both generators keep the committed copy when `python3` is missing. A CI
+  leg builds and installs in a container without Python.
+
+- Growing same-sign steps retain the raw divergence veto when the fitted decay is ill-conditioned or too slow to see in the available history (#3207).
+
+- Known limit: when the envelope rate is between 0.96 and 1, a perturbation in the 10th significant digit of the steps can still change the `diverging`, `stable` and `converged` verdicts on a slowly modulated window, and in that band this happens more often than in 0.49.0. A referee ruling on #3210 sets this band and the guarantees outside it; the tests and docs that state them are still to come (#3210).
+
+- On exact input, far fewer visibly decaying, slowly modulated windows read `diverging` than in 0.49.0 (#3211).
+
+### Documentation
+
+- The wider folding test in 0.49.0 also adds `oscillating` reads. With at least two reversals above the deadband, net travel up to 35% of the path can qualify, up from 30% (#3206). Persistent non-shrinking drift on both alternating parities excludes oscillation (#3208).
+
+## [0.49.0] - 2026-12-18
+
+### Breaking changes
+
+- The zero-consumer `build_corpus` builtin and model extension builtins are removed; archived iLambdaAi can pin v0.46.0 or recover the extension sources from that tag if revived (#1414).
+
+- Use the hosted release for graphics, `server` for HTTP and TCP, and `server-db` for PostgreSQL. Remove redundant build targets and installer options.
+
+- Bitwise operators and `bit_*` builtins now return exact int64 values. Shifts follow Lua 5.4: right shifts zero-fill, negative counts reverse direction, and counts outside (-64, 64) give zero. Fractional or out-of-range operands still raise `value` (#1740, #1758 N8).
+
+- Floating arithmetic now retains IEEE NaNs and infinities instead of clamping
+to 1e308 or replacing NaN with zero. Float division and modulo by zero, sqrt
+of a negative number, and log of zero produce IEEE results by default;
+EIGS_STRICT=1 opts into non-finite result errors. Integer `//` and `%` by zero still
+raise. With numeric operands, `/` uses floating-point division even for two ints. Numeric ordering follows R22-1: -0.0 precedes the stable class of
+integer 0 and +0.0, and NaNs sort last. Min/max propagate NaN, and structural
+equality treats a stored NaN as unequal to itself without mutating it.
+
+- Reject non-finite numbers inside JSON and store encoders, returning failure before shared-state or store mutation. Preserve existing finite encodings and reads of historical buffer sentinels. (#1758)
+
+- Add `f64_bits`, `f64_from_bits`, `buf_get_bits` and `buf_set_bits` for signed
+  int64 access to IEEE float64 representations. Integer and raw buffer bits
+  preserve NaN payloads; constructing a float uses the canonical quiet NaN.
+  Public embedding double inputs and outputs now canonicalize NaNs, replacing
+  the prior payload-preserving C boundary contract. Non-NaN bits, including
+  infinities and signed zero, remain exact. NaN arithmetic temporaries and
+  default-mode leaf results use the same canonical writer.
+
+- Observer thresholds and the window are fixed. Replay and stepping reject
+  former observer configuration records (`O`), including `cfg` and `win`.
+  Re-record old tapes. The entropy threshold returned by
+  `get_observer_thresholds` is `0.1` (#1758, #1688).
+
+- Channel receives return `[ok, value]`. Unset environment variables, missing JSON paths and JSON null yield `null`. Only `null` triggers a coalescing default. A lone blocked task receive raises `deadlock`.
+
+- Reject invalid list insertion and removal positions with `index_range`. Lint W027 reports function definitions outside snake_case.
+
+- Remove `substr` and `list_slice`. Use `s[start:start + length]` for a nonnegative string offset and `xs[start:end]` for lists. Slice bounds must be in range. Use `s[start:]` for the remaining bytes or explicitly bound an end with `min` when truncation is intended.
+
+- Spawn arguments are copied. Access to another thread’s mutable container raises a catchable `value` error naming its owner.
+
+- Negative seeds and seeds at or above 2^32 now use their whole int64 value for `seed_random`; programs that need their former low-32-bit stream must pass the seed modulo 2^32 (#1886).
+
+- Mask `sign_extend` values to the requested 1..64-bit width before extending; programs relying on high bits passing through must mask or preserve those values explicitly (#1896).
+
+- Imported modules no longer read the importer's globals; pass configuration as a function parameter or through an exported setter (`load_file` remains shared-scope) (#2180).
+
+- `type of null` now returns `"null"`, the literal's own spelling, instead of `"none"`; programs comparing it with `"none"` should compare the value directly (`x == null`) (#2183).
+
+- Missing module members raise `undefined_name` on dot and bracket reads. Use `has_key` to check presence.
+
+- `data.df_to_csv` now quotes CSV metacharacters for lossless round trips, `df_from_csv` parses quoted fields, and callers must pass a non-negative start to `df_slice` (#2225).
+
+- `calculus.bisection` now accepts reversed bounds and raises when the endpoints do not bracket a root; callers must provide a sign-changing bracket or an endpoint root (#2228).
+
+- The template helper now lives in `tests/fixtures/template.eigs`. Its single-value
+  helper is `template_fill`, so loading the fixture leaves the builtin `fill` intact.
+  Rendering continues past 100,000 placeholders (#2237).
+
+- `probability.factorial` now raises on fractional arguments instead of returning the factorial of their floor; callers must pass an integer (#2240).
+
+- In `tests/fixtures/config.eigs`, `load_ini` now raises on empty or unterminated section headers instead of retaining the previous section; fix malformed headers before loading the file (#2243).
+
+- Programs relying on duplicate space-separated options, or treating `--` and `-` as flags, must adapt to consistent last-value-wins and POSIX positional parsing (#2244).
+
+- `utf8_validate` now rejects UTF-8 sequences that encode values above Unicode's `U+10FFFF` ceiling, including `0xF4 0x90..0xBF` and lead bytes `0xF5`–`0xF7`; callers relying on the previous structural acceptance must treat those byte strings as invalid (#2246).
+
+- In `tests/fixtures/log.eigs`, `log_level` and `log_msg` now raise for unknown level names instead of treating them as `info`; fix misspelled names, and use `silent` only when intentionally suppressing output (#2247).
+
+- In `examples/support/io.eigs`, `read_lines` no longer appends a synthetic empty element for a final newline (#2248).
+
+- Loading standard-library files no longer replaces same-named builtins (#2286). This is a breaking rename for shared-scope `load_file` consumers; namespaced imports keep non-colliding names unchanged.
+
+  | Old public function | New public function |
+  | --- | --- |
+  | `complex.add` | `complex.complex_add` |
+  | `lab.values` / `values` | `lab.lab_values` / `lab_values` |
+  | `math.abs` / `abs` | `math.math_abs` / `math_abs` |
+  | `math.dot` / `dot` | `math.math_dot` / `math_dot` |
+  | `stats.sum` / `sum` | `stats.stats_sum` / `stats_sum` |
+  | `stats.mean` / `mean` | `stats.stats_mean` / `stats_mean` |
+  | `string.join` / `join` | `string.string_join` / `string_join` |
+  | `ui.dispatch` / `dispatch` | `ui.ui_dispatch` / `ui_dispatch` |
+
+- The HTTP module no longer supplies `parse_query`. The replacement lives in `tests/fixtures/url.eigs`, outside the installed library. The parser now decodes percent escapes and `+` in names and values, skips empty fields, preserves empty names and raises `value` for malformed escapes.
+
+- Programs must replace `http_static` prefixes containing `?`, `#`, bytes at or below 0x20, or 0x7F; registration now raises `value` instead of accepting an unreachable browser path (#2363).
+
+- HTTP code routes now answer 500 when a cooperative task dies with an unobserved uncaught error; catch a `task_join` error to recover the request, or use explicit `exit` when its response must retain precedence (#2366).
+
+- HTTP routes reject methods outside llhttp’s HTTP vocabulary at registration.
+  Exact routes precede static files, which serve only GET and HEAD. Unsupported
+  methods on known paths return 405. Automatic OPTIONS returns 204 on known
+  paths and 404 on unknown ones. Both 405 and preflight responses advertise
+  the path’s methods in Allow (#2371).
+
+- Builtins documented only as `name of null` now accept only `null` or `[]`. Other values raise `type_mismatch` before any side effect. Lint warning `W025` catches unexpected literal arguments (#2372).
+
+- `http_fetch` and `http_post` follow up to 20 redirects by default. Use
+  `http_fetch` with `"redirect": "manual"` to keep the first response or
+  `"error"` to reject redirects. A peer can choose the next destination.
+  `http_fetch` returns the final `url` alongside `status`, `headers` and
+  `body`. Re-record tapes with three-field answers.
+
+- Threads made by `spawn` inherit only their parent's HTTP shared store, including before a listener starts and from code routes. Valid server configuration calls (`http_route`, `http_route_authed`, `http_static`, `http_cors`, `http_response_header`, `http_early_bind`, `http_serve`) now raise catchable `value` errors in spawned OS threads rather than accessing the parent's server (#2380).
+- Request readers `http_request_body`, `http_session_id` and `http_request_headers` now raise catchable `value` errors when the calling thread is not answering a request, including the main program outside a route and threads spawned by a route. They previously returned `"{}"`, `"anonymous"` and `""`. `http_request_header` already raises there. Called functions, cooperative tasks and route auth source on the answering thread retain their request (#2380).
+- `shared_set` and `shared_incr` now raise `value` on writes exceeding `EIGS_HTTP_SHARED_MAX_BYTES`; `shared_incr` on a non-numeric stored value raises `type_mismatch`. These paths previously returned `null` silently. Catch these errors instead of testing for `null`; refusals leave the store unchanged (#2380).
+- HTTP builds initialize a shared store for top-level scripts without a listening server. The no-store raise is a defensive check for HTTP-enabled C hosts registering request builtins without wiring a store, not a newly reachable script error. The shared-store size limit initializes once safely when spawned workers are the first users (#2380).
+
+- The HTTP server rejects missing HTTP/1.1 `Host` fields (except `CONNECT`),
+duplicate `Host` fields in any version, and malformed host values with `400`
+and a `text/plain` reason before routes, authentication or static files run.
+Field names ignore ASCII case. Empty values and HTTP/1.0 without `Host` stay
+valid; the host byte set follows Go's `net/http`, without parsing host syntax.
+
+- HTTP numeric limit environment variables now require one to ten ASCII decimal
+  digits in 1..2147483647 (zero remains valid for `EIGS_HTTP_MAX_CONN_PER_IP`
+  and `EIGS_HTTP_HEADER_MIN_RATE`). Unset or empty uses the default; malformed
+  values raise `value` instead of accepting a numeric prefix or silently using
+  the default. Server limits are checked before binding, the shared-store limit
+  at every `shared_*` call, and the fetch body limit at each outbound call.
+  Outbound configuration errors are recorded and raised again during replay.
+
+- `http_post` now raises `value` during header validation if non-empty header text is invalid JSON (#2394) or a header name or value contains CR or LF (#2783). Previously it ignored malformed header text and stripped CR and LF from header names and values. Pass `""`, `"{}"` or `"[]"` to send no caller headers.
+
+- Functions with two or more parameters raise a catchable `value` error
+  when a required argument is missing (#2423). Declare formerly omitted
+  parameters with `is null` to preserve their old value. Lint `W026`
+  detects short calls to known same-file functions.
+
+- Embedding: `eigs_value_new_int` now requires a thread attached to a state, as `eigs_value_new_num` already did; called with none attached it crashes where it used to return a box. Attach before constructing a value (#2433).
+
+- `http_static` now returns 404 for parent segments and symlinks below
+  the configured directory, including links to files inside it. Use regular
+  files instead. Lookup no longer opens an outside target before refusal
+  (#2438). Prefix validation now has exhaustive byte and position tests (#2426).
+
+- `tensor_save` raises a catchable `io` error when its file cannot be opened, written or closed. Before, it answered `false` for a path it could not open, and `true` after a write or a close that failed, leaving a short file. A caller that tested the answer for `false` must catch the error (#2473).
+
+- An assignment inside a function updates an existing outer binding whatever the function reads (`when is x`, `prev of x`, `what is x at L` and the other reads of a name's history), whether or not an inner function mentions the name, and, outside a comprehension's expression and a `catch` handler, whether or not the function also holds a comprehension variable or a `catch` name of that name (inside its handler a write to the `catch` name stays the handler's). Before, such a function wrote a binding of its own and the outer name kept its value. A function that relied on that must declare the name with `local` (#2474).
+
+- The writer ends each file session with `E`. Re-record older tapes.
+  Replay, `--step` and DAP refuse incomplete files at load time. The CLI
+  exits 3 if it cannot open the recording file or finish writing it. A
+  recording failure during execution lets the program finish. Embedded
+  sink journals still replay through `eigs_set_replay_tape` without `E`.
+  Store writes, flushes and closes now raise `io` on failure and preserve
+  previously saved records. A failed store reports the first error on
+  later writes and close. Bundle extraction reports failed closes and
+  exits 3 before running the script. (#2487)
+
+- `http_static` now rejects empty path segments and complete dot segments, including case-insensitive percent-spelled dots, after dropping trailing slashes. Refusals raise `value` naming the prefix and segment and register nothing. Other dotted names and request matching are unchanged.
+
+- Tensor streams now raise `io` on file errors and `value` on a write or close without an open stream. A failed write is remembered until close. Replacing a failed stream reports the old path and leaves no stream open. A failed automatic close at thread end prints the path and reason to stderr and sets CLI status 1 unless the program requested an exit code.
+
+- Programs must handle builtin argument type and surplus-shape errors in every `EIGS_STRICT` state; `nearest_in_range` key slots no longer accept `null` or numbers as default keys, and rejected calls no longer return lenient stand-ins or perform effects (#2502).
+
+- Type errors and surplus fixed-shape arguments raise in every `EIGS_STRICT` state, before mutation, I/O or tape effects. Nested bool checks traverse list/dictionary graphs without C recursion. `EIGS_STRICT` and `eigs_state_set_strict` control only IEEE arithmetic traps; the embedding guard setter has been removed.
+
+- Pass values matching builtin signatures; wrong-typed arguments now raise `type_mismatch` in every `EIGS_STRICT` state (#2509, #2511).
+
+- Make SGD tensor updates reject mismatched container kinds and non-matrix buffers instead of silently doing nothing, and make `tensor_load` raise `io` when its path cannot be opened (#2517, #2514, #2516).
+
+- `tensor_load` of a file with a short header, an ndim other than 1 or 2, a 1-D header with a row count other than one, a short numeric payload or a payload that cannot be allocated, or of a directory, `sgd_update` with lists of different shapes or buffers of different shapes, or a list mixing number and list rows, and `audio_music_play` of a path that cannot be opened or that SDL_mixer refuses to load now raise catchable errors; programs that relied on the earlier answers must catch the error. Empty vectors and zero-column matrices remain valid within the documented limits (#2521, #2522, #2523, #2583).
+- The new tensor-file validations are pinned by these executed cases: header `[1, 1, 2]`, 0 payload bytes and 0 observer bytes: `io`; header `[2, 1, 1, 7]`, 8 payload bytes and 0 observer bytes: `value`; header `[1, 5, 2, 0]`, 80 payload bytes and 0 observer bytes: `value`; header `[1, 1, 2, 1]`, 16 payload bytes and 72 observer bytes: `io`. Buffer SGD also refuses an unshaped buffer paired with a shaped buffer (the executed `unshaped:2` / `1x2` case with numeric `lr` reports `value` before changing parameters). See the generated builtin rows for the tested populations. (#2529, #2532, #2533, #2534, #2550).
+
+- JIT-compiled indexed stores, field reads and writes, reads of an undefined name, and calls of a builtin that raises (`throw` included) now stop at the raised error, as the interpreter does; before, the next statement could still run, or could replace the error. A program that relied on those later effects must stop doing so (#2540).
+
+- The C embedding API now returns an `int` from `eigs_value_list_append`,
+  `eigs_value_dict_set`, `eigs_value_buffer_set`, `eigs_set_global` and
+  `eigs_register_function`. Each returns 0 on success or -1 on failure.
+  Invalid arguments leave a pending error on the attached state (#2606, #2763).
+
+- Join or catch failures from every `spawn` worker in an HTTP `code` route; unobserved failures now replace the previous 200 response with a generic 500, and running workers delay the response (#2622).
+
+- Hex literals of 2^64 or more now produce a parse error. `num of` raises `value` for the same text. Previously both silently discarded the high digits. Leading zeros are still allowed, and `0xFFFFFFFFFFFFFFFF` still gives -1 (#2692).
+
+- In `bench/queue/queue.eigs`, queue and stack operations mutate in place with amortised constant-time ends. The priority queue uses a stable binary min-heap. Pop results contain the same structure.
+
+- Strings preserve all bytes through file I/O, HTTP bodies, printing and string operations. `chr of 0`, `\0`, `\x00` and `\u{0}` produce NUL. Dictionary keys and C string arguments reject embedded NUL with `value`. Embedders can use `eigs_value_new_string_len` and `eigs_value_as_string_len`.
+
+- UTF-8 validation now rejects overlong encodings and surrogate code points.
+  The UTF-8 scalar and list encoders raise `value` for unrepresentable input,
+  including NUL. JSON encoding raises `value` for malformed UTF-8 in a
+  string value or object key (#2741).
+
+- Host functions registered with `eigs_register_function` record results automatically. Remove manual tape pairs, declare result kinds and use `eigs_register_function_live` for callbacks that must run on replay.
+
+- `http_early_bind` and `http_serve` now reject malformed `PORT` environment
+  overrides with `value` before binding. A nonempty override must be one to five
+  ASCII decimal digits in 1..65535; unset or empty keeps the script's port.
+
+- `buffer`, `zeros` and `fill` raise `value` for negative counts or dimensions
+  and `limit` when a request exceeds 10,000,000 elements after integer conversion.
+  `eigs_value_new_buffer` returns `NULL` with the corresponding pending error (#2764).
+
+- Per-row `gather` now raises `type_mismatch` with the row index when asked to select from a non-list row or a 1-D buffer (#2799).
+
+- `http_route` and `http_route_authed` now reject empty or relative paths, query/fragment delimiters, control or space bytes, and empty or dot path segments (including percent-spelled dots). Refusals raise `value` before registration. Root paths and a single trailing slash remain legal, with `/a` and `/a/` distinct.
+
+- `http_static` now raises `value` for a prefix containing a backslash, double
+  quote, angle bracket, caret, backtick, brace or non-ASCII byte. Register the
+  spelling the client sends, such as `/caf%C3%A9` for `/café`. The server
+  still matches routes and static prefixes against the literal request path,
+  including dot and empty segments (#2820, #2821).
+
+- `task_join` and `recv` require tagged handles. Rebuilt numbers and dictionaries raise `type_mismatch`. Embedded evaluations retain errors while draining tasks, and replay installation failures report their reason through `eigs_last_error_message()`.
+- Every task operation (`task_send`, `task_join`, `task_alive`, `task_detach`, `task_kill`) raises `type_mismatch` for a plain number, including a literal `0` used to address the main task. To migrate, have main save `me is task_self of null` and pass `me` to the tasks that reply to it: `task_send of [me, value]`.
+
+- Hosted dictionaries now randomize string hashing while preserving insertion
+  order. Both v16 and v17 record the dictionary key. Protect recordings and
+  re-record older tapes before replaying or stepping them.
+
+- An uncaught main error stops cooperative workers immediately and reaches
+  the embedding host. All task and channel consumers reject untagged values
+  with `type_mismatch`. Save main's `task_self` result to address its mailbox.
+  Changing a channel's visible fields cannot redirect it.
+
+### Added
+
+- Set `EIGS_MAX_HEAP` in bytes to catch excessive live allocation as a
+  `limit` error. The program fuzz harness now bounds value growth and waits
+  across each input and its workers.
+
+- Reserve `chaotic` as a bare or named predicate for oscillation without a detected period through eight. The report vocabulary stays unchanged.
+
+- Configure live VM frames before evaluation with `--max-call-depth` or `eigs_state_set_max_call_depth`. The default stays at 4096.
+
+- `eprint of value` writes `print`'s line to the process's open stderr stream and returns `null`, as `print` does. It opens no pathname, so it works where `/dev/stderr` does not exist and does not truncate a log that stdout shares through `> log 2>&1`. Each call is flushed, so one thread's `print` and `eprint` lines keep program order in a merged log. Lines from `eprint` on different threads do not interleave, whatever their length. A failed write raises `io`. Like `print`, it is not on the trace tape and replay runs it again. The `write_text` documentation now states that it truncates the path it opens (#1636)
+
+- Add `ewrite of value` for flushed output to stderr without an extra newline (#1636).
+
+- Capture a presented frame as a binary PPM with `EIGS_GFX_DUMP` and sweep the GUI examples headlessly with `bash tools/ui_screenshots.sh`.
+
+- Integer literals now retain exact int64 values, with exact int/float comparisons and checked `+`, `-`, `*`, negation and `abs` that raise `value` on int64 overflow. `num_type` reports `"int"`, `"float"` or `null`; `type` continues to report `"num"` for either numeric kind, and trace tapes preserve numeric kinds (#1758)
+
+- Add explicit wrapping, checked and saturating add/sub/mul for signed and unsigned 8/16/32/64-bit widths, unsigned u64 comparison/division/remainder/decimal formatting, and float32 rounding with `fround` (#1758 N9). Operands use N5 exact conversion and type range checks; width results are ints.
+
+- Non-finite floats use `inf`, `-inf` and unsigned `nan` across text formatters. The runtime records and strictly replays those values, preserving raw buffer NaN payloads with explicit bit tokens; older tape formats are refused. JSON number decoding now raises `value` on decimal overflow instead of returning infinity.
+
+- Add `EIGS_SEED_RANDOM` to make the process-wide random stream reproducible for differential testing and reproduction (#2120).
+
+- Added a runnable gradient-descent convergence example and documented why finite-difference probes should not write the observed parameter (#2159).
+
+- Ordinary program runs can opt into one machine-readable JSON diagnostic with `--json` for uncaught parse and runtime errors (#2168).
+
+- Packages can declare a runtime version range and required extensions in
+  `eigs.json`. `--pkg install` checks compatibility before replacing the
+  installed tree, `--pkg verify` checks installed packages, and `import`
+  raises `io` before executing an incompatible package. Use `--pkg check`
+  to check one manifest (#2175, #1159).
+
+- Add traced `file_sync` and `dir_sync` builtins for power-loss-safe atomic saves (#2186).
+
+- Use `--pkg add --dev` to put test dependencies in `dev_deps`.
+  `--pkg install` and `--pkg verify` include them by default and accept
+  `--no-dev` to skip them. `--pkg list` marks them with `[dev]` (#2213).
+
+- `index_of` accepts an optional starting byte offset. Template rendering uses it to skip unmatched delimiters without splitting the entire template.
+
+- Code routes can call `http_respond` to set a response's status, headers and
+  cookies while keeping their final value as its body. Calls merge within one
+  request, validation failures leave it unchanged, and route errors discard
+  settings before the existing 500 response. Header text is validated and the
+  current route headers and cookies are bounded to 65,536 bytes. (#2351)
+
+- Added test fixtures at `tests/fixtures/base64.eigs` for padded standard and URL-safe Base64, and `tests/fixtures/url.eigs` for percent encoding, query strings and form data.
+
+- Code routes can read a request header by name with `http_request_header`,
+  receiving all matching values in order, with ASCII case ignored and only
+  surrounding spaces and tabs trimmed. `http_request_headers` now returns
+  the request head without its body. Header lookups read the server-framed
+  head and record their returned lists on the trace tape. (#2373)
+- Content-Length line scanning uses bounded searches to avoid the sanitizer's
+  per-line suffix scans, preserving the existing framing decisions.
+
+- Add `http_fetch`: a validated request dict produces the final HTTP status,
+  headers and complete body through a runtime-loaded curl library. Requests
+  support GET, HEAD, POST, PUT, PATCH and DELETE, bounded time and answer
+  sizes (body bytes, header bytes, and at most 4,096 header lines, below the
+  curl library's own 5,000 from release 8.14.0), verified HTTPS and
+  deterministic answer/error replay. (#2375)
+- `http_fetch` and `http_post` send `Connection: close` in every request and
+  refuse a caller's `Connection`, `Keep-Alive`, `Proxy-Connection`, `TE` and
+  `Upgrade` with `value`: the connection is the runtime's. Which response is
+  final is the curl library's, and an answer is returned only when its status
+  line says the status the library reports; otherwise the call raises
+  `the answer ended early`. A trailer line that begins with `HTTP/` no longer
+  ends the call early. (#2375, #2390)
+
+- Add independent per-state embedding calls for strict argument guards and arithmetic traps (#2439).
+
+- Convert a whole number to an exact int64 with `to_int of x`. Fractions and numbers outside int64 raise `value` (#2484).
+
+- Export the VM's generic unary and binary operator semantics for native runtimes (#2512).
+
+- Add element-wise `log2` and `log10` builtins and expose them through `math`. Hosted builds use the platform libm, eliminating the rounding error from dividing natural logarithms.
+
+- Add element-wise `log1p` and `expm1` builtins using libm for accuracy near zero, preserving signed zero and subnormal inputs. Both accept numbers, nested lists and buffers, and follow the existing `log`/`exp` arithmetic flags and strict-mode traps.
+
+- `gfx_text_ink` reports the bounds of text drawn with the active bitmap or
+  TrueType font at the supplied drawing origin, which defaults to `(0, 0)`.
+  UI widgets keep whole text at a clip edge when its ink fits.
+  Short labels draw their line only when its ink fits vertically (#2695, #2677).
+
+- Load PNGs through optional libpng 1.6, draw scaled and rotated textures with alpha, and capture framebuffer regions. Image handles expose their size and can be freed individually or with the window.
+
+- Added `gfx_blend_mode` to select alpha blending (the default), additive blending, or direct pixel replacement for subsequent primitive and texture draws.
+
+- `gfx_line` and `gfx_point` accept an optional trailing alpha channel. Omitting it keeps the existing opaque color.
+
+- `gfx_polygon` fills concave and self-intersecting paths with an optional alpha channel using SDL 2.0.18 or later (#2729).
+
+- `gfx_font_open` and `gfx_font_close` let a program draw and measure text with a TrueType file at a chosen pixel size. The trace tape stores the font bytes for replay (#2730).
+
+- Add `same_object` and replay-stable `identity_key` for object caches, plus `weak_ref` and `weak_get` for non-owning references.
+
+- Added `popcount`, `ctz` and `clz` to count set bits and trailing or leading zeros in 64-bit integers. Both zero counts return 64 for zero.
+
+- `realpath` resolves symlinks to absolute paths and records the result for replay.
+
+- Assign to fields and indices of parenthesized call results. Compound updates evaluate the call once.
+
+- String literals and f-strings accept `\xNN` for a nonzero byte and
+  `\u{X...}` for a Unicode scalar encoded as UTF-8. Escapes for NUL now
+  explain that strings cannot hold a NUL byte (#2739).
+
+- `byte_buffer` stores checked integers from 0 to 255 in one byte each and converts to and from binary strings.
+
+- The CLI accepts `EIGS_HASH_KEY` (32 lowercase hexadecimal digits) for
+  reproducible instruction-count measurements. Never set it for services
+  that accept untrusted keys. Replay uses the recorded process key.
+
+### Changed
+
+- Make UI widget-state flags consistently use `true`/`false`, preserve v0.48.0 missing-field behavior, validate boolean constructor/setter inputs, and migrate UI examples and tests (#1653).
+
+- Float text now uses Python-style shortest round-trip spelling across display, f-strings and JSON (N6), preserving integral float `.0` and signed zero. Integer text remains exact. Store records and SQL parameters use the same writer, fixing dropped digits (#1762). Trace number records use the same spelling. Constant dedup preserves binary64 bits, including distinct signed zeros.
+
+- Store, HTTP and TCP numeric arguments use exact integer readers: fractional identifiers, ports, counts and bytes raise `value`; counts, ports and handles return integers. TCP byte values must be in 0..255 and an invalid payload sends nothing.
+
+- Add floor division `//` and `//=`, returning an exact int for two ints and a float otherwise. `%` now uses floor modulo with the divisor's sign. Integer floor-division overflow raises; `INT64_MIN % -1` is 0. A zero divisor raises when both operands are ints (`1 // 0`, `1 % 0`); with a float operand the result is, by default, the IEEE one (`1.0 // 0` is `inf`, `1.0 % 0` is `nan`), as for `/`, and `EIGS_STRICT=1` raises `value` for it (#1758).
+
+- Numeric builtins preserve exact int64 results and use exact integer arguments. `num` now refuses partial or empty numeric text (N10); JSON, store and database integer text decodes as int64 (N14). Scalar/list tensor arithmetic and shared counters raise on int64 overflow. Empty `min`/`max` now raises `value` in both call forms.
+- EigenStore numeric lookup, update, and delete keys use all int64 digits (N5), including keys above 2^53. Fractional or out-of-range floats raise before record changes. Record integer text decodes exactly (N14); float persistence text remains unchanged until R1.7.
+- HTTP POST JSON integer headers retain all int64 digits (N14, B6, R1.6b-D3); the pre-R1.6 decoder could round integer values above 2^53.
+- CI follow-up: construct ranges with an int64 induction value and a descending element count, avoiding a redundant loop counter while preserving bounds, integer results, limits, and ownership.
+- CI follow-up: preserve stored float payload formatting, including canonical NaN, until the scheduled N13 encoder refusal; remove the migrated abs raw-read exception.
+- CI follow-up: keep validate.is_alpha recognizing letters after N10 by removing an unused numeric-text conversion; retain its string membership checks.
+- CI follow-up: retain literal min/max guard names in the shared reducer so the strict guard census and its probes agree.
+- CI follow-up: retain the first strict NaN diagnostic and invalid flag when `sum` reads a buffer (#1417), before reading a later infinity. Checked int64 sum overflow remains a `value` error.
+- CI follow-up: stop shared tensor buffer kernels after their first raised result, releasing partial buffers and preserving the original diagnostic and math flags (#1417).
+
+- Numeric builtins now use their final integer or float readers (#1758, R1.6c).
+  Integer-valued positions, counts, handles, bytecode fields and bytes reject
+  fractions instead of truncating; continuous durations use checked rounding.
+  Count, index and status results are ints; buffer data remains float.
+  Migrated buffer readers refuse non-finite payloads (N13), retaining the
+  first strict-NaN diagnostic and INVALID flag.
+
+- Tensor sizes and indices require exact integer values (N5). `gather` preserves selected list cells' numeric kinds, and `shape` returns integer dimensions. Float tensor calculations convert integer inputs to float storage. Buffer windows and byte codecs check exact integer inputs; bytes outside 0..255 raise instead of wrapping. Buffer lengths, `f64_to_bytes` and `inflate` byte lists use integer values.
+
+- Migrate graphics and audio numeric arguments to the Phase 2 exact integer and Q7 readers: clip complete geometry before rounding, clamp bounded quantities, and refuse unrepresentable magnitudes. Buffer-backed audio and framebuffer reads reject stored non-finite samples at the scalar boundary.
+
+- Buffer indexing and iteration refuse stored non-finite elements in every strict mode. Buffer equality compares stored doubles with IEEE equality, without raises or math flags. The transitional numeric bridge and caller-less helpers are removed (R1.6z, #1758)
+
+- The embedding API adds exact int64 construction and conversion
+(`eigs_value_new_int`, `eigs_value_as_int`) and an int-kind predicate
+(`eigs_value_is_int`), following Lua's numeric C API. Numeric literal hover
+distinguishes int and float. The iterator's hidden int position again uses
+an in-place immediate update, recovering the S9-K1 fast path. Phase 2 cost
+declarations have separate local and CI maxima measured by each gate.
+
+- Numeric observer bindings now expose their value, last displacement and relative-step settledness through `where`, `why` and `how`, and preserve exact int64 displacement across interpreter, JIT, snapshots and replay. Numeric improvement uses Keras' running lower best with relative significant improvement and ten-step patience. A current NaN reports `undefined` with all six predicates false; a current infinity reports `diverging`, or `oscillating` when the window also holds the opposite-sign infinity. Numeric trajectory snapshots carry exact flags and running-best state; explicit entropy classification of one raises `value`. Non-numeric entropy observation remains available (#1758).
+
+- Use exclusive slice endpoints and byte probes in the standard library.
+
+- `str` now converts integers without allocating and rescanning a temporary string (#1855).
+
+- Specified the incumbent left-to-right evaluation order and raise boundaries across language constructs (#2165).
+
+- Preserve original frames on rethrow and show explicit causes first.
+
+- Document the proposed caught-error frame preservation and explicit cause-chain contract (#2166).
+
+- HTTP listeners accept an IPv4 address through `EIGS_HTTP_BIND` and refuse a busy port. The aggregate request budget includes read buffers from admission through close. Code routes can borrow a startup PostgreSQL session.
+
+- **The HTTP server reads every request through llhttp (#2370).** A request is served only when the parser (llhttp
+  v9.4.4, the parser of Node's `http`, vendored unchanged under `src/vendor/llhttp/` and compiled into the HTTP
+  builds) has found it complete. What changes for a request that was served before: a malformed head (a line with
+  no colon, whitespace before a colon, a folded line, a lone CR or LF inside a line, a control byte, a bare-LF line
+  end), an unknown or lower-case method, a bad target, two `Content-Length` lines, or a malformed chunked body is
+  answered `400` before any route; `HTTP/2.0`, `HTTP/0.9` and the opening bytes of HTTP/2 are answered `505`;
+  `Transfer-Encoding` other than the one coding `chunked` is `501` when the parser accepts it; an announced body over
+  `EIGS_HTTP_MAX_BODY` is `413` (it was `400`); a chunked body reaches a route as its data, with no chunk sizes,
+  extensions or trailer fields, and a `CONNECT` has an empty body; bytes after a request are dropped. The head's limit
+  is 65,536 bytes (`EIGS_HTTP_MAX_HEAD`, one to nine digits), counted with the chunk extensions, trailer fields and
+  size digits past the sixteenth of a chunked body; past it the answer is `431` (it was the body limit plus 64 KiB).
+  A request that is not complete when 5 seconds pass without a byte, or 30 seconds in all, is answered `408`.
+  A connection is charged against `EIGS_HTTP_MAX_BODY_TOTAL` for the 16,384 bytes it reads into and a room for its
+  head and one for its body, which start at 1,024 bytes and double as they fill; the body's room is cut at the body's
+  limit and one byte, the head's at the head's limit and one byte when that is more than 1,024.
+
+- `http_post` now raises catchable errors for failed exchanges, incomplete or
+  over-limit answers, NUL in an answer body, invalid HTTP URLs and invalid
+  header/body arguments. Argument refusals write no tape record and replay
+  raises the same error. A caller's `Content-Length`, `Transfer-Encoding` and `Expect` header is
+  refused with `value`, in any letter case, as `http_fetch` refuses it: the
+  exchange frames the body. Calls no longer read curl configuration files or
+  `.netrc`; certificate environment settings remain supported. The library's
+  `SSLKEYLOGFILE` and `OPENSSL_CONF` behavior is preserved, and the runtime
+  leaves library environment settings untouched. (#2375)
+
+- `converged` and `stable` of a number keep the test of v0.47.0, as the
+  Round 3 reveal decided (#1758, RULING R30R-2; #2407): over the last ten
+  steps, each taken relative to the larger of the two values it joins and of
+  0.001, `converged` needs every step under 0.001 and `stable` every step
+  under 0.01 with no two steps in a row of opposite sign both above 0.001;
+  neither holds for a window that is raw-diverging or raw-oscillating. They
+  read this release's observations: a step between two exact integers is
+  exact, a window holding inf or NaN answers false, and 1e308 is a finite
+  number like any other. Round 3's windowed diameter test and midrange band
+  for the two are reverted; `improving`, `oscillating` and `diverging` keep
+  Round 3's tests, and `equilibrium` keeps its own.
+
+- During `http_early_bind`, the same strict parser as `http_serve` must
+  finish reading a request before a liveness 200 or normal startup 503.
+  Invalid heads receive 400 and incomplete requests time out after one
+  second with 408 (#2419). Capacity and handoff refusals remain 503.
+
+- A binding that only ever holds one finite number no longer allocates observer value windows: they are made when its second number arrives. Program answers are unchanged (#2433).
+
+- Buffers and binary tensors preserve infinity and NaN. Buffer arithmetic follows the list rule and traps non-finite results with `EIGS_STRICT=1`. Byte, audio, index and JSON conversions still require finite values (#2444).
+
+- Scalar math, list arithmetic and list reductions accept IEEE non-finite arguments; strict arithmetic traps on non-finite results, and `num_copy` preserves values without flags (#2444).
+
+- SGD updates now use the same arithmetic for lists and buffers. With
+  `EIGS_STRICT` unset or `0`, they accept infinity and NaN in parameter
+  and gradient cells and store the IEEE result. The learning rate must
+  still be finite (#2444).
+
+- Compile long conditional chains and nested grouped calls iteratively. List and dict literals support 100000 entries and syntax limits produce a single diagnostic.
+
+- Observation is opt-in by asking. Compiled programs skip observation instructions for unrelated names. Bare predicates retain the last-observed binding rule.
+
+- The lexer now grows its indentation table geometrically, reducing allocation and copying for large source files.
+
+- Recorded and replayed host raises replace runtime handles, weak references and cycle back-edges with `null` while preserving user dictionaries with handle-like keys.
+
+- Speed up integer-to-string conversion, including dictionary keys built with `str of`.
+
+### Removed
+
+- Removed `http_get` and `http_post_json` from `lib/http.eigs`. Use `http_fetch` in a build with the HTTP extension to get the response status, headers and body. For JSON requests, set the method to `POST`, set `Content-Type` to `application/json` and pass the JSON-encoded body.
+
+- Remove 23 unimported modules from the installed standard library. Examples and regression programs load their own helpers locally.
+
+### Fixed
+
+- Consumer acceptance refusals now preserve the historical inventory floor and its named consumers across same-path reruns, with deliberate resets explicit and recorded (#1303).
+
+- Report hard checked-allocation failures with exit status 71 and include optional observer storage in allocation statistics.
+
+- A module function loads files into its module globals. The sandbox copies allowlisted builtins independently of host rebindings.
+
+- Sandbox source preparation checks allocation requests in addition to source size. Front-end failures report a line and column.
+
+- `try_parse`, `sandbox_run`'s source compile and the `--json` parse guard silence parse diagnostics by pointing the process's stderr at a sink while they parse. Two of them running on different threads at once could leave stderr pointing at the sink for the rest of the process, so later error reports vanished with the exit status unchanged, or could let the other's diagnostics through. They now share one counted silencing window, so stderr is restored when the last one ends. An `eprint` line written by another thread while a window is open reaches the real stderr (#1636).
+
+- The hex view draws every printable ASCII byte that fits inside the widget under proportional fonts, and keeps text readable over every highlight and cursor fill (#1646).
+
+- `lib/ui`: define text overflow for a label that is a dock panel's own widget, and draw panel titles at the theme label scale (#1683). Text nested in a container inside a panel is not covered yet (#2673). A label whose text is wider than its box (an app-owned box, or one a `dock` stamped) wraps at spaces into the lines the box height holds, and the last line ends in `...` when non-whitespace text remains and the ellipsis fits (a box too narrow for `...` where a line needs it draws none of the text, rather than the words around the part it cannot show); trailing whitespace does not trigger a cut or an ellipsis, where whitespace is Unicode White_Space (25 code points, among them tab, CR, LF, the no-break space and the ideographic space), tested on each last whole UTF-8 character so that a multi-byte member is dropped whole, and every other character counts as text, including a format character such as U+200B or U+FEFF, a byte that is not part of a whole character, and a character such as `à` (C3 A0) that merely ends in a member's last byte; fitting text is drawn unchanged including padding of spaces, except that a trailing run holding other whitespace is not drawn where it would cross the box (the bitmap font draws each byte of the non-space whitespace as `?`); the same holds for the hard clip that buttons, lists, inputs, menus and dock titles use; breaks fall between words, and a word is cut only when no whole word fits beside the ellipsis, and then after whole characters, never inside a multi-byte UTF-8 sequence (only whole-character prefixes are measured, so a TTF font's wide replacement glyph for a partial sequence cannot end the cut early). `examples/ui_dock.eigs`'s register line now wraps into whole lines instead of showing `AF=01B0 BC=0013 DE=00D` at the panel edge. A dock's stamp on a panel's own widget now holds over that widget's remeasure, so a default auto-sized label in a panel wraps inside the body too. Dock titles draw at the theme's `font_scale` instead of a fixed scale 1 and use the same ellipsis rule when the bar is too narrow (a bar with no room for the ellipsis beside the `+`/`-` marker, such as a 60px `min_size` panel at scale 2, shows the marker alone, and a bar narrower than the marker, such as an 18px south column, shows no title text); the title bar grows with them (20px instead of 13px with the bitmap font at the built-in scale 2), so consumers should read panel geometry from `dock_view` rather than assume the old height. A short region can therefore leave a panel body shorter than its label's line height where the old bars did not; a label there draws what a one-line box draws and its clip cuts it vertically, as with any box shorter than its text (#2677 tracks hiding text only where the clip would cut ink). Title bars now stay inside their region: a bar with no room left in it (more panels than a short region holds, or a south region shorter than a bar) gets a null `title` rect in `dock_view` and is neither drawn over the panel below nor hit there. The built-in themes' title colours are asserted to meet WCAG AA (4.5:1).
+
+- The debugger gives each variable header room for its full bitmap label. Charts reserve space above the top tick for a y-axis caption.
+
+- `lib/ui`: one-line widget text that does not fit now ends in `...` instead of being cut at the widget's edge (#1714). Every widget that draws through the shared clipper inherits it: `button` and `toggle_button` labels, list, tree and table cells and table headers, menus and dropdowns, a closed `combobox`, `spinbox` values, status bars and chart text. Text in a `table` column, a status-bar section or a `hex_view` column that runs past its widget's edge has only the room left before that edge, so it too ends in `...` or is not drawn, rather than being cut there; a table's sort mark and a `hex_view` ASCII cell are drawn only where they fit. Where the room ends at the widget's edge, the fit test allows the advance one blank column past the edge under the bitmap font, whose every glyph's advance ends in one (`scale` px wide). No other blank column counts, a glyph's own included, and under a TTF font, whose ink the runtime does not report, none does: text whose advance crosses the edge by more ends in `...` or is not drawn even where its ink would have fitted (#2695). So under the bitmap font a 92px `section` titled `Settings Panel` now shows `Settings...`, although its last ink column is the widget's last and the clip alone drew it whole. The widgets that drew their text directly now draw it through the clipper too, each within the room it has inside its widget: `checkbox` labels, `section` titles, `badge` text, `tabs` names and `menu_bar` titles and `radio_group` items past their widget's edge, `grid` row labels, the `color_picker` readout, an `editable_label` not being edited, `bar_chart` values and labels, the `gauge` value and label, and `code_view` line numbers. Centred text (a button label, a gauge, a bar's value and label) centres the string it draws, less its trailing characters that draw no ink: spaces, and under a TTF font the no-break and other Unicode spaces too. Under the bitmap font a 60px button labelled `"Play  "` drew its `P` 6px left of the button, where the clip cropped it. A trailing tab the string keeps is drawn (the bitmap font draws it as `?`), so it is centred with the rest. `examples/drums_demo.eigs`'s 60px Random button shows `Rand...` with the DejaVu TTF font and `R...` with the bitmap font, where it showed `Rando` (TTF) and `Rand` drawn from 6px left of the button, its first glyph cropped (bitmap). Under the bitmap font the demo's 50px Play and Clear buttons show `...`. Where not even `...` fits, no text is drawn: under the bitmap font the demo's BPM spinbox no longer shows its value 120 as `12`, a badge whose count grew from `3` to `12` is no longer cut 6px into the `2`, and a 30px gauge no longer shows its value 100 cut at both edges. Editable text (`text_input`, an `editable_label` being edited, an open `combobox`'s filter) and `code_view` lines keep the unmarked cut, because their caret and span colours are placed by character position. `slider` and `vslider` thumbs now travel the track minus their own length. On a range whose width `max_val - min_val` is finite and above 0, which the rest of this entry assumes, the thumb is therefore placed whole between the track's ends at every value but NaN. Before, at the minimum half of the thumb or more was placed outside the track, and the slider's clip cut off what lay outside. A track shorter than the 10px thumb gets a thumb its own length. A value outside the range is drawn as the nearer end of the range, thumb and fill alike. On a track longer than the thumb, a press or a drag maps over the thumb's travel, where it mapped over the whole track: pressing 5px into the thumb, its centre, at the maximum of an 80px slider set 90% of the range, and it now sets 100%. A track of 10px or less, whose thumb has no travel, still maps a press or a drag over its whole length.
+
+- Numeric observers recognize alternating runaways, no longer report
+  contracting swings or damped sinusoids as `oscillating` (they tend to a
+  limit), reject spurious divergence on modulated decays, and let irregular
+  float noise settle within tolerance (#1751, #1753, #1755, #1891, #1580).
+
+- Bytecode producers can append `first_default` to a nested function descriptor so that calls omitting trailing default arguments reach the default prologue. Calls missing required arguments still raise a `value` error.
+
+- Size N6 float-renderer scratch text for the complete unsigned significand and signed exponent format, keeping the two-file amalgamation warning-free at every tested optimization level.
+
+- Canonicalize every NaN payload at the double-to-slot boundary so host NaNs
+  cannot masquerade as tagged values or crash reference counting (#1758, R2.1).
+  Native constants use that writer; NEG and unordered comparisons defer to the
+  interpreter. Retain the finite guard and magnitude bound until R2.2
+  (RULING R21-1).
+
+- Align the IEEE result C fixture with R2.4 canonical NaNs while preserving math flags and testing raw buffer-bit payload fidelity. Guard all four N12 bit builtins through the existing strict type checks without changing their default numeric rules.
+
+- Refuse non-finite replay values in finite random, clock, size, byte and sample domains by the consumer name, preserving IEEE tape tokens and genuine normal-sample infinities (RULING R25-1).
+
+- A float `at` line must be an exact whole number: `what is x at 8.5` raises `value` instead of answering line 8, and a non-finite or out-of-range float line raises `value` instead of answering `null`. The `when` ordinal is checked without an undefined cast. Audio generators (`audio_sine`, `audio_saw`, `audio_square`, `audio_noise`, `audio_sweep`) round `duration * rate` half away from zero instead of truncating it (#1758 R2.6, the #1746 residue).
+
+- Elided numeric samples inside `unobserved:` retain live value and running-best updates without writing line-qualified observer-history snapshots (RULING R31-2, #1758)
+
+- Correct observer consumer expectations under the registered R3-STD ranking.
+The stepper compares p/t labels to live report at every assignment in both
+JIT-enabled and interpreter policies; its flip fixture approaches2.
+
+Deviations:
+- D13: the forty-halving fixture reports improving under D2 plus the
+  unchanged ranking. The flip fixture now uses1+x/2 (last improvement20,
+  Cauchy certification29, report convergence30). Halving remains residual
+  coverage at40/improving and41/converged; the scale floor prevents an
+  unbounded "never converged" claim. No predicate/ranking/label rule changes.
+- D14: re-pin iLambdaAi report-alignment RA1/RA4 from moving to improving.
+  D2 records the later0.5 as a new best; RA4’s third value remains within
+  patience W. Program/source pin unchanged; only two golden lines move.
+
+Keep cold observer capacity growth out of the numeric recorder’s hot path
+and inline its shared numeric tag test. The single recorder, exact signal,
+value/step windows, D2 state and R31-2 stall semantics are unchanged.
+Local Callgrind attributes/removes redundant call/register setup; five
+existing cost reasons record remaining required work forR5. No numeric
+cost bound is set from local measurements; hosted re-declaration remains.
+
+Correct the remaining elided-history expectations in test_unobserved.eigs
+to R31-2 F7: numeric samples update the live slot without patching history.
+Update both slot-layer population labels to the numeric classifier’s new
+value_slot.h home, preserving every test and the derived population check.
+Move the stall-contract checker under tests/phase2 so its long plant row
+remains keyed on a checker dependency under the existing trigger policy.
+
+Require actual native tape coverage in the stepper/live comparison: force
+OSR at 1 for its short loop and, on hosted x86-64 builds, check positive native compile diagnostics at
+a nonzero loop entry; the interpreter control must compile zero chunks.
+Other architectures retain every live/p/t comparison; the acceptance flag
+--require-native demands the native witness explicitly. Deleting the forcing
+is rejected by the coverage assertion. The additional
+checker requirement changes no runtime, fixture values or report rule.
+
+- Restore the bare observer-loop stall exit for non-contracting oscillations whose peaks fall in both halves of the retained window (RULING R31-4/R31-5): current non-finite values count unconditionally, finite oscillations compare the magnitude envelopes of the retained window's halves, and contracting oscillations keep the convergence route (#1758)
+
+- Superseded by RULING R31-7: the observer-loop stall backstop counts an
+  iteration when any of the newest W+1 retained numeric input values (or
+  the available prefix, the same window the amplitude clause reads) is
+  non-finite. The quiet, diverging and finite-amplitude clauses retain their
+  rules. The counter resets on every
+  non-counting iteration. Finite/NaN alternation now has a four-tier contract
+  row; R31-7 replaces `r316-stall-step-nonfinite` with retained-window and
+  finite-overflow witnesses.
+
+  The oscillation arm covers non-contracting oscillations whose peaks fall
+  in both halves of the retained window. Period-6 `[5, 1, -2, 3, -2, 1]`
+  remains a recorded residual on R3-STD, c8 and main, for Phase 3. Slow
+  contracting alternations retain their convergence route: multiplier
+  -0.999 takes 14511 iterations and -0.9999 takes 145089, with cost growing
+  approximately as ln(scale)/ln|r|.
+
+  Deviations: the earlier HD1b/LE1b assertions had no suite consumer of their
+  exit status; the owning suite blocks now require successful completion and
+  the final marker. The finite/NaN class returned through c8's NaN-blind
+  convergence rule and hung after its removal; the R31-7 clause uses the
+  retained input window, so an overflowing difference between finite inputs
+  does not count through it. Numeric predicate rules, report ranking
+  and registered decision rules are unchanged.
+
+  The sanitizer sweep control includes the one new Assert completion check
+  and eight task capture-status checks: its exact passing population is 93 (84 + 9).
+  Seven semantic display rows remain declared alongside their owning
+  completion checks; hard diagnostics still fail each owning section.
+
+- Make the observer-loop stall backstop count an iteration when any of the
+  newest W+1 retained numeric input values (or the available prefix, the
+  same window the amplitude clause reads) is non-finite, under RULING
+  R31-7. Every certifying numeric predicate requires a finite window, so a
+  retained non-finite input prevents certification on that iteration. The
+  clause reads input values only: an overflowing difference between finite
+  inputs does not count through it, so finite contracting alternations keep
+  their convergence route. The quiet, diverging and finite-amplitude clauses,
+  their order, numeric predicates and report ranking retain their rules;
+  the counter resets on every non-counting iteration.
+
+  Cover a period-3 NaN cycle, the oldest retained input in a period-W+1 NaN
+  cycle, and a contracting finite alternation with overflowing steps in all
+  four tiers. Three named plants replace `r316-stall-step-nonfinite`;
+  R31-8 adds the initial-NaN prefix witness and forward index plant, and
+  R31-9 adds the newest-NaN prefix witness and backward index plant, for
+  ten stall plants.
+
+  A period-12 cycle with one NaN can leave a finite window and reset the
+  counter at default W = 10. R31-7 records this residual alongside
+  period-6-or-longer constant-amplitude cycles and slow contracting
+  alternations; the sparse-NaN and longer-cycle cases are Phase 3 candidates
+  with the certified-verdict work.
+
+- Publish runtime counts and indices as exact ints (S9-K1): loop and assignment counts, historical assignment ordinals, aggregate interrogative lengths, trajectory window sizes, error source lines and scheduler sequence/task metadata. Hidden iterator positions and index-miss sentinels also keep their integer kind.
+
+- `sort` now preserves the input order of equal elements on every platform, including mixed int/float ties. Both `sort` and `sort_by` guarantee stable ordering (the #1758 R1.7 fix-forward sort ruling).
+
+- The single-file amalgamation (`make amalgamation`, `build/eigenscript_all.c`) compiles without warnings at `-O0` and `-O1` with `-Wall -Wextra`, as it already did at `-O2`. `-O0` reported a missing return at the end of `builtin_tensor_gather`, and `-O1` reported seven possibly uninitialized locals in the bitwise and index paths of the VM; none was reachable, but an embedder building the two-file artifact with warnings on saw them (#1775).
+
+- Container-slot sanitizer checks now run against the ASan-server build used by CI instead of silently using release code (#1783).
+
+- Collect list and dictionary cycles dropped by workers or the main thread
+  during multithreaded execution at the next single-threaded collection
+  or exit sweep. A native frame active at spawn can still miss a drop. (#1862)
+
+- Float and mixed `//` and `//=` now use Python’s `divmod` quotient correction. Decimal boundaries such as `1.0 // 0.1` return `9.0`, and an underflowed negative ratio such as `1e-300 // -1e300` returns `-1.0`. Integer arithmetic is unchanged, and so are the errors for int `//` and `%` with an int zero divisor; a float `//` or `%` by zero gives the IEEE result (`inf`, `-inf` or `nan`) by default, and `EIGS_STRICT=1` raises `value` for it. (#1882)
+
+- The fuzz harness now isolates every input's global bindings from later inputs (#2094).
+
+- Fuzzing process reuse now re-enables cycle collection for every input, preventing closure-cycle leaks after the first input (#2094).
+
+- The libFuzzer harness now gives every input a fresh exit scope and error payload, so an earlier `exit` or uncaught `throw` cannot disable later catch, spawn, or JIT paths (#2095).
+
+- Slicing a null target now reports `cannot slice null`, consistently with other null diagnostics (#2162).
+
+- The gfx argument-guard check now waits for mixer completion instead of racing channel reuse (#2163).
+
+- Package installation now stages the complete dependency tree before replacing `eigs_modules/`, so an interrupted clone cannot expose a partial install (#2170).
+
+- Package installation now preserves replaced directory permissions and gives new staged directories the current umask's normal `mkdir` permissions before atomic activation (#2170).
+
+- `--pkg install` now installs and locks transitive dependencies in the
+  project's flat `eigs_modules/` tree, where installed packages can import
+  their dependencies. It reports conflicting commit pins, dependency cycles
+  and package names that would share a directory (#2176).
+
+- Host-injected values are visible to imported modules without exposing program globals (#2180).
+
+- Text inputs now produce every US-layout shifted punctuation character correctly, keep Tab for focus navigation, and place the cursor after multi-character mapped text (#2185).
+
+- `file_sync` and `dir_sync` now promptly reject special files such as FIFOs without opening a blocking path (#2186).
+
+- A bare `while cond:` (the Python/JS loop habit) is now one parse error at the
+  `while` token that names the fix, `loops are written 'loop while cond:'`, in
+  both the run diagnostic and `--lint --json` (`E002`). Its indented body is
+  parsed as the loop body, so the old "unexpected indent" follow-on error is
+  gone, and real errors inside the condition or body are still reported (#2194).
+
+- Calling a null field such as `d.f` now names it in the error. Uncaught module member typos such as `list.fliter` suggest a nearby public name (`filter`) in terminal output.
+
+- List and dict reads with a wrong-type subscript report both the expected and supplied types. The error kind remains `type_mismatch`.
+
+- Failed `--test` runs now exit nonzero without appending a runner assertion trace after the summary or JSON document (#2197).
+
+- Preserve module names after the importing worker exits and make indexed namespace assignments visible to both read forms in the meta evaluator.
+
+- Civil-date conversions and weekday calculations now handle dates before the Unix epoch correctly. (#2224).
+
+- `math.log2` and `math.log10` now return exact integer exponents for exact powers of their bases, including elements of shape-preserving buffer results (#2226).
+
+- Fixed tensor `ones`, `normalize`, and `scale` to broadcast scalars without truncating results (#2227).
+
+- Complex division and magnitude now scale finite components to avoid intermediate overflow and underflow (#2234).
+
+- Geometry predicates now remain correct at small coordinate scales, preserve boundary containment, and reject points outside degenerate triangles (#2235).
+
+- `linalg.mat_det` now preserves nonzero pivots below `1e-12` instead of reporting small nonsingular matrices as singular (#2236).
+
+- `examples/support/bcd.eigs`: `to_bcd` and `from_bcd` now use exact int64 arithmetic and return ints, so every value the
+  packing can hold round-trips exactly; 14 digits used to come back as `99999999999998.0` with no error. The
+  stated range replaces "any width": the packed value must be a non-negative int64, so `to_bcd` takes 0
+  through 7999999999999999 and raises its own error above that instead of `integer overflow in '*'`, and
+  `from_bcd` takes 0 through 0x7999999999999999. An integral float input is accepted up to 2^53 − 1; above
+  that `from_bcd` raises instead of decoding a float that may already have been rounded. (#2238)
+
+- `fmt_num` now keeps large values and highly scaled fractions in plain fixed-point notation instead of emitting malformed exponent notation (#2239).
+
+- Fixed `string.pad_left` and `string.pad_right` to truncate repeated multi-character padding at the requested width, floor fractional widths, and reject widths above the maximum string length instead of hanging (#2241).
+
+- `map_from_lists` now keeps one entry per key, with the last value winning as documented (#2242).
+
+- `json_has` now recognizes in-range list indices in dotted paths, matching `json_get_path` (#2245).
+
+- `require_auth` now compares bearer tokens with `secure_equals`, and the standard-library reference accurately describes `auth_check`'s header input and JSON result (#2249).
+
+- `functional.compose` now returns a callable closure that computes `f(g(x))`, and its documentation accurately describes the module's functions (#2250).
+
+- Correct standard-library documentation for the builtin `sort_by`, contract `ensure` arguments, and boolean results (#2251).
+
+- `docker.yml`: the rolling-tag promote step lowercases the image reference before `docker buildx imagetools create`; the mixed-case `repository_owner` made every eligible promote fail since #2271, so `:edge` stopped moving and the smoke test was skipped (#2278).
+
+- Correct performance-instrument counts and thresholds, document and test `secure_equals` type errors, and remove archived iLambdaAi from current-consumer guidance (#2282, #2252, #2335).
+
+- Release binary assets and the Docker image now include the MIT license text (#2283).
+
+- Geometry line intersections and triangle circumcircle constructions now use translated, scale-relative divisor guards with vertex-order-invariant triangle results; segment orientation predicates use exact translated signs (#2284).
+
+- Linear algebra now preserves nonzero determinants without a numerical-rank cutoff, uses original-row scales with absolute-pivot tie-breaking for inverse and solve pivot checks, and avoids deriving 2x2 eigenvectors from roundoff-sized rows (#2285).
+
+- `polygon_area` (and so `polygon_is_clockwise`) now evaluates the shoelace sum with error-free products and compensated summation, so small or thin polygons far from the origin get the correct area and winding (#2296). Circle and centroid helpers were verified correct on main and are unchanged.
+
+- Compute circle intersections from the two squared distance gaps to retain small chords and distinguish internal and external tangency (#2298).
+
+- The browser playground runs programs again: the WASM build no longer compiles out the C stdio filesystem layer, which made every program abort; CI now runs real programs through the built playground before it can deploy (#2299, hq#58).
+
+- The browser playground no longer dies on `import`: the WASM build now takes its C sources from the Makefile (it had lost `src/eigs_embed.c`) and fails to link on an undefined symbol, so an `import` reports an error instead of aborting mid-run. A runtime error or `exit of N` no longer leaves every later run in the page returning 1 with no output until a reload (#2301).
+
+- Propagate `exit of N` status codes from programs run in the browser playground (#2311).
+
+- The TSan test seam initializes its two `atomic_int` members with plain `0` instead of the C23-removed `ATOMIC_VAR_INIT`, so the ThreadSanitizer CI lanes build on ubuntu-26.04 (gcc 15, `-std=gnu23` by default) again (#2316).
+
+- A REPL session whose last uncaught error was a `throw` no longer leaks the thrown value at exit. The script path already released it; the REPL teardown now does the same. LeakSanitizer reported it once suite section `[0fj]` began reading the session's exit status (#2322).
+
+- Replay, stepping and DAP reject unknown and malformed tape records before
+  execution, including obsolete observer settings, incomplete fields, invalid
+  numeric metadata, NUL bytes and broken continuations. A failed embedded
+  journal installation preserves the current replay source. C and Lean
+  recordings keep UTF-8 characters intact across 64 KiB continuation
+  boundaries (#2334, #1688).
+
+- Template rendering now scales linearly with template size, and Valgrind timeouts are reported separately from memory errors (#2344).
+
+- `http_post` returns complete responses through the shared HTTP client instead
+  of silently cutting them at 16,383 bytes; answers over the configured limit
+  raise a catchable error. (#2353)
+
+- `http_post` uses the curl library without starting a process, so request
+  headers no longer appear in a curl command line or expose inherited server
+  sockets to a child. (#2354)
+
+- `db_connect` uses libpq to parse `DATABASE_URL` and connect with the parsed
+parameters. Both connection URIs and keyword/value strings work without
+truncation or changing the database name. A default `connect_timeout=3` is
+added only when absent; parser failures return the error status with libpq's
+message (#2355).
+
+- `http_static` drops trailing slashes from prefixes at registration. Empty,
+root-only, and relative prefixes raise `value` with the reason instead of
+silently serving the wrong paths or no paths (#2356).
+
+- Each `http_static` adds a folder instead of replacing the previous one.
+The longest prefix matching at a path-segment boundary serves the request.
+Duplicate normalized prefixes raise `value`; registering more than 16
+prefixes raises `limit`. Every folder retains static-file confinement (#2357).
+
+- `http_post` sends every validated request header whole and in order, within
+  the 65,536-byte limit, instead of truncating long values or dropping the 33rd
+  and later headers. (#2358)
+
+- `http_post` sends body bytes unchanged, including CR and LF, through the same
+  exchange as `http_fetch`. (#2359)
+
+- `http_request_body` now raises `value` when a request body contains a NUL
+  byte. Previously it silently returned only the bytes before the NUL.
+  `http_fetch` and `http_post` now report a NUL in a complete response body
+  as `value` instead of `io` (#2369, #2762).
+
+- `lib/auth`'s `auth_check` and `require_auth` read the bearer token from the request's one `Authorization` field with `http_request_header`, not from a scan of the request's text. `Authorization:Bearer t` and a value after spaces or a tab are now accepted; two `Authorization` fields or another scheme are refused as a missing token (#2374).
+
+- Prefix `http_post` JSON-header decoding errors with the builtin name (#2392).
+
+- Correct builtin lenient-stand-in and performance-gate documentation (#2409).
+
+- Boxed integers are recycled on a bounded freelist of their thread, separate from the float freelist; a boxed integer no longer goes through the system allocator each time it is made and dropped (#2433).
+
+- Argument guards now raise by default while arithmetic keeps IEEE values; `EIGS_STRICT=1` enables both and `EIGS_STRICT=0` disables guard and arithmetic traps (#2439).
+
+- Document argument guards as enabled by default, arithmetic traps as `EIGS_STRICT=1`-only, and state-independent refusals as applying in every `EIGS_STRICT` state (#2439).
+
+- Treat non-finite elements as IEEE arithmetic in `softmax`, `log_softmax`,
+  `relu`, `leaky_relu`, `matmul`, `matmul_at` and `matmul_bt`, including
+  their buffer forms. `EIGS_STRICT=1` raises on non-finite results; unset
+  and `0` retain IEEE values and arithmetic flags. Remove the softmax
+  uniform fallback and compute log-softmax directly as
+  `(x[j] - m) - log(sum(exp(x - m)))`, preserving finite log-probabilities
+  such as `-1000.0`. Tensor storage and ordinary buffer-read guards remain
+  unchanged (#2444).
+
+- `audio_play` and `audio_stream_push` now raise `type_mismatch` for a nonnumeric list element even when the audio device is closed (#2447).
+
+- Observer queries of shared bindings now hold the recorder lock for the complete slot read, including value observation and temporal interrogatives (#2449).
+
+- Observer queries now read shared bindings under the recorder lock, refresh module namespaces from their authoritative environment, and safely handle an absent observation environment (#2449).
+
+- Kept namespace observer queries synchronized across binding retries and refreshed parameter-held namespaces (#2449).
+
+- Observer namespace queries now report current entropy, and bare worker predicates safely handle an absent observation environment (#2449).
+
+- `buf_deinterleave` raises `type_mismatch` for an explicit `null` count in every `EIGS_STRICT` state instead of reading it as an omitted count and copying the whole channel tail; omitting the count still defaults to the tail (#2467).
+
+- Accepted buffer index vectors for `gather` on nested-list matrices and corrected observer-history and channel-copy documentation (#2470).
+
+- Make freestanding `pow` accept every exactly represented whole exponent for negative finite bases, including odd exponents above 1e15 (#2477).
+
+- `http_respond` no longer ends the server process when its response dictionary or its `headers` dictionary had a key removed with `dict_remove`: it reads the live keys in their insertion order, as for the same dictionary built without the removed key (#2482).
+
+- `numerical_grad`, `numerical_grad_rows` and `numerical_grad_cols` put an integer parameter back as the exact integer it was; before, they put back a float, so `[1, 2, 3]` came back as `[1.0, 2.0, 3.0]`. When the loss function inserts or removes an element before the one being perturbed, the call raises and that element is left as perturbed, as before (#2483).
+
+- `--fmt --write` preserves the original source on a failed write and leaves
+  already formatted files untouched. It follows symlinks and reports an error
+  for a changed file with multiple hard links, preserving all names.
+  `--fmt` also reports a failed write to standard output and exits nonzero.
+
+- Runtime errors quote floats using the same spelling as `print`. For example,
+  `char_at of ["abc", 1.9]` reports `number 1.9 has no integer representation`.
+
+- `probability.poisson_pmf of [1.5, 2]` raises again, as a fractional count on the direct formula did before the number model, and a negative count raises. With the number model the two had answered `0.38278598604164377` and `inf` (#2494).
+
+- With `EIGS_STRICT=1`, `sgd_update`, `sgd_update_rows` and `sgd_update_cols`
+  raise `value` on a non-finite result before writing any parameter. Repeated
+  indices or shared rows can still leave earlier writes in place. Only
+  selected cells with a matching gradient enter the calculation. A boolean
+  learning rate raises `type_mismatch` and an out-of-range index raises
+  `index_range` before arithmetic in every mode (#2495, #2547).
+
+- `experiment.convergence_rate` adds the magnitudes of the steps as floats, so int measurements near the int64 limits have a rate: `convergence_rate of ([0, 5000000000000000000, 0, 5000000000000000000, 0, 5000000000000000000, 0, 5000000000000000000])` raised `integer overflow in '+'` and its `average_dH` is `5e+18` (#2496).
+
+- `stats.describe`, `stats.stats_mean`, `stats.median`, the variances and standard deviations, `stats.z_scores`, `stats.covariance`, `stats.correlation`, and `lab.status`, `lab.summary` and `lab.compare` no longer raise integer overflow in their sums on a list of large ints: `stats.describe of ([5000000000000000000, 5000000000000000000])` has mean `5e+18`, as the builtin `mean` does. The sum stays exact while no addition overflows int64, so results that did not raise before are unchanged. Functions that subtract values (`quantile`, `describe`'s quartiles, `range_of` and others) can still raise, e.g. on `[-5e18, 5e18]`; `stats.stats_sum` still raises on int overflow (#2497).
+
+- `--build-info` reports `jit-backend=none` when built with `EIGENSCRIPT_JIT_FORCE_OFF`. Native test expectations use the binary's build capability, including on x86-64 hosts with an interpreter-only binary.
+
+- `exit` raises catchable `type_mismatch` for a non-numeric code in every strict mode, before requesting a stop. `null` and empty lists still default to code 0; a one-number list still supplies its code.
+
+- Accept a bare condition in `assert` and require an optional message to be a string (#2509).
+
+- Keep generic operators exact while restoring comparison and bitwise dispatch performance (#2512).
+
+- Fixed generic operator exports to match interpreter semantics, validate operator families, and preserve allocation-free numeric comparisons (#2512).
+
+- A buffer store through a float index (`b[0.0] is v`) refuses inf, -inf and nan with `value`, as an int index does, and a refused store leaves the old cell instead of writing 0 (#2528).
+
+- Inside `sandbox_run`, an error the program catches no longer fixes the kind, message and line of every later error: a later error is reported as itself, to the program's own `catch` and in the run's `error`. A caught sandbox refusal still ends the run as `sandbox` (#2538).
+
+- The freestanding `pow` keeps the sign of a negative-zero base for odd whole exponents: `pow(-0.0, 5.0)` is `-0` and `pow(-0.0, -5.0)` is `-inf`, as in the system library, and `pow(-0.0, 0.5)` is `+0` (it was `-0`). Hosted builds were not affected (#2567).
+
+- `tensor_load` reads the saved observer block in bounded memory, so a valid tensor can load under a memory limit that previously terminated the process.
+
+- `tensor_save` and `tensor_load` round-trip tensors with a zero dimension. Saving a ragged list raises `value` before opening the destination file.
+
+- A non-finite subscript is refused with the subscript named on every read path (`xs[v]`, `s[v]`, `b[v]`) and store path (`xs[v] is x`, `b[v] is x`): `index must be an integer, got nan` (or `inf`, `-inf`). A read of a string (`s[v]`), a store of a value that is not a float (an int, a string, a bool, `null` or a list), and a NaN or infinity that reached the subscript boxed (for example straight from `f64_from_bits`) said `got 0`; inside `sandbox_run` those same refusals came back as `index: expected a finite number`. The error kind stays `value`, and a finite non-integer index keeps its existing message (#2600).
+
+- Keep sandboxed uncaught throws silent and preserve the first refusal raised within a C call (#2613, #2614).
+
+- `eigen_run` now preserves the sign of float zero under unary minus and reads
+  decimal exponents, leading decimal points and hexadecimal integers the same
+  way as the host interpreter (#2655).
+
+- Code views show a horizontal scrollbar when a line overflows. Use the horizontal wheel or the left and right arrow keys to read the full line. Line numbers stay fixed and styled spans scroll with the text.
+
+- UI `render` lays out its tree before drawing, so changing a label updates its box and its siblings in a render-only loop. Drawing a placed subtree on its own preserves the geometry its container assigned.
+
+- Labels nested in dock containers and grid row labels now wrap or show an ellipsis within the visible panel. Horizontal scroll views retain their scrollable text.
+
+- Text input navigation, selection, deletion and combobox backspace now preserve whole UTF-8 characters. Editable fields and code views also clip text at character boundaries (#2674, #2675).
+
+- `gfx_text` now leaves the canvas unchanged when the active TrueType font measures a string at zero width. Such a string could previously draw bitmap question marks, including on an otherwise blank line of a wrapped label (#2680).
+
+- `try_parse`, `sandbox_run` and `--json` parses no longer hide other threads' error reports or fatal errors.
+  A blocked `eprint` no longer stalls parsing at the open-file limit (#2693, #2710).
+
+- Radio groups measure their segments at construction so labels appear and each segment responds to the pointer.
+
+- Tree widgets keep expansion arrows inside the visible row area and align the selection target with the node label (#2697).
+
+- Dialog labels and menu items now fit beside neighboring actions and shortcuts. Toasts, tooltips and drag labels stay inside the window. Text that exceeds its available width ends in `...` when the marker fits (#2702).
+
+- Long grid row labels end in `...` inside their gutter so the first column stays visible (#2703).
+
+- Buttons, toggle buttons and spinboxes can measure their minimum width. The demo transport bars and debugger toolbar use it to show their labels and BPM values under both the bitmap and TrueType fonts.
+
+- Horizontal and vertical sliders draw and drag across finite ranges as wide as `-1e308` to `1e308`. Both constructors name the invalid bound when given infinity or NaN.
+
+- HTTP shared-store errors from `shared_set` and `shared_incr` now report the configured byte cap and the total bytes the write would require.
+
+- Matrix multiplication, softmax and ReLU builtins raise `value` when rows of a numeric list differ in length. The error names the builtin, row and expected width (#2765).
+
+- Ordinary runs with `--json` report top-level compilation failures as a single `E004` diagnostic. Compile failures in `eval`, `load_file` and `import` emit only their runtime diagnostic when uncaught (#2784).
+
+- The x86-64 JIT retains only emitted bytes for each compiled thunk and releases unused tail reservations after a clean compilation failure.
+
+- `--api` and lint hint W021 now discover library directories through the
+  import resolver's candidate chain, including the checkout library when
+  invoked through `build/<variant>/eigenscript` outside the checkout. Library
+  indexing also follows the containing file and `eigs.json` project boundary
+  instead of the old working-directory and one-parent fallbacks (#2822).
+
+- The browser playground resolves imports and `load_file` against its embedded standard library, including imports made by other modules (#3002).
+
+- A tape installed with `eigs_set_replay_tape` no longer ends the host
+  process when replay meets a record it cannot serve: an `N` value that does
+  not parse, the wrong kind for the taking builtin, a non-finite number, or a
+  corrupt record read ahead. The take raises an `EK_IO` error naming the
+  record, the tape is refused, and later takes raise the same error until
+  the host installs another tape or clears it. File replay (`EIGS_REPLAY`,
+  `--step`, DAP) still exits 3 on these records (#3004).
+
+- Reading a name assigned only in a skipped `if` branch now raises `undefined variable` inside functions as it does at module scope. Assign `null` before the branch to supply a default. (#3023)
+
+- One-expression accessors now read each `byte_buffer` element as a single byte and return an integer, including at the end of the buffer.
+
+- Tape replay reproduces errors from registered host callbacks without shifting subsequent calls.
+
+- Deep recursion through builtin callbacks now raises a catchable `limit` error before exhausting the native stack, including in worker threads.
+
+- Under `EIGS_MAX_HEAP`, a cap error raised inside `try` no longer escapes it when a temporary is freed between the crossing and the next instruction, or when the handler grows a list. The 64 KiB recovery room now also covers a refused large request and the handler's own large growth requests, and it is withdrawn only once live bytes fall 64 KiB under the limit (#3070).
+
+- Under `EIGS_MAX_HEAP`, lists and dicts released in a `catch` handler return their capacity before the next charge: the runtime runs a cycle collection before it refuses a request or reports a crossing, and the first `spawn` under a cap collects first, so a worker started after a caught cap error no longer raises at its first instruction (#3071).
+
+- Dynamic observer reads of unrecorded bindings now raise a value error even when another binding is observed.
+
+- Replay preserves the original diagnostic and line of nested host raises and uses placeholders for opaque payload fields. Re-record older tapes.
+
+- Keep weak reads consistent across recording and replay after descriptor stores. Skip cycle collection for cleared handles and directly bound targets.
+
+- Descriptor observer reads now reject missing history for `observe of` and temporal observer queries. The empty-slot diagnostic explains how to record a sample.
+
+- Recorded and replayed callback raises preserve surrounding data and replace cycle back-edges and channel, thread and store handle dictionaries with `null`.
+
+- Avoid repeated cycle collections when `weak_get` reads a target held by a caller local, list or dictionary.
+
+- Compiled descriptors now raise the same error as the interpreter when reporting an unrecorded local slot.
+
+- Recording and replaying the same program allocations under `EIGS_MAX_HEAP` now reach the limit together. Tape bookkeeping no longer consumes the program’s heap budget (#3089).
+
+- Bound the work spent looking for strong owners in `weak_get` and avoid repeated cycle collections when a read immediately consumes its promoted value.
+
+- Catching repeated heap limit errors no longer grows the process heap allowance without bound. Workers share the recovery space, repeated refusals release unused values without scanning the whole graph each time, and a module or `eval` source too large for the cap raises a catchable heap cap error.
+
+- Recording large values no longer spends the program's heap budget on encoding. Strict file replay exits with status 3 when a call has no matching record, even inside `try` (#3102).
+
+- Thread confinement now covers containers that reach a worker without a binding read. A list, dict or buffer
+  in the constant pool of a `vm_run_bytecode` function, and a container returned by a host function
+  (`eigs_register_function`), raise the `value` "belongs to owner thread" error in a worker, in the
+  interpreter and the JIT. Before, two workers appending through such a constant could corrupt the heap. The
+  `eigs_value_*` container accessors apply the same check on a spawn worker.
+  `keys of M` and `len of M` in a worker no longer raise because module `M` exports a container.
+
+- Weak reads check reachability after reference drops independently of container depth, binding order and how the result is used.
+
+- Missing fields on captured resource handle views raise `value` with the
+  handle kind and field name. Workers can bind module namespaces with the
+  observer enabled even when an export belongs to another thread (#3115, #3123).
+
+- A weak read whose target is reachable from an active frame, the global scope, a loaded module or a suspended task now costs the length of that chain of references. It no longer depends on how much the program dropped since the last read, so a function defined in the reader's scope no longer makes each read walk that scope's values.
+
+- Wake senders waiting for a zero-capacity channel handoff during shutdown so an unjoined worker cannot hang the process after a receive fails during replay.
+
+- Strict file replay reports unread tape inputs and exits 3. Replay sizes byte lists and normal samples like the live builtins, and recording a replay copies reader size errors once.
+
+- Spawned host callbacks now refuse to inspect, publish or record another thread’s container. Explicit tape recordings replay the owner error.
+
+- Replay a heap limit error when a recorded listing, argument list or HTTP result could only be built in part. Strict replay now stops at the same call as recording.
+
+- `eigs_get_global` returns C `NULL` for a refused read even when a host error is already pending. A successful read of script `null` still returns a counted value.
+
+- Replay restores the pending heap limit and recovery allowance after a recorded container refusal so handlers see the same allocation boundary as live execution.
+
+- `channel_closed` raises `stale channel handle` when the visible slot or generation no longer matches the tagged channel.
+
+- Under `EIGS_MAX_HEAP`, an operation that passes the hard heap bound (limit + 8 MiB) during evaluation now finishes within limit + 16 MiB and raises a catchable `limit`, instead of exiting with status 71. This covers a caught `join`, `send`, `spawn` or task result of a large aliased list, `str`, `regex_match` and `exec_capture`. A request past limit + 16 MiB still takes the out-of-memory path. A capped HTTP server keeps serving after such a request: a route or auth result too large to render is a 500, and a request body past the bound is a 503. Collection declines tables that do not fit under the bound and keeps its cycle candidates, teardown completes after a caught `limit`, and compilation checks each copy of a long token before making it.
+
+- Replay restores the cycle collection schedule after a recorded heap limit. Capped traces use v17 so older readers reject directory-order listings.
+
+- Foreign lists and dictionaries now report the owner error even when passed to the other container getter.
+- An embedded evaluation that starts a worker restores the calling thread’s source line for later host errors.
+
+- Raise catchable `limit` before oversized byte buffers, regex captures and eval source copies exhaust the shared heap allowance.
+
+- A compiled function whose loop first binds several names inside a branch-updated `local` no longer reads its other locals from freed memory once those bindings grow its environment. The JIT now reloads its cached local array after every helper that can add a binding. DeslanStudio's frame loop had stopped after about five frames because of it. (#3157)
+
+- A pinned `EIGS_HASH_KEY` is overwritten and removed from the CLI's environment once read: scripts can no longer read it with `env_get` (or record it on a tape), and child processes draw their own random key instead of inheriting the pin or reading it back from the parent's `/proc/<pid>/environ` (#3183). A launcher that set the variable, including Valgrind's copy of the environment, still holds it.
+
+- `examples/ui_timeline.eigs` no longer crashes on a key press, and quits on Escape only; `examples/ui_canvas_events.eigs` no longer crashes when a clip is pressed, so select, ctrl+click toggle and ctrl+wheel zoom work again. (#3192)
+
+### Security
+
+- **Request framing no longer disagrees with a conforming proxy (#2370).** The server found a head's end by
+  searching for CR LF CR LF, read `Content-Length` from the lines before it and scanned the request line for three
+  words, so it served heads that every conforming server refuses (request smuggling's setting), ran routes with the
+  chunk framing or the next request as the body, and held a head of up to 16 MiB. Every admitted request, including an early liveness probe (#2419), is read through
+  llhttp v9.4.4 in its strict mode, the refusal is written at the byte that decides it, and one count bounds the head,
+  chunk extensions and trailer fields of a request (the CVE-2024-22019 and CVE-2023-39326 class).
+
+- HTTP static and file-route responses now stream through a fixed-size buffer, and HEAD responses use file metadata without reading the file body, preventing concurrent requests from multiplying file-sized heap allocations.
+
+- Enforce `http_route_authed` authentication before dispatching code, literal, or file route responses.
+
+- Formatter placeholder selection now scans source once, preventing crafted comments from causing disproportionate CPU use in CLI and LSP formatting.
+
+- Bound nested f-string tokenization memory by growing token arrays on demand and rejecting excess depth before allocating normal token storage.
+
+- `tensor_save` and `tensor_load` now raise `limit` if a matrix exceeds 100,000 rows
+  or its nested lists would require more than 128 MiB. This includes existing
+  files, even with a single column. Split larger matrices into smaller files
+  before upgrading.
+
+- EigenStore now sizes page-validation bitmaps without integer wraparound and bounds-checks every page mark, preventing crafted sparse stores from accessing outside the allocation.
+
+- HTTP responses now enforce one monotonic write deadline across headers and the complete body, preventing slow-reading clients from retaining workers by making intermittent progress.
+
+- Static file lookup returns 404 for a `.` path segment so a file hidden by an authenticated exact route stays hidden.
+
+- Both HTTP clients refuse HTTPS to HTTP redirects by default. `http_fetch` can opt in with `"redirect": "follow-insecure"`.
+- Authenticated routes hide static files across methods and ASCII case variants.
+- HTTP database loans refuse open startup transactions and clear session settings before returning the connection.
+
+- Every hash table a runtime string can reach is now keyed with the process's
+  SipHash key (#3112). Module namespace writes (`mod[k] is v`), environment
+  names, names and constants compiled by `eval`/`sandbox_run`/`vm_run_bytecode`,
+  and fetched HTTP response header grouping used the unseeded FNV-1a, so keys
+  built to collide made 20,000 namespace writes take about 150 times as long as
+  random keys. A `EIGS_TRACE` tape file is created with mode 0600 (an existing
+  file is narrowed to 0600), and its `V` header holds an all-zero placeholder
+  until the recording closes, so the recorded program cannot read the live key
+  from its own tape. A complete pipe recording replays with the
+  placeholder key. A killed recording missing its end record is rejected
+  in both replay modes. Embedding hosts can supply the key
+  with `eigs_set_hash_key`; the freestanding profile requires it. An entropy
+  failure makes `eigs_open`/`eigs_state_new` return NULL and CLI script startup exit 1
+  instead of calling `abort()`.
+
+- Runtime compilation uses the process SipHash key for integer and floating
+  constants as well as strings. Help, version and build information remain
+  available when the operating system cannot supply entropy (#3143).
+
+### Documentation
+
+- `docs/reference/EMBEDDING.md`'s "Threading and re-entrancy" section has a body again (#1152). The #1414 removal had
+  emptied it. It lists each process-wide surface that two states on two threads can reach: the trace tape, sink and
+  replay state; observer history and the arming sets; `g_trace_current_line`; the source provider; the
+  module-namespace table; the PRNG; the SIGPIPE disposition; and the abort flag. Each entry says whether the runtime
+  locks it, keeps it per thread, or leaves the host to serialize it. It also states that a host callback may nest
+  `eigs_eval_string` on its own attachment. Suite section [99zg] fails when the section is emptied, or when an entry or
+  its classification is missing.
+  `docs/reference/CONCURRENCY.md` now says that the `#607` lock never locks a list or dict the program shares. The TSan gate
+  now runs close-while-blocked with a counted witness that two receivers are blocked in `recv`. Its emitted-JIT row
+  now spawns from inside a JIT-compiled caller, and a control function of the same shape proves the native-return
+  witness. No runtime behaviour changes; the witness is compiled only into the TSan builds
+  (`make tsan` and the TSan HTTP server build).
+
+- Generate the builtin reference and language-server descriptions from API comments and check each example.
+
+- Generate retained library signatures and examples from the same API entries used by the editor.
+
+- Start with a tested tutorial and browse guides, reference material, explanations and internals by audience.
+
+- Consolidate the grammar and edge-case guarantees in the executable language specification.
+
+- `docs/reference/PREDICATES.md` states three more limits of the observer's windowed tests, each with its measured numbers
+  (#1580):
+  - a float counter reads `stable` and then `converged` once it is large, and from 2^50 `report` says `converged`
+    for a unit-step float counter; two executed examples pin it beside an int counter, which does not settle;
+  - `x_n = 1e-160 − n·1e-170` reads `converged`;
+  - near the scale 0.001 a verdict can change with the unit.
+
+  The scale experiment registered on #1580 adopted no rule, and `docs/design/phase2-numbers.md` records what ran
+  and what came out. No runtime change.
+
+- `docs/reference/EMBEDDING.md` states the SIGPIPE boundary for embedders under "Threading and re-entrancy" (#1607): the
+  runtime never changes the host's disposition, mask or pending signals; socket sends suppress SIGPIPE per call
+  (`MSG_NOSIGNAL`); a failed `print` raises an `io` error when SIGPIPE is ignored or handled; `exec_capture` resets
+  SIGPIPE to `SIG_DFL` in the child only and never writes to it. The runtime has no subprocess-pipe-write path and
+  makes no promise about the origin or count of an asynchronously sent SIGPIPE. The uncalled pipe helpers
+  `eigs_pipe_no_sigpipe` and `eigs_write_no_sigpipe` and their modeled partial-write test are removed; section
+  [0f2] now checks `net_send` against a reset peer, that every remaining SIGPIPE helper has a caller, and that the
+  documentation names every `src/` file that controls SIGPIPE. No behavior change.
+
+- `docs/reference/PREDICATES.md` states how Phase 2's Round 3 is judged (#1758):
+  - the pre-registered standard-test arms (`tools/observer_oracle/standard.py`);
+  - the 16 process families and the calibration/held-out split (`families.py`, `hcal/`, the drand seal in `seal.py`);
+  - the balanced-accuracy judge with a paired bootstrap and the six decision rules, compared as exact rationals
+    (`judge.py`);
+  - the reveal-path manifest, derived from the import graph;
+  - arms built by recipe under a sanitized environment (`build_arm.sh`);
+  - the recorded Deviations D1-D11 from the pre-registration, each with its reason.
+
+  No runtime change.
+
+- docs/reference/TRACE.md's Recorded Builtins section is now a table of every `N` record name, and now includes `is_dir`, `is_file`, `gfx_ticks`, `audio_stream_queued`, `import_warning` and the observer gate's `observer_source` records. `tools/tape_kinds_check.sh`, now a `make precheck` row, fails when that table leaves out a name the source records or names one nothing records (#2200).
+
+- README, SPEC, COMPARISON, BUILTINS and the other docs, `install.sh` messages, CI job
+  names and source comments no longer describe the model extension that #1414 removed
+  (#2202).
+
+- Add the Round 3 reveal driver, serial window-four recipe, blind manual-label review inventory, canonical raw-log extraction and dispatch workflow. Preserve the frozen instrument and enforce roster completeness, preflight refusals, control voiding and the R30R-2 outcome order.
+
+- Correct the hash documentation and source comments to reflect the removal of the unused HMAC-SHA256 builtin.
+
+- Published documentation identifies the build commit and links to release documentation (#2597).
+
+- The language server's hover text for `ord` no longer says that a non-string
+  answers `-1`; it has raised `type_mismatch` since #2502. The source comments
+  that still described the argument guards (`ARG_GUARD`, `STRICT_REQUIRE` and
+  their siblings) as raising only under `EIGS_STRICT` now say they raise in
+  every `EIGS_STRICT` state, and `tools/guard_comment_check.sh` (suite section
+  [2601]) keeps that wording out of `src/` (#2601).
+
+- Clarify non-finite buffer reads, strict reductions, audio argument errors, tape formats and the location of retired library helpers (#3162).
+
 ## [0.48.0] - 2026-10-29
 
 ### Breaking changes

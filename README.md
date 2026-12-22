@@ -580,7 +580,8 @@ Trajectory states: `converged`, `stable`, `equilibrium`, `oscillating`,
 `improving`, `diverging` — handy for convergence detection, instability
 alerts, or debugging without writing logging code. For noisy measurements,
 test `converged of x` directly. A signal within tolerance can still read
-`oscillating` in a report.
+`oscillating` in a report. Same-sign drift can veto settlement even within
+that tolerance if the observer cannot resolve a decaying envelope.
 
 The reserved predicate `chaotic of x` (bare `chaotic` for the last
 observed binding) refines `oscillating`. It requires 17 finite numeric

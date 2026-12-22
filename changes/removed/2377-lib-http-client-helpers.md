@@ -1,1 +1,0 @@
-- Removed `http_get` and `http_post_json` from `lib/http.eigs`. Use `http_fetch` in a build with the HTTP extension to get the response status, headers and body. For JSON requests, set the method to `POST`, set `Content-Type` to `application/json` and pass the JSON-encoded body.

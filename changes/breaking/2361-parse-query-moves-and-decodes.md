@@ -1,1 +1,0 @@
-- The HTTP module no longer supplies `parse_query`. The replacement lives in `tests/fixtures/url.eigs`, outside the installed library. The parser now decodes percent escapes and `+` in names and values, skips empty fields, preserves empty names and raises `value` for malformed escapes.

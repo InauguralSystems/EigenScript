@@ -1,1 +1,0 @@
-- Bound the work spent looking for strong owners in `weak_get` and avoid repeated cycle collections when a read immediately consumes its promoted value.

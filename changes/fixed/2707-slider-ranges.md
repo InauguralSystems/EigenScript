@@ -1,1 +1,0 @@
-- Horizontal and vertical sliders draw and drag across finite ranges as wide as `-1e308` to `1e308`. Both constructors name the invalid bound when given infinity or NaN.

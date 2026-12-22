@@ -1,1 +1,0 @@
-- Generate retained library signatures and examples from the same API entries used by the editor.

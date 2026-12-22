@@ -1,1 +1,0 @@
-- A compiled function whose loop first binds several names inside a branch-updated `local` no longer reads its other locals from freed memory once those bindings grow its environment. The JIT now reloads its cached local array after every helper that can add a binding. DeslanStudio's frame loop had stopped after about five frames because of it. (#3157)

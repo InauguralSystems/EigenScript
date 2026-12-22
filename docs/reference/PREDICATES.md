@@ -465,10 +465,24 @@ in `prior_raw` whenever a snapshot holds a full numeric history. Missing history
 counts as zero. For steps of the form `c r^k (1 + m cos(w k + phase))`,
 successive three-by-three Hankel determinants have ratio `r^3`. The ratio alone
 cannot detect growth in a single mode. The observer fits a third-order
-recurrence and uses the cubic Jury stability criterion to require all
-three roots inside the unit circle. The fit must hold within 0.0001
-of the peak step. Near-singular fits fall back to the mean test. Irregular
-modulation and short histories can still fool the half-window test.
+recurrence to the peak-normalized steps. Elimination with partial
+pivoting requires every pivot to exceed the square root of machine
+epsilon. If any pivot fails, the mean test stands.
+
+When each residual is at most 0.0001 times the smallest pivot magnitude
+(capped at 1), the cubic Jury test checks the three roots independently.
+Over n available steps, each root must satisfy `abs(root)^n < 0.995` and
+decay at more than half the mean log decay rate of the three modes.
+
+A larger residual can mean that noise has separated modes that share
+one decay rate. In that case the observer fits the more restrictive
+model with roots `r` and `r exp(±iw)`. It requires every normalized
+residual below 1e-7, modulation amplitude below the magnitude of the
+baseline, and more than 5% envelope loss over the history. To exclude a competing
+slow or growing envelope, it bounds the least possible sum of squared
+residuals over all radii with at most 5% loss. The mean test stands
+unless that bound exceeds the number of recurrence rows times 1e-14.
+Irregular modulation and short histories can still fool the half-window test.
 
 On strictly alternating steps, persistent non-shrinking two-step
 progress of both the even and odd subsequences in the same direction
@@ -580,6 +594,43 @@ limitations, not acceptance exceptions. The numbers are those of
   multipliers -0.999 and -0.9999 take 14511 and 145089 iterations,
   respectively, with cost growing approximately as ln(scale)/ln|r| as r
   approaches -1. These are ruled costs, not a new predicate or stall rule.
+
+**Jitter near the decay and growth boundary.** For same-sign steps
+±A · rᵏ · (1 + m cos(w k + φ)) · (1 + j uₖ), let ρ be the
+newer-half sum divided by the older-half sum of the last ten generated
+steps. This is also the half-mean ratio. The indeterminate band is
+**0.96 < r < 1**. Inside it, `diverging` may change under jitter.
+
+The guarantees below apply to the sampled configurations. The triples
+(step count, starting value, signed amplitude) are (10, 0, +1e-4),
+(15, 1, −1e-4), (20, 1000, +1e-4), (20, 0, −1e-4) and (10, 1, +1e-5).
+The observer sees differences of rounded values. Growth below the
+binding's resolution or noise floor can look like settlement.
+
+- **H1.** A window with r ≥ 1 and ρ ≥ 1 never reads `stable` or
+  `converged`, at any jitter.
+- **H2.** A window with r ≥ 1 and ρ ≥ 1+1e-6 reads `diverging` at every
+  jitter level.
+- **D.** A window with r ≤ 0.96 and m ≤ 0.85 never reads `diverging`.
+
+The seeded check samples 0.90 ≤ r ≤ 1.5, 0.05 ≤ m ≤ 0.85 and
+0.005 ≤ w ≤ 2 with |u_k| ≤ 1 and j in {0, 1e-10, 1e-9, 1e-8}.
+It excludes |ρ−1| < 1e-6 from its assertions because the half-mean
+test itself can flip there. The m bound matters even below r = 0.96.
+With m above about 0.93, deep modulation can cause a jitter flip at
+r = 0.9514699217770248.
+
+In the sweep on 7b8ef17e the first flip appeared at r ≈ 0.974.
+That measured edge depends on the sample. For example, with ten
+steps from zero, amp = 1e-4 and seed 1, r = 0.99, m = 0.3, w = 0.034
+and φ = 4.516039439535327 give `moving` on exact input and `diverging`
+at all three nonzero jitter levels.
+
+The excluded deep-modulation example uses the same setup with
+r = 0.9514699217770248, m = 0.9886628169286996, w = 0.01971192230903626
+and φ = 3.7775320111773905. It reads `moving` at 0 and 1e-10 and
+`diverging` at 1e-9 and 1e-8. Holding r, w and φ fixed put the onset
+between m = 0.933 and m = 0.989. This is why D stops at m = 0.85.
 
 `converged` is a stopping criterion, not proof of arrival or of a finite
 limit. Pair it with a residual test when the destination matters.

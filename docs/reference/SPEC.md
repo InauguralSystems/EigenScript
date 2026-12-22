@@ -158,8 +158,14 @@ still running
 For reproducible instruction counts on trusted inputs, set `EIGS_HASH_KEY`
 to exactly 32 lowercase hexadecimal digits. An invalid value (including
 empty) exits 1 before execution. The default is a fresh random key per
-process. CLI replay uses the first recorded key even when a valid override
-is present. Never set a fixed key for services accepting untrusted keys.
+process. The CLI overwrites the value and removes the variable from its
+environment once read, so `env_get` cannot see it, a child cannot read it back
+through the parent's `/proc/<pid>/environ`, and child processes draw their own keys.
+The guarantee covers only the CLI's own environment: a process that
+launched it with the variable set (a shell, `make`, a CI step, or a tool
+such as Valgrind that hands the program a copy of its environment) still
+holds the value, and a child can read that ancestor's environment. CLI replay
+uses the first recorded key even when a valid override is present. Never set a fixed key for services accepting untrusted keys.
 
 ### Core limits
 
@@ -2957,8 +2963,39 @@ is exact, incumbent raw-motion tests use zero noise floor. Otherwise the
 floating noise floor applies. The relative steps `r` also serve the
 oscillation and equilibrium tests and numeric `how`. Divergence uses
 raw steps, including two-step advances on both parities of an alternating
-run. For modulated decay the default window can consult five earlier raw
-steps (`prior_raw` in a full numeric trajectory). A numeric binding is
+run. A strictly alternating run whose even and odd subsequences both
+advance in one direction by non-shrinking two-step steps is `diverging`
+and not `oscillating` (#1755). For modulated decay the default window can consult five earlier raw
+steps (`prior_raw` in a full numeric trajectory). A near-singular fit or
+one without visible decay across that history leaves the raw mean test
+in force.
+
+**Jitter near the decay and growth boundary.** For same-sign steps
+±A · rᵏ · (1 + m cos(w k + φ)) · (1 + j uₖ), let ρ be the
+newer-half sum divided by the older-half sum of the last ten generated
+steps. This is also the half-mean ratio. The indeterminate band is
+**0.96 < r < 1**. Inside it, `diverging` may change under jitter.
+
+The guarantees below apply to the sampled configurations. The triples
+(step count, starting value, signed amplitude) are (10, 0, +1e-4),
+(15, 1, −1e-4), (20, 1000, +1e-4), (20, 0, −1e-4) and (10, 1, +1e-5).
+The observer sees differences of rounded values. Growth below the
+binding's resolution or noise floor can look like settlement.
+
+- **H1.** A window with r ≥ 1 and ρ ≥ 1 never reads `stable` or
+  `converged`, at any jitter.
+- **H2.** A window with r ≥ 1 and ρ ≥ 1+1e-6 reads `diverging` at every
+  jitter level.
+- **D.** A window with r ≤ 0.96 and m ≤ 0.85 never reads `diverging`.
+
+The seeded check samples 0.90 ≤ r ≤ 1.5, 0.05 ≤ m ≤ 0.85 and
+0.005 ≤ w ≤ 2 with |u_k| ≤ 1 and j in {0, 1e-10, 1e-9, 1e-8}.
+It excludes |ρ−1| < 1e-6 from its assertions because the half-mean
+test itself can flip there. The m bound matters even below r = 0.96.
+With m above about 0.93, deep modulation can cause a jitter flip at
+r = 0.9514699217770248.
+
+A numeric binding is
 not `oscillating` when its ten-step raw window is a sampled damped
 sinusoid (every d[k]² − d[k−1]·d[k+1] > 0, shrinking by one constant
 ratio below 1) or a strictly alternating, strictly shrinking run with no
@@ -2966,7 +3003,11 @@ persistent residual swing: such a sequence tends to a limit, at any
 sampling rate. `report` then reads `improving`, then `moving` until it
 settles within tolerance. For example, x″ = −x − 0.2x′ (ζ = 0.1, about
 8 samples per period) reads 1 `equilibrium`, 10 `improving` and 49
-`moving` over 60 frames. An undamped cycle still reads `oscillating`. Below the convergence band, an inexact raw swing
+`moving` over 60 frames. A full window with at least two reversals above
+the deadband and |net| <= 0.35 x path reads `oscillating` (a sampled cycle
+spanning a fractional period, #1751). An undamped cycle reads `oscillating` at about 8 samples per period; sampled
+more finely (about 16 per period) it reads `moving`, and some frames read
+`diverging` (#3180). Below the convergence band, an inexact raw swing
 vetoes settlement when its steps have fixed magnitude or repeat within floating-point noise for
 at least two cycles. Oscillation can still take priority in a report.
 See [PREDICATES.md](PREDICATES.md) for the cited rules and their residuals.

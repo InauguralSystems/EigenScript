@@ -1,1 +1,0 @@
-- Strings preserve all bytes through file I/O, HTTP bodies, printing and string operations. `chr of 0`, `\0`, `\x00` and `\u{0}` produce NUL. Dictionary keys and C string arguments reject embedded NUL with `value`. Embedders can use `eigs_value_new_string_len` and `eigs_value_as_string_len`.

@@ -1,1 +1,0 @@
-- HTTP static and file-route responses now stream through a fixed-size buffer, and HEAD responses use file metadata without reading the file body, preventing concurrent requests from multiplying file-sized heap allocations.

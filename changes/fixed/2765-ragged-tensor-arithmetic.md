@@ -1,1 +1,0 @@
-- Matrix multiplication, softmax and ReLU builtins raise `value` when rows of a numeric list differ in length. The error names the builtin, row and expected width (#2765).

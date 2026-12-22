@@ -1,1 +1,0 @@
-- Avoid repeated cycle collections when `weak_get` reads a target held by a caller local, list or dictionary.

@@ -1,1 +1,0 @@
-- `eigs_get_global` returns C `NULL` for a refused read even when a host error is already pending. A successful read of script `null` still returns a counted value.

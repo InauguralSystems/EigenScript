@@ -1,1 +1,0 @@
-- Float text now uses Python-style shortest round-trip spelling across display, f-strings and JSON (N6), preserving integral float `.0` and signed zero. Integer text remains exact. Store records and SQL parameters use the same writer, fixing dropped digits (#1762). Trace number records use the same spelling. Constant dedup preserves binary64 bits, including distinct signed zeros.

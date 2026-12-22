@@ -1,1 +1,0 @@
-- Bytecode producers can append `first_default` to a nested function descriptor so that calls omitting trailing default arguments reach the default prologue. Calls missing required arguments still raise a `value` error.

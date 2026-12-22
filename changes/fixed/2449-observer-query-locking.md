@@ -1,1 +1,0 @@
-- Observer queries now read shared bindings under the recorder lock, refresh module namespaces from their authoritative environment, and safely handle an absent observation environment (#2449).
