@@ -1085,7 +1085,8 @@ in-run time travel.
   already returned.
 - Recording is compile-gated: the compiler enables it when the program
   contains `prev of`, any `at <expr>` qualifier, or a reference to
-  `state_at` (and `EIGS_TRACE` enables it unconditionally). Programs
+  `state_at` (and `EIGS_TRACE`, or a replay under `EIGS_MAX_HEAP`,
+  enables it unconditionally). Other programs
   with no temporal queries pay nothing per assign — profiling showed
   the previous always-on recording cost roughly a third of a
   dispatch-heavy workload's runtime. Since a program cannot observe

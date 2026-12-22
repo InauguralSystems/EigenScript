@@ -4193,11 +4193,13 @@ Value* builtin_sandbox_run(Value *arg) {
             free_tokenlist(&tl);
             free_ast(ast);
             int temporal = chunk && chunk_reads_shared_temporal(chunk);
+            /* The source has used what it did of its budget: publishing can
+             * collect, and a poll after it would measure other threads. */
+            eigs_current->compile_remaining = 0;
             if (!temporal) vm_heap_unit_publish(&unit);
             int heap_stop = eigs_current->compile_heap_stop;
-            int exhausted = !heap_stop && eigs_compile_exhausted();
+            int exhausted = !heap_stop && eigs_current->compile_exhausted;
             eigs_current->compile_heap_stop = 0;
-            eigs_current->compile_remaining = 0;
             eigs_current->compile_exhausted = 0;
             trace_arm_suppress_end();
             int front_errors = g_parse_errors;

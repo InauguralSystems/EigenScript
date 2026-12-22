@@ -210,9 +210,9 @@ uses the first recorded key even when a valid override is present. Never set a f
   compiling can refuse either. A source that has taken more than 512 KiB
   stops at the stop level below. Growth that is checked before it is made
   (a request of 4 KiB or more) must leave the process within limit + 16 MiB.
-  Between a cap error and the thread's next `try`, only a single request
-  above 512 KiB must, so that a handler does not raise again because of what
-  others are compiling.
+  Between a cap error and the thread's next `try`, or its host's next
+  evaluation, only a single request above 512 KiB must, so that a handler
+  does not raise again because of what others are compiling.
   Compiling takes many times the size of the text: library code
   reaches 512 KiB at about 10 KB, and a dense list of numbers at 4 to 8 KB.
   Smaller sources, the statement each thread is compiling, smaller values
@@ -224,7 +224,9 @@ uses the first recorded key even when a valid override is present. Never set a f
   and raises `limit` instead (uncaught, the script exits 1). The text of a
   file that `load_file`, `import` or a host's `eigs_eval_file` names is
   checked against this stop level before it is read. If it would take the
-  program past the limit, released values are reclaimed first. Each copy
+  program past the limit, released values are reclaimed first. A package's
+  `eigs.json` is held to the same level while it is read and decoded, and
+  nothing of it stays. Each copy
   whose size follows the source (a token's text, a growing literal, a string
   literal in the tree or the constant pool, the copy that the bytecode
   keeps) is checked against that stop level before it is made. The source
@@ -277,9 +279,11 @@ uses the first recorded key even when a valid override is present. Never set a f
   heap setting, starting state and sequence of program allocations and
   releases, replay refuses at the same allocation as recording. Concurrent
   allocation order can change which thread crosses first. A recorded run and
-  its replay can reach the limit a little before a run without a tape: they
-  keep an environment (about 900 bytes) for each function that only returns
-  an expression, which other runs call without one.
+  its replay can reach the limit a little before a run without a tape. They
+  also keep an environment (about 900 bytes) for each function whose body
+  only returns a sum, difference or product of numbers, its parameters and
+  their fields or elements, or one of these alone. In a program that loads
+  modules, they keep observer state that nothing reads.
   Actual checked allocator failure prints “out of memory” and exits with
   status 71 without unwinding.
 

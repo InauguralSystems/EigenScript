@@ -82,7 +82,7 @@ open(d + '/text.eigs', 'w').write('#' * 15000000 + '\nx is 1\n')
 open(d + '/copied.eigs', 'w').write('#' * 1500000 + '\nusleep of 1000\n')
 open(d + '/noted.eigs', 'w').write('#' * 3000000 + '\nx is 1\n')
 # Three sources that are rejected after they compile, or while they do: two
-# ask for history (0.4 MB of bytecode each), one spends a sandbox's bytes.
+# ask for history (0.85 MB of bytecode each), one spends a sandbox's bytes.
 many = ''.join('y%d is %d\n' % (i, i) for i in range(1200))
 open(d + '/asks.txt', 'w').write(many + 'print of (report of x)\n')
 open(d + '/history.eigs', 'w').write('x is 1\n' + many + 'prev of x\n')
@@ -445,8 +445,8 @@ EIGS
 done
 
 # The stop level measures the process, but a source within 512 KiB did not
-# take it there. A handler that compiles one is not raised because another
-# thread compiles a large one: that would escape its try.
+# take it there. A handler that compiles one, in a sandbox or not, is not
+# refused because another thread compiles a large one: that would escape its try.
 cat > "$d/small.eigs" <<'EIGS'
 finished is channel of 1
 define compiler(arg) as:
@@ -467,14 +467,15 @@ loop while turn < 5:
             big is buffer of 4194304
         catch e:
             handled is handled + (eval of "0 + 1")
+            handled is handled + (sandbox_run of ["0 + 1", 1000, 10000000, 100000]).result
         r is try_recv of finished
         if r[0]:
             waiting is 0
     print of (thread_join of job)
     turn is turn + 1
-print of (handled > 5)
+print of (handled > 10)
 EIGS
-check "a handler's small eval beside a large compile" $((4 * MIB)) $((12 * MIB)) $((20 * MIB)) \
+check "a handler's small eval and sandbox_run beside a large compile" $((4 * MIB)) $((12 * MIB)) $((20 * MIB)) \
     $'limit\nlimit\nlimit\nlimit\nlimit\ntrue' small.eigs
 
 # The others have a bound of their own: growth of 4 KB or more ends once the
@@ -482,7 +483,9 @@ check "a handler's small eval beside a large compile" $((4 * MIB)) $((12 * MIB))
 # the process to the stop level alone could end up beside a whole limit of
 # ordinary storage. Four workers fill theirs at seven points of its compilation,
 # which takes a while to stop and to free. Admission and allocation are two
-# steps, so each worker may pass the bound by one buffer.
+# steps, so each worker may pass the bound by one buffer, and the front end can
+# still double a table before it stops (4.5 MiB more, for its line and column
+# tables). Without the bound, the process comes to 60 MiB and more.
 cat > "$d/bound.eigs" <<'EIGS'
 define compiler(started) as:
     send of [started, 1]
@@ -517,7 +520,7 @@ loop while turn < 8:
     turn is turn + 1
 print of "done"
 EIGS
-check "growth beside a large compile ends at limit + 16 MiB" $((32 * MIB)) $((32 * MIB)) $((49 * MIB)) \
+check "growth beside a large compile ends at limit + 16 MiB" $((32 * MIB)) $((32 * MIB)) $((56 * MIB)) \
     done bound.eigs
 
 # The text of a file is gone before its code runs as well: the bytecode keeps a

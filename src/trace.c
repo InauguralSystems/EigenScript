@@ -3490,7 +3490,13 @@ static int replay_take(const char *fn, Value **out, int host, int chunk, Value *
         if (ctx->refused) goto refused;
         into = make_list(total);
     }
+    /* A live run boxes no number of a raise, nor the size of a module's text.
+     * Leave none in the pool, before a refusal is replayed: its collector parks
+     * those of the program there, in both runs. */
+    int unboxed = raised || (fn && records_module_text(fn));
+    EigsNumberPools pools = eigs_number_pools();
     v = parse_value(hit->value + raised, raised, host ? NULL : hit->name, into);
+    if (unboxed) eigs_number_pools_trim(pools);
     if (into && !prefix) val_decref(into);
     int marker = replay_value_is_marker(hit->value);
     if (!v && !marker) {
@@ -3651,9 +3657,7 @@ int trace_source_replay(const char *kind, char **source, long *size,
     if (!__builtin_expect(g_replay_enabled, 0)) return 0;
     *source = NULL; *identity = NULL; *error = NULL;
     Value *meta = NULL;
-    int boxes = g_int_freelist_count;
     if (!trace_replay_take(kind, &meta)) return -1;
-    eigs_int_pool_trim(boxes);          /* a live read does not box the size */
     /* The tape reader raised: text refused before the read, or a bad tape. */
     if (g_has_error) { val_decref(meta); return -1; }
     if (!meta || meta->type != VAL_LIST || meta->data.list.count != 3 ||
@@ -3979,7 +3983,8 @@ void trace_assign_tape_only(const char *name, EigsSlot value) {
     trace_assign_ex(name, value, 1, 0, -1);
 }
 
-/* Assignment hooks can be active solely for a tape or live dump.
+/* Assignment hooks can be active solely for a tape, a live dump or a replay
+ * under a heap cap (replay_enable).
  * Only temporal demand permits VM stores to retain values. Provenance
  * separately determines whether the armed-name filter is sound. */
 void trace_assign_vm_at_line(const char *name, EigsSlot value, int line, int scanned) {

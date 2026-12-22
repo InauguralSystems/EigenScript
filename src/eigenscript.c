@@ -2745,16 +2745,20 @@ Value* make_int(int64_t n) {
     return v;
 }
 
-/* Free the integer boxes parked since the pool held `count`. */
-void eigs_int_pool_trim(int count) {
-    while (g_int_freelist_count > count) {
-        Value *v = g_int_freelist;
+static void number_pool_trim(Value **pool, int *parked, int keep) {
+    while (*parked > keep) {
+        Value *v = *pool;
         eigs_num_park_unpoison(v);
         EIGS_VG_DEFINED(v, sizeof(*v));
-        memcpy(&g_int_freelist, EIGS_NUM_LINK(v), sizeof(Value *));
-        g_int_freelist_count--;
+        memcpy(pool, EIGS_NUM_LINK(v), sizeof(Value *));
+        --*parked;
         free(v);
     }
+}
+
+void eigs_number_pools_trim(EigsNumberPools was) {
+    number_pool_trim(&g_num_freelist, &g_num_freelist_count, was.floats);
+    number_pool_trim(&g_int_freelist, &g_int_freelist_count, was.ints);
 }
 
 void recycle_intermediate(Value *v) {

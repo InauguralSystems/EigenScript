@@ -29,8 +29,8 @@
 /* Whole file into a NUL-terminated heap buffer; NULL on any failure,
  * including a non-regular file (#314). Caller frees. Hosted only. */
 char* read_file_util(const char *path, long *out_size);
-/* What read_file_util would allocate for a regular file, for a check before
- * the read; 0 for anything else (the read then reports it). Hosted only. */
+/* What read_file_util would allocate for a file that it can open, for a check
+ * before the read; 0 for anything else (the read then reports it). Hosted only. */
 size_t source_file_bytes(const char *path);
 /* Canonical containing directory of `path`. Hosted; caller frees. */
 char *eigs_file_directory(const char *path);

@@ -4,6 +4,7 @@
 
 #if !EIGENSCRIPT_FREESTANDING
 #include "fsutil.h"
+#include "vm.h"
 #include <limits.h>
 
 #ifndef EIGENSCRIPT_VERSION
@@ -152,14 +153,20 @@ char *eigs_package_requirements_error(const char *name, const char *path) {
     strbuf errors;
     strbuf_init(&errors);
     long size = 0;
-    char *text = found == 0 && S_ISREG(st.st_mode) && st.st_size < INT_MAX
+    char *text = found == 0 && S_ISREG(st.st_mode) && st.st_size < INT_MAX &&
+                 vm_heap_charge(EIGS_NARROW(size_t, st.st_size) + 1)
                ? read_file_util(path, &size) : NULL;
     if (!text) {
         strbuf_append_fmt(&errors, "package %s: cannot read eigs.json", name);
     } else {
-        /* #3182: the manifest's keys go with it. A replay reads no manifest,
-         * so names that stayed would only count in the recording. */
+        /* #3182: a replay reads no manifest, so whatever stayed of it would only
+         * count in the recording. Its keys and number boxes go with it, and its
+         * parts at once: a JSON tree has no cycles for which the collector
+         * should keep them. */
         uint32_t outer = g_sandbox_intern_scope, scope = env_intern_scope_begin();
+        EigsNumberPools pools = eigs_number_pools();
+        int collects = g_gc_enabled;
+        g_gc_enabled = 0;
         int pos = 0;
         Value *manifest = size < INT_MAX && !memchr(text, 0, size)
                         ? eigs_json_parse_complete(text, &pos) : NULL;
@@ -170,6 +177,8 @@ char *eigs_package_requirements_error(const char *name, const char *path) {
             check_manifest(&errors, name, manifest);
         }
         if (manifest) val_decref(manifest);
+        g_gc_enabled = collects;
+        eigs_number_pools_trim(pools);
         env_intern_scope_end(scope, outer);
     }
     if (errors.len) return strbuf_finish(&errors);

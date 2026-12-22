@@ -1226,8 +1226,13 @@ int vm_heap_charge(size_t bytes) {
      * without a recheck; otherwise large growth is checked as before. */
     int refuse = eigs_current->heap_hard_crossed;
     if (!refuse && bytes >= 4096)
-        refuse = eigs_heap_exceeds_ex(bytes, 1) &&
-                 vm_heap_exceeds_after_collect(bytes, 1);
+        /* #3182: a package's manifest is read with the module's text, and like
+         * the text stops at the front-end level. It must not reclaim: a replay
+         * reads no manifest and would keep what the recording gave up. */
+        refuse = eigs_current->heap_unit_open == HEAP_UNIT_READING
+            ? eigs_heap_past_stop(bytes)
+            : eigs_heap_exceeds_ex(bytes, 1) &&
+              vm_heap_exceeds_after_collect(bytes, 1);
     if (refuse) {
         eigs_current->heap_pending = 0;
         eigs_current->heap_hard_crossed = 0;
@@ -5502,6 +5507,9 @@ static Value *vm_execute_common(EigsChunk *chunk, Env *env, int call_argc) {
      * callback used to re-enter the scheduler and deadlock its own task
      * (#1437). execute_depth follows the native vm_execute boundary itself. */
     int outermost = (g_vm.execute_depth == 0);
+    /* A new run starts in no handler. An embedding host may never enter a
+     * `try`, which ends an earlier cap error's exemption otherwise (#3182). */
+    if (outermost && !eigs_heap_recovery_bytes()) eigs_current->heap_recovery = 0;
 #if VM_FRAMES_MAX > VM_DEFAULT_FRAMES
     if (!outermost && !vm_callback_stack_available()) {
         rt_error(EK_LIMIT, g_vm.current_line, "call stack overflow");

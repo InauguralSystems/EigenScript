@@ -4,9 +4,10 @@
  * then the same bytes are asked about as ordinary storage. The second part
  * drives the embedding front end, which opens a unit for each evaluation, and
  * a source provider that runs code itself. The third compiles code that does
- * not fit, with every front end that runs code. The last ends a unit, and asks
- * for growth, while another thread resizes a large block. The program writes
- * its source files to the current directory. */
+ * not fit, with every front end that runs code. The fourth ends a unit, and
+ * asks for growth, while another thread resizes a large block. The last replays
+ * a capped evaluation from memory, and runs first. The program writes its source
+ * files to the current directory. */
 #include "eigenscript.h"
 #include "eigs_embed.h"
 
@@ -14,6 +15,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #define MIB ((size_t)1024 * 1024)
 #define LIMIT (4 * MIB)
@@ -77,6 +81,12 @@ static void *unit_thread(void *state) {
     void *held = xrealloc(xmalloc(13 * MIB), 17 * MIB);
     int inner = eigs_heap_unit_begin();     /* joins the open unit */
     eigs_heap_unit_end(&inner);
+    /* As when a source provider evaluates code for its importer. */
+    EigsHeapPause paused = eigs_heap_unit_pause();
+    inner = eigs_heap_unit_begin();
+    free(xmalloc(1000));
+    eigs_heap_unit_end(&inner);
+    eigs_heap_unit_resume(paused);
     eigs_current->front_end_depth--;
     own_exceeds = eigs_heap_exceeds_ex(0, 1);
     own_past = eigs_heap_past_hard_bound();
@@ -96,7 +106,10 @@ static void *unit_thread(void *state) {
     /* Admitted at the stop level (8 MiB), then made, then admitted and dropped. */
     unit = eigs_heap_unit_begin();
     admits = !eigs_heap_past_stop(5 * MIB);
+    paused = eigs_heap_unit_pause();        /* to reclaim, say */
+    free(xmalloc(MIB));
     reach(7); wait_for(8);
+    eigs_heap_unit_resume(paused);
     held = xmalloc(5 * MIB);
     reach(9); wait_for(10);
     free(held);
@@ -105,6 +118,25 @@ static void *unit_thread(void *state) {
     reach(11); wait_for(12);
     eigs_thread_detach();
     return NULL;
+}
+
+/* How many evaluations a host can keep that each hold 64 KB. */
+static int evaluations_kept(void) {
+    EigsValue *kept[LIMIT / 65536];
+    int count = 0;
+    while (count < (int)(LIMIT / 65536) && (kept[count] = eigs_eval_string("buffer of 8192\n"))) count++;
+    eigs_clear_error();
+    for (int i = 0; i < count; i++) eigs_value_release(kept[i]);
+    return count;
+}
+
+/* An evaluation the heap cap refused: NULL, and the host can tell why. */
+static int refused(EigsValue *value) {
+    const char *kind = eigs_has_error() ? eigs_last_error_kind() : NULL;
+    int limit = !value && kind && strcmp(kind, "limit") == 0;
+    if (value) eigs_value_release(value);
+    eigs_clear_error();
+    return limit;
 }
 
 static void test_accounting(void) {
@@ -136,8 +168,17 @@ static void test_accounting(void) {
           "one large request must fit the process within limit + 16 MiB");
     /* So must smaller growth, except between a cap error and the next try. */
     eigs_current->heap_recovery = 0;
-    void *beside = xmalloc(admitted() - 4096);
+    void *beside = xmalloc(admitted() - 400000);
+    int unit = eigs_heap_unit_begin();
+    check(!eigs_heap_past_stop(300000) && !eigs_heap_exceeds_ex(300000, 1),
+          "a copy that a front end was admitted to make is charged once");
+    eigs_heap_unit_end(&unit);
+    free(beside);
+    beside = xmalloc(admitted() - 4096);
     check(eigs_heap_exceeds_ex(8192, 1), "growth beside a unit ends at limit + 16 MiB");
+    small = xmalloc(8192);
+    check(!eigs_heap_exceeds_ex(0, 1), "past that, a unit still does not raise another thread at dispatch");
+    free(small);
     eigs_heap_arm_recovery();
     check(!eigs_heap_exceeds_ex(8192, 1), "a unit does not refuse growth in a handler");
     small = xmalloc(1000);
@@ -155,6 +196,10 @@ static void test_accounting(void) {
     check(eigs_heap_exceeds_ex(600 * 1024, 1), "one large request in a handler must fit the process");
     free(beside);
     eigs_current->heap_recovery = 0;
+    /* A host reports the error itself and may never enter a `try`. */
+    int kept = evaluations_kept();
+    check(refused(eigs_eval_string("buffer of 1000000\n")) && evaluations_kept() == kept,
+          "the next evaluation after a cap error must fit the process again");
     /* As while a server renders a result: past the hard bound, a native
      * request still completes within the second 8 MiB, and is marked. */
     eigs_current->heap_host_render = 1;
@@ -167,7 +212,11 @@ static void test_accounting(void) {
     /* The front-end stop level measures the process, but a source that holds
      * no more than 512 KiB did not take it there. */
     check(eigs_heap_past_stop(0), "the stop level measures the process");
-    int unit = eigs_heap_unit_begin();
+    EigsValue *ran = eigs_eval_string("(sandbox_run of [\"1 + 1\", 1000, 10000000, 100000]).ok\n");
+    check(ran && eigs_value_as_bool(ran), "a unit does not spend another thread's sandbox budget");
+    if (ran) eigs_value_release(ran);
+    eigs_clear_error();
+    unit = eigs_heap_unit_begin();
     check(!eigs_heap_past_stop(8192), "a unit does not stop another thread's small source");
     check(eigs_heap_past_stop(MIB), "one large growth of a source is held to the process");
     void *source = xmalloc(600 * 1024);
@@ -201,6 +250,13 @@ static void test_accounting(void) {
     free(native);
     reach(8); wait_for(9);
     check(!eigs_heap_past_stop(MIB), "a copy that was made is counted once");
+    native = xmalloc(4 * MIB + MIB / 2);
+    EigsHeapPause paused = eigs_heap_unit_pause();
+    int nested = eigs_heap_unit_begin();
+    check(!eigs_heap_past_stop(8192), "a paused unit does not stop a small source that its provider evaluates");
+    eigs_heap_unit_end(&nested);
+    eigs_heap_unit_resume(paused);
+    free(native);
     reach(10); wait_for(11);
     check(!eigs_heap_past_stop(5 * MIB), "a copy that was not made is given back when its unit ends");
     check(admits == 2, "a source is admitted to an idle process");
@@ -253,15 +309,6 @@ static char *assignments(int count) {
     for (int i = 0; i < count; i++)
         used += (size_t)snprintf(text + used, size - used, "x is %d\n", i);
     return text;
-}
-
-/* An evaluation the heap cap refused: NULL, and the host can tell why. */
-static int refused(EigsValue *value) {
-    const char *kind = eigs_has_error() ? eigs_last_error_kind() : NULL;
-    int limit = !value && kind && strcmp(kind, "limit") == 0;
-    if (value) eigs_value_release(value);
-    eigs_clear_error();
-    return limit;
 }
 
 /* ---- the embedding front end ---- */
@@ -377,7 +424,7 @@ static void *embed_thread(void *arg) {
     value = eigs_eval_file("fits.eigs");
     file_makes_room = value && !eigs_has_error();
     if (value) eigs_value_release(value);
-    /* The same for bytecode that does not fit: 370 KB, with 200 KB left. */
+    /* The same for bytecode that does not fit: 460 KB, with 200 KB left. */
     leave_cycles();
     ballast = xmalloc(admitted() - 200000);
     free(xmalloc(5 * MIB));                 /* the next scan is due */
@@ -554,7 +601,7 @@ static void *refused_thread(void *source) {
 /* Bytecode that stays is ordinary storage. Published before it is known to
  * fit, it raises whichever thread looks before the refused code is freed. */
 static void test_code_that_does_not_fit(void) {
-    /* Takes about 0.9 MB to compile and keeps 370 KB, with 200 KB left. */
+    /* Takes about 0.9 MB to compile and keeps 460 KB, with 200 KB left. */
     char *source = assignments(1000);
     FILE *file = fopen("kept.eigs", "w");
     if (!file || fputs(source, file) < 0 || fclose(file) != 0) abort();
@@ -628,9 +675,69 @@ static void test_resized_block(void) {
     eigs_close(state);
 }
 
+/* ---- a replay from memory ---- */
+
+/* Between two processes: a recording leaves the assignment hooks armed. */
+static struct {
+    double result[2];
+    size_t size;
+    char tape[1 << 20];
+} *shared;
+
+static void keep_tape(const char *line, size_t size, void *user) {
+    (void)user;
+    if (size > sizeof shared->tape - shared->size) abort();
+    memcpy(shared->tape + shared->size, line, size);
+    shared->size += size;
+}
+
+/* Fills the last 300 KB. A tape gives the calls before that an environment
+ * each, which stays. The sum shows that the replay read the tape. */
+static int capped_run(int replays) {
+    EigsState *state = eigs_open();
+    if (!state) return 2;
+    if (!replays) eigs_set_trace_sink(keep_tape, NULL);
+    else if (!eigs_set_replay_tape(shared->tape, shared->size, 1)) return 3;
+    void *ballast = xmalloc(admitted() - 300000);
+    EigsValue *value = eigs_eval_string(
+        "define up(n) as:\n    return n + 1\n"
+        "define down(n) as:\n    return n - 1\n"
+        "define twice(n) as:\n    return n * 2\n"
+        "define half(n) as:\n    return n * 0.5\n"
+        "n is (up of 1) - (down of 3) + (twice of 1) - (half of 4)\n"
+        "head is []\n"
+        "try:\n    loop while true:\n"
+        "        head is [head]\n        n is n + 1\n"
+        "catch e:\n    head is null\n"
+        "n + (random of null)\n");
+    if (value) shared->result[replays] = eigs_value_as_num(value);
+    int failed = !value || eigs_has_error();
+    if (value) eigs_value_release(value);
+    free(ballast);
+    eigs_close(state);
+    eigs_trace_shutdown();
+    return failed;
+}
+
+static void test_replay_from_memory(void) {
+    shared = mmap(NULL, sizeof *shared, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (shared == MAP_FAILED) abort();
+    for (int replays = 0; replays < 2; replays++) {
+        int status = -1;
+        pid_t child = fork();
+        if (child == 0) exit(capped_run(replays));
+        check(child > 0 && waitpid(child, &status, 0) == child && status == 0,
+              replays ? "a tape in memory is replayed under a cap" : "an evaluation is recorded under a cap");
+    }
+    check(shared->result[0] > 100 && shared->result[0] == shared->result[1],
+          "a replay from memory reaches the limit where its recording did");
+    munmap(shared, sizeof *shared);
+}
+
 int main(void) {
     /* A failure can end the process without a flush. */
     if (setvbuf(stdout, NULL, _IOLBF, 0) != 0 || setenv("EIGS_MAX_HEAP", "4194304", 1) != 0) return 2;
+    test_replay_from_memory();      /* before any thread starts: it forks */
     test_accounting();
     test_embedding();
     test_code_that_does_not_fit();

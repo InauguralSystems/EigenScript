@@ -1980,6 +1980,7 @@ void eigs_heap_unit_read_end(int unit, size_t text_bytes);
 typedef struct {
     int open;
     uint64_t base;
+    uint64_t promised;
 } EigsHeapPause;
 EigsHeapPause eigs_heap_unit_pause(void);
 void eigs_heap_unit_resume(EigsHeapPause was);
@@ -2063,7 +2064,14 @@ static inline int has_handle_tag(const Value *v, HandleType type) {
     return v && v->handle_kind == type + 1;
 }
 void recycle_intermediate(Value *v);
-void eigs_int_pool_trim(int count);
+/* How many dead number boxes the thread's pools hold for reuse. They count as
+ * in use: trim the pools back after work that only a recording or only its
+ * replay does (#3182). */
+typedef struct { int floats, ints; } EigsNumberPools;
+static inline EigsNumberPools eigs_number_pools(void) {
+    return (EigsNumberPools){g_num_freelist_count, g_int_freelist_count};
+}
+void eigs_number_pools_trim(EigsNumberPools was);
 Value* make_str(const char *s);
 Value *make_bytes(int count, const void *source);
 Value* make_str_len(const char *s, size_t n);   /* #1183: explicit payload length */

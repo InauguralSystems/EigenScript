@@ -4477,7 +4477,12 @@ static EigsChunk *compile_ast_unit(ASTNode *ast, Env *env, const char *src,
 #if !EIGENSCRIPT_FREESTANDING
         chunk->src->resolve_dir = realpath(base, NULL);
 #endif
-        if (!chunk->src->resolve_dir) chunk->src->resolve_dir = xstrdup(base);
+        /* #3182: not counted, as realpath's result is not. A replay often has
+         * no such directory, where its recording had. */
+        if (!chunk->src->resolve_dir) {
+            size_t bytes = strlen(base) + 1;
+            chunk->src->resolve_dir = memcpy(eigs_tape_resize(NULL, bytes), base, bytes);
+        }
     }
 
     Compiler compiler;

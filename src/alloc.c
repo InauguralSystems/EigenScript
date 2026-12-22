@@ -201,11 +201,12 @@ void eigs_heap_unit_read_end(int unit, size_t text_bytes) {
 
 EigsHeapPause eigs_heap_unit_pause(void) {
     EigsThread *t = eigs_current;
-    EigsHeapPause was = {t->heap_unit_open, t->heap_unit_base};
+    EigsHeapPause was = {t->heap_unit_open, t->heap_unit_base, t->heap_promised};
     if (was.open) {
-        pthread_mutex_lock(&g_alloc_stats_lock);
-        heap_promise_locked(0);
-        pthread_mutex_unlock(&g_alloc_stats_lock);
+        /* A promised copy stays in flight in the sums, so other threads see it,
+         * but nothing requested during the pause takes it. */
+        t->heap_promised = 0;
+        t->heap_unit_reserved -= was.promised;
         t->heap_unit_base = t->heap_unit_live;
         t->heap_unit_open = HEAP_UNIT_CLOSED;
     }
@@ -213,8 +214,11 @@ EigsHeapPause eigs_heap_unit_pause(void) {
 }
 
 void eigs_heap_unit_resume(EigsHeapPause was) {
-    eigs_current->heap_unit_open = was.open;
-    eigs_current->heap_unit_base = was.base;
+    EigsThread *t = eigs_current;
+    t->heap_unit_open = was.open;
+    t->heap_unit_base = was.base;
+    t->heap_promised = was.promised;
+    t->heap_unit_reserved += was.promised;
 }
 
 void eigs_heap_unit_end(int *unit) {
@@ -256,13 +260,16 @@ int eigs_heap_exceeds_ex(size_t growth, int use_room) {
     /* #3182: beside the units of other threads, growth can take the process
      * past the limit. It ends at the second hard room, whatever holds the
      * storage, with what is in flight: a front end resizes blocks of several
-     * MiB. Between a cap error and its next try, a thread is not refused for
-     * that: its handler would raise again, for storage of others. Only growth
-     * larger than any recovery room is. */
+     * MiB. Between a cap error and its next try or run, a thread is not
+     * refused for that: its handler would raise again, for storage of others.
+     * Only growth larger than any recovery room is. */
     int caught = eigs_current && eigs_current->heap_recovery;
-    if (!exceeded && growth && (!caught || growth > EIGS_HEAP_MAX_RECOVERY))
-        exceeded = g_alloc_stats_live + heap_reserved >
+    if (!exceeded && growth && (!caught || growth > EIGS_HEAP_MAX_RECOVERY)) {
+        /* A front end charges the copy that it was just promised. */
+        uint64_t others = heap_reserved - (eigs_current ? eigs_current->heap_promised : 0);
+        exceeded = g_alloc_stats_live + others >
                    heap_past_limit(2 * HEAP_HARD_ROOM) - growth;
+    }
     pthread_mutex_unlock(&g_alloc_stats_lock);
     return exceeded;
 }

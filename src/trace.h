@@ -105,9 +105,10 @@ extern int g_trace_enabled_storage;
 #define g_trace_enabled __atomic_load_n(&g_trace_enabled_storage, __ATOMIC_ACQUIRE)
 #define trace_enabled_store(v) __atomic_store_n(&g_trace_enabled_storage, (v), __ATOMIC_RELEASE)
 
-/* Stores enter the shared hooks when a live observer, tape or temporal
- * query needs them. A tape emits every assignment and a live dump can
- * inspect the store, but neither should keep unqueried weak targets alive.
+/* Stores enter the shared hooks when a live observer, tape, temporal query
+ * or replay under a heap cap needs them. A tape emits every assignment and a
+ * live dump can inspect the store, but neither should keep unqueried weak
+ * targets alive.
  * The compiler separately arms history for names reached by temporal
  * queries, or all names for a query such as state_at. */
 /* ATOMIC, relaxed — same idiom and same reason as the per-state obs flags in
@@ -158,8 +159,9 @@ void trace_arm_suppress_begin(void);
 void trace_arm_suppress_end(void);
 void trace_arm_observer_history(void);
 
-/* Enter the interpreter and native store hooks for tape output or live diagnostics
- * without selecting any additional names for temporal history. */
+/* Enter the interpreter and native store hooks for tape output, live diagnostics
+ * or a replay under a heap cap, without selecting any additional names for
+ * temporal history. */
 void trace_arm_assignment_hooks(void);
 void trace_arm_history_all(void);
 void trace_arm_history_all_mt(void);

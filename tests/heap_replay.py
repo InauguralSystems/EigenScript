@@ -200,9 +200,12 @@ print of outcome
         for folder, extra in ((live, {"EIGS_TRACE": str(tape)}),
                               (bare, {"EIGS_REPLAY": str(tape), "EIGS_REPLAY_STRICT": "1"})):
             (folder / "test.eigs").write_text(source)
+            if folder is bare:
+                live.rename(root / "away")      # replay needs no module, nor its folder
             run = subprocess.run([binary, "test.eigs"], cwd=folder, timeout=60, capture_output=True,
                                  env={**env, "EIGS_MAX_HEAP": str(cap), **extra})
             seen.append((run.returncode, run.stdout))
+        (root / "away").rename(live)
         if seen[0] != seen[1]:
             raise AssertionError(("replay moved the limit", case, seen, run.stderr[-500:]))
         return seen[0]
@@ -218,11 +221,15 @@ print of outcome
     # after a scan it is refused. 11 turns after, it is refused only if the text
     # was read before it.
     big_text = "#" * 200000 + "\nx is 1\n"
-    package = live / "eigs_modules" / "packed"
+    packages = live / "eigs_modules"
+    package = packages / "packed"
     package.mkdir(parents=True)
     (live / "eigs.json").write_text('{"name": "app", "version": "1.0.0"}')
-    (package / "eigs.json").write_text(
-        '{"name": "packed", "version": "1.0.0", "description": "' + "d" * 3000 + '"}')
+    # Only the recording reads a package's manifest: nothing of it may stay.
+    (package / "eigs.json").write_text(json.dumps({
+        "name": "packed", "version": "1.0.0", "description": "d" * 6000,
+        "deps": {"a/b": {"git": "https://example.com/b"}}, "numbers": [1 << 62, 1.5],
+        "requires": {"eigenscript": ">=0.1.0", "capabilities": []}}))
     for module in (live / "comment.eigs", live / "math.eigs", package / "packed.eigs"):
         module.write_text(big_text)             # math shadows the stdlib's, which warns
 
@@ -251,13 +258,14 @@ catch e:
     print of e.kind
 ''', (site, held, turns))
 
-    sizes = 0
+    points = sizes = 0
 
     def turning_point(run, low, high, want):
-        nonlocal sizes
+        nonlocal points, sizes
         ends = [run(low), run(high)]
         if ends != [(0, want[0]), (0, want[1])]:
             raise AssertionError(("the sizes must enclose a turning point", low, high, ends))
+        points += 1
         sizes += 2
         while high - low > 1:
             middle = (low + high) // 2
@@ -276,6 +284,120 @@ catch e:
         # would reuse the box in which replay decodes the size of the text.
         source = f'try:\n    {site}\n    print of "fits"\ncatch e:\n    print of e.kind\n'
         turning_point(lambda cap: recorded(source, (site, cap), cap), MIB // 4, 4 * MIB, (b"limit\n", b"fits\n"))
+    # Like the module's text, a manifest stops at the front end's level. The limit
+    # is for what stays, so a long one takes no room from its module.
+    most = []
+    for name, about in (("brief", "d"), ("wordy", "d" * 900000)):
+        (packages / name).mkdir()
+        (packages / name / "eigs.json").write_text(json.dumps({"name": name, "description": about}))
+        (packages / name / f"{name}.eigs").write_text((live / "m3000.eigs").read_text())
+        most.append(turning_point(lambda held: recorded(f'''held is byte_buffer of {held}
+try:
+    import {name}
+    print of "fits"
+catch e:
+    print of e.kind
+''', (name, held)), 1000000, 3900000, (b"fits\n", b"limit\n")))
+    if most[0] != most[1]:
+        raise AssertionError(("the size of a manifest moved the limit", most))
+    # A text or a file refused before it is read makes the program reclaim too.
+    # The integers in this ring go to a pool for reuse and stay in use in both
+    # runs. The numbers that the replay decodes from the recorded error must not.
+    # The last buffer tells, to the byte.
+    (live / "huge.eigs").write_text("#" * 7000000 + "\nx is 1\n")
+    for name in ("heavy", "wide"):
+        (packages / name).mkdir()
+        (packages / name / f"{name}.eigs").write_text("x is 1\n")
+    with open(packages / "heavy" / "eigs.json", "wb") as manifest:
+        manifest.truncate(30 * MIB)
+
+    def buffer_after_refusal(site, size):
+        return recorded(f'''held is buffer of 250000
+ids is range of 100
+i is 0
+loop while i < 100:
+    ids[i] is 4611686018427387904 + i
+    i is i + 1
+ring is {{"ids": ids}}
+ring.self is ring
+ids is null
+ring is null
+try:
+    {site}
+catch e:
+    print of e.kind
+try:
+    last is byte_buffer of {size}
+    print of "fits"
+catch e:
+    print of e.kind
+''', (site, size))
+
+    for site in ('load_file of "huge.eigs"', "import huge", 'read_bytes_buf of "huge.eigs"', "import heavy"):
+        turning_point(lambda size: buffer_after_refusal(site, size), 1500000, 2500000,
+                      (b"limit\nfits\n", b"limit\nlimit\n"))
+    # The collector still holds `drop` when the program releases it, and looks at
+    # the 50 lists around it first. The refusal lets go of it in both runs, or the
+    # handler would keep its room above the limit in one of them.
+    turning_point(lambda size: recorded(f'''pad is byte_buffer of 3880000
+drop is [byte_buffer of 100000]
+also is drop
+keep is []
+i is 0
+loop while i < 50:
+    if i == 25:
+        drop is null
+    item is [i]
+    append of [keep, item]
+    i is i + 1
+item is null
+also is null
+outcome is "fits"
+try:
+    try:
+        import heavy
+    catch e:
+        last is byte_buffer of {size}
+catch e:
+    outcome is e.kind
+print of outcome
+''', ("import heavy", size)), 1000, 400000, (b"fits\n", b"limit\n"))
+    # A manifest can also need too much once it is decoded. No request for these
+    # lists is large enough to be charged, so the last one can be what crosses the
+    # hard bound. Then the import has to raise, not the next one to ask.
+    (packages / "wide" / "eigs.json").write_text(
+        json.dumps({"name": "wide", "lists": [[[[]] * 40] * 40] * 40}))
+    turning_point(lambda held: recorded(f'''held is byte_buffer of {held}
+try:
+    import wide
+    print of "fits"
+catch e:
+    print of e.kind
+''', ("import wide", held)), 0, 4000000, (b"fits\n", b"limit\n"))
+    # A file that cannot be opened must not be asked about, which reclaims: the
+    # tape has only its error. Root can open it, and loads one more module.
+    locked = live / "locked.eigs"
+    locked.write_text("#" * (3 * MIB // 2) + "\nx is 1\n")
+    locked.chmod(0)
+    for site in ('load_file of "locked.eigs"', "import locked"):
+        turning_point(lambda size: recorded(f'''held is buffer of 250000
+define leave(n) as:
+    loop while n > 0:
+        local ring is {{"pad": buffer of 32768}}
+        ring.self is ring
+        n is n - 1
+leave of 3
+try:
+    {site}
+catch e:
+    e is null
+leave of 4
+try:
+    last is byte_buffer of {size}
+    print of "fits"
+catch e:
+    print of e.kind
+''', (site, size)), 100000, 3000000, (b"fits\n", b"limit\n"))
     # A refusal scans for cycles once 4 MiB have been allocated since the last
     # scan. Counting the taped chunks would bring that scan forward: replay
     # would reclaim these dead rings and run the module the recording refused.
@@ -342,7 +464,7 @@ print of refused
             refused += int(result[1].split()[0])
     if not refused:
         raise AssertionError("no turn reached the limit")
-    print(f"modules: {count} programs, {len(big_sites) * 3} turning points in {sizes} sizes, "
+    print(f"modules: {count} programs, {points} turning points in {sizes} sizes, "
           f"2 beside dead rings, {len(sites) * 4} loops with {refused} refusals")
 
 
