@@ -209,9 +209,10 @@ uses the first recorded key even when a valid override is present. Never set a f
   source that has taken more than that stops at the stop level below, and a
   single charged request for more than that must leave the process within
   limit + 16 MiB. Either can be refused because of what other threads are
-  compiling. Smaller sources, and the statement each thread is compiling,
-  can still take the process past the bounds below until their threads
-  finish or stop.
+  compiling. Compiling takes many times the size of the text: library code
+  reaches 512 KiB at about 20 KB, and a dense list of numbers at about 4 KB.
+  Smaller sources, and the statement each thread is compiling, can still
+  take the process past the bounds below until their threads finish or stop.
   Native work, compilation and collection can overshoot before dispatch.
   Compiling a script or `load_file`, `import`, `eval`, `try_parse` or
   `sandbox_run` source stops once live bytes would pass the limit by 4 MiB

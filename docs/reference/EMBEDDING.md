@@ -330,9 +330,9 @@ allocation. The setting is process-wide and defaults to zero (off).
 All states share this soft limit on tracked live requests. A crossing
 surfaces as a catchable `limit` error. What one evaluation holds while it
 compiles can refuse another host thread only when that thread asks for more
-than 512 KiB at once, or evaluates a source that needs more. An evaluation
-refused at the cap, while it compiles or while it runs, returns `NULL` with a
-`limit` error. Use `sandbox_run` for a separate
+than 512 KiB at once, or evaluates a source that needs more (about 20 KB of
+code). An evaluation refused at the cap, while it compiles or while it runs,
+returns `NULL` with a `limit` error. Use `sandbox_run` for a separate
 per-call cumulative allowance. Account separately for host memory, stacks
 and untracked allocations. A real checked allocation failure terminates
 the process with status 71, and so does a request past limit + 8 MiB

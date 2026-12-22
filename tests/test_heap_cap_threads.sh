@@ -80,10 +80,9 @@ open(d + '/text.eigs', 'w').write('#' * 15000000 + '\nx is 1\n')
 open(d + '/copied.eigs', 'w').write('#' * 1500000 + '\nx is 1\n')
 open(d + '/noted.eigs', 'w').write('#' * 3000000 + '\nx is 1\n')
 # A REPL block of 140 lists, which takes about 3.8 MB to compile and keeps
-# 0.4 MB, and one of 60, which takes 1.7 MB and keeps 0.1 MB.
-for name, lists in ('block', 140), ('short', 60):
-    open(d + '/' + name + '.txt', 'w').write(
-        'if true:\n' + ''.join('    a%d is [%s0]\n' % (j, '0, ' * 100) for j in range(lists)) + '\n')
+# 0.4 MB.
+open(d + '/block.txt', 'w').write(
+    'if true:\n' + ''.join('    a%d is [%s0]\n' % (j, '0, ' * 100) for j in range(140)) + '\n')
 PY
 
 # Every front end a worker can run, eight at once, all refused. Each try must
@@ -351,9 +350,11 @@ print of f"escaped {escaped}"
 EIGS
 check "a source evaluated on 8 workers" $((4 * MIB)) $((3 * MIB)) $((20 * MIB)) \
     'escaped 0' copies.eigs
-# The REPL too. With 0.1 MB left, the front end refuses the input, not the
-# first instruction of its code.
-{ echo 'held is buffer of 500000'; cat "$d/short.txt"; echo 'print of "next"'; } > "$d/repl.txt"
+# The REPL too. With 0.25 to 0.3 MB left, the front end refuses the block, not
+# the first instruction of its code, and the next line runs. The room has to
+# suit every build: a server build starts with more storage in use, and the
+# REPL keeps its 64 KB line buffer.
+{ echo 'held is buffer of 470000'; cat "$d/block.txt"; echo 'print of "next"'; } > "$d/repl.txt"
 check "REPL input that does not fit once compiled" $((4 * MIB)) $((4 * MIB)) $((8 * MIB)) \
     'heap cap exceeded while compiling (EIGS_MAX_HEAP=4194304)' ''
 
