@@ -3101,6 +3101,7 @@ Value* builtin_try_parse(Value *arg) {
     int saved_errors = g_parse_errors;
     g_parse_errors = 0;
 
+    EIGS_HEAP_SOURCE_UNIT(unit);
     TokenList tl = tokenize(src);
     ASTNode *ast = parse(&tl);
 
@@ -3135,8 +3136,8 @@ Value* builtin_eval(Value *arg) {
     const char *src = arg->data.str;
     if (!src || !src[0]) return make_null();
 
-    /* The compiled chunk retains a copy of the source. Refuse it
-     * before concurrent parsers spend the shared recovery allowance. */
+    /* The compiled chunk retains a copy of the source. Charge it before the
+     * front end makes it, so a source that cannot stay is refused here. */
     if (eigs_heap_capped() && !vm_heap_charge(strlen(src) + 1)) return make_null();
 
     int saved_errors = g_parse_errors;
@@ -3145,7 +3146,7 @@ Value* builtin_eval(Value *arg) {
     EigsStderrSilence parse_guard;
     eigs_json_parse_silence_begin(&parse_guard);
     eigs_current->compile_heap_stop = 0;
-    EIGS_HEAP_FRONT_UNIT();   /* #3182: closes after the frees below */
+    EIGS_HEAP_SOURCE_UNIT(unit);
     TokenList tl = tokenize(src);
     ASTNode *ast = parse(&tl);
     eigs_json_parse_silence_end(&parse_guard);
@@ -3166,24 +3167,24 @@ Value* builtin_eval(Value *arg) {
      * fail the eval instead of executing a placeholder chunk. */
     Env *target = g_builtin_call_env ? g_builtin_call_env : g_global_env;
     EigsChunk *ev_chunk = compile_ast(ast, target, src, "<eval>");
+    /* Fn bodies are compiled into chunks, so the chunk borrows nothing from
+     * the tokens or the tree. Kept, they would count against the heap budget
+     * for as long as the code runs (#3182). */
+    free_tokenlist(&tl);
+    free_ast(ast);
+    vm_heap_unit_publish(&unit);
     if (g_parse_errors > 0) {
         g_parse_errors = saved_errors;
         chunk_free(ev_chunk);
-        free_tokenlist(&tl);
-        free_ast(ast);
         if (eigs_current->compile_heap_stop) vm_heap_compile_refused();
         else rt_error(EK_PARSE, 0, "eval: compile error in code string");
         return make_null();
     }
     g_parse_errors = saved_errors;
-    eigs_heap_front_unit_end();   /* the unit runs as ordinary storage */
     Value *result = vm_execute(ev_chunk, target);
     /* Chunks are refcounted: drop the creator ref; fn values keep their
      * nested chunks alive. */
     chunk_free(ev_chunk);
-    free_tokenlist(&tl);
-    /* Fn bodies are cloned or compiled into chunks — AST is safe to free. */
-    free_ast(ast);
     return result ? result : make_null();
 }
 
@@ -4184,11 +4185,14 @@ Value* builtin_sandbox_run(Value *arg) {
             trace_arm_suppress_begin();
             eigs_current->compile_remaining = max_bytes;
             eigs_current->compile_exhausted = 0;
-            EIGS_HEAP_FRONT_UNIT();   /* #3182 */
+            EIGS_HEAP_SOURCE_UNIT(unit);
             TokenList tl = tokenize(source ? source : "");
             ASTNode *ast = eigs_compile_exhausted() ? NULL : parse(&tl);
             if (!eigs_compile_exhausted() && g_parse_errors == 0 && ast)
                 chunk = compile_ast(ast, sbox, source ? source : "", "<sandbox>");
+            free_tokenlist(&tl);
+            free_ast(ast);
+            vm_heap_unit_publish(&unit);
             int heap_stop = eigs_current->compile_heap_stop;
             int exhausted = !heap_stop && eigs_compile_exhausted();
             eigs_current->compile_heap_stop = 0;
@@ -4197,14 +4201,11 @@ Value* builtin_sandbox_run(Value *arg) {
             trace_arm_suppress_end();
             int front_errors = g_parse_errors;
             eigs_diag_suppress_end();
-            free_tokenlist(&tl);
-            free_ast(ast);
             g_parse_errors = saved_errors;
             if (heap_stop || exhausted || front_errors || !chunk) {
                 if (chunk) chunk_free(chunk);
                 chunk = NULL;
             }
-            eigs_heap_front_unit_end();
             if (heap_stop) {
                 eigs_current->heap_pending = 0;
                 eigs_current->heap_hard_crossed = 0;

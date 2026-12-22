@@ -112,6 +112,12 @@ char *eigs_executable_path(const char *argv0) {
     }
 }
 
+size_t source_file_bytes(const char *path) {
+    struct stat st;
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) return 0;
+    return EIGS_NARROW(size_t, st.st_size) + 1;
+}
+
 /* File I/O helper — used by load_file and main() */
 char* read_file_util(const char *path, long *out_size) {
     FILE *f = fopen(path, "rb");

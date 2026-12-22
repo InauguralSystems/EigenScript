@@ -4465,8 +4465,10 @@ static EigsChunk *compile_ast_unit(ASTNode *ast, Env *env, const char *src,
     chunk->compiler_scanned = 1;
     /* #407: retain the unit's source for runtime-error caret excerpts.
      * Owned copy — callers free their buffers while closures can keep
-     * chunks alive indefinitely. Nested fn chunks share the blob. */
-    chunk->src = srcbuf_new(src, file);
+     * chunks alive indefinitely. Nested fn chunks share the blob.
+     * #3182: as large as the source, so checked like its other copies. */
+    if (src && !eigs_front_end_copy_refused(strlen(src) + 1))
+        chunk->src = srcbuf_new(src, file);
     if (chunk->src) {
         /* Compile context wins over the still-running loader's frame.
          * Nested functions share this owned blob after the loader returns. */

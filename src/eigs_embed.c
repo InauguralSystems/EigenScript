@@ -189,8 +189,10 @@ static void obs_record_closed_execution(void) {
         obs_flag_store(obs_history_gap, 1);
 }
 
+/* The caller opens the source unit. `text` is where it keeps a buffer behind
+ * `src` that is to be released with the unit, or NULL when the host owns it. */
 static EigsValue *eval_source(const char *src, const char *file_dir,
-                              const char *file) {
+                              const char *file, char **text, int *unit) {
     if (!src || !eigs_current || !g_global_env) return NULL;
     Env *global = g_global_env;
 
@@ -216,6 +218,7 @@ static EigsValue *eval_source(const char *src, const char *file_dir,
     TokenList tl = tokenize(src);
     if (g_parse_errors > 0) {
         free_tokenlist(&tl);
+        if (eigs_current->compile_heap_stop) vm_heap_compile_refused();
         return NULL;
     }
 
@@ -223,6 +226,7 @@ static EigsValue *eval_source(const char *src, const char *file_dir,
     if (g_parse_errors > 0) {
         free_ast(ast);
         free_tokenlist(&tl);
+        if (eigs_current->compile_heap_stop) vm_heap_compile_refused();
         return NULL;
     }
 
@@ -263,6 +267,15 @@ static EigsValue *eval_source(const char *src, const char *file_dir,
         snprintf(g_import_resolve_dir, sizeof(g_import_resolve_dir), "%s", saved_dir);
         free(saved_dir);
     }
+    /* As in builtin_eval: the chunk owns all it needs. */
+    free_ast(ast);
+    free_tokenlist(&tl);
+    if (text) {
+        free(*text);
+        *text = NULL;
+    }
+    vm_heap_unit_publish(unit);
+    if (eigs_current->compile_heap_stop) vm_heap_compile_refused();
 
     /* Like load_file, reject conservatively at the compile boundary. The
      * source scan cannot prove which binding a future read will reach. Keep
@@ -284,8 +297,6 @@ static EigsValue *eval_source(const char *src, const char *file_dir,
      * assignments before the raise are just as unrecorded. */
     obs_record_closed_execution();
     chunk_free(chunk);
-    free_ast(ast);
-    free_tokenlist(&tl);
 
     if (g_has_error) {
         if (result) val_decref(result);
@@ -297,7 +308,8 @@ static EigsValue *eval_source(const char *src, const char *file_dir,
 EigsValue *eigs_eval_string(const char *src) {
     EmbedFenv fenv;
     embed_fenv_enter(&fenv);
-    EigsValue *result = eval_source(src, NULL, "<embed>");
+    EIGS_HEAP_SOURCE_UNIT(unit);
+    EigsValue *result = eval_source(src, NULL, "<embed>", NULL, &unit);
     embed_fenv_leave(&fenv);
     return result;
 }
@@ -306,18 +318,25 @@ EigsValue *eigs_eval_file(const char *path) {
     EmbedFenv fenv;
     embed_fenv_enter(&fenv);
     EigsValue *result = NULL;
+    EIGS_HEAP_SOURCE_UNIT(unit);
 #if EIGENSCRIPT_FREESTANDING
     (void)path;
     /* no filesystem — embed callers pass source strings */
 #else
     if (!path || !eigs_current) goto out;
+    /* As in load_file, a text that does not fit is refused before the read. */
+    if (eigs_heap_capped() && vm_heap_text_past_stop(source_file_bytes(path))) {
+        eigs_clear_error();
+        vm_heap_compile_refused();
+        goto out;
+    }
     long size = 0;
-    char *src = read_file_util(path, &size);
-    if (!src) goto out;
+    char *text = read_file_util(path, &size);
+    if (!text) goto out;
     char *dir = eigs_file_directory(path);
-    result = eval_source(src, dir, path);
+    result = eval_source(text, dir, path, &text, &unit);
     free(dir);
-    free(src);
+    free(text);
 #endif /* !EIGENSCRIPT_FREESTANDING */
 out:
     embed_fenv_leave(&fenv);
@@ -844,5 +863,11 @@ void eigs_set_source_provider(EigsSourceProvider fn, void *userdata) {
  * (freestanding) the filesystem resolution chain. */
 const char *eigs_source_lookup(const char *name) {
     if (!g_source_provider || !name) return 0;
-    return g_source_provider(name, g_source_provider_ud);
+    /* #3182: the callers hold a source unit open, and the provider is host
+     * code that can run programs. What those keep is ordinary storage. */
+    int in_unit = eigs_current->heap_unit_open, unit = in_unit;
+    eigs_heap_unit_end(&unit);
+    const char *text = g_source_provider(name, g_source_provider_ud);
+    if (in_unit) eigs_heap_unit_begin();
+    return text;
 }

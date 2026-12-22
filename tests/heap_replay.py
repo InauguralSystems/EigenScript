@@ -18,10 +18,13 @@ def cases():
     for pad in (196608, 131072, 163840, 0, 262144, 327680):
         yield "ls", 1500, 4 * MIB, pad, 16, "cycles"
     # Force a refusal building argv, then cross the recovery allowance
-    # copying the long tail. Sweep the headroom
-    # because the runtime's initial live set depends on the build.
-    for i in range(32):
-        yield "args", 4096, (4 + i % 4) * MIB, 204800 + i * 1024, 16, "pending"
+    # copying the long tail. Sweep the headroom because the runtime's initial
+    # live set depends on the build. A handler loses its recovery room once the
+    # heap is 64 KiB below the limit, and the caught error takes about 2 KB. A
+    # recorded run and its replay that measure that error differently can only
+    # disagree within those 2 KB, so the step is smaller.
+    for i in range(64):
+        yield "args", 4096, (4 + i % 4) * MIB, 204800 + i * 1536, 16, "pending"
     rng = random.Random(SEED)
     for i in range(54):
         for name in ("ls", "args", "read_bytes", "read_text", "random_normal", "read_bytes_buf"):
@@ -137,7 +140,89 @@ def check_rerecord(binary, root):
         raise AssertionError("re-recording a capped listing must preserve v17")
 
 
+def check_modules(binary, root):
+    """load_file and import read a module without charging its text (#3182).
+
+    A program that filled the heap, caught `limit` and let go loads what fits,
+    and every mode agrees. Replay runs beside no module files. A text past the
+    front-end stop level is refused before the read and taped as that raise.
+    """
+    live, bare = root / "live", root / "bare"
+    live.mkdir()
+    bare.mkdir()
+    for lines in (3000, 6000, 12000):
+        (live / f"m{lines}.eigs").write_text("".join(f"x is {i}\n" for i in range(lines)))
+    (live / "text.eigs").write_text("#" * (9 * MIB) + "\nx is 1\n")
+    env = dict(os.environ, EIGS_JIT_OFF="1")
+    for key in ("EIGS_TRACE", "EIGS_REPLAY", "EIGS_REPLAY_STRICT"):
+        env.pop(key, None)
+    tape = root / "module.tape"
+    count = 0
+    for name, cap, want in (("m3000", 4, "loaded"), ("m6000", 4, "loaded"), ("m12000", 4, "limit"),
+                            ("m12000", 8, "loaded"), ("text", 4, "limit")):
+        for site, record in ((f'load_file of "{name}.eigs"', b"N 0 load_file_source="),
+                             (f"import {name}", b"N 0 import_source=")):
+            source = f'''head is []
+try:
+    loop while true:
+        head is [head, "abcdefghijklmnopqrstuvwxyz"]
+catch e:
+    head is null
+outcome is "loaded"
+try:
+    {site}
+catch e:
+    outcome is e.kind
+print of outcome
+'''
+            for mode, folder, extra in (
+                    ("plain", live, {}),
+                    ("record", live, {"EIGS_TRACE": str(tape)}),
+                    ("strict", bare, {"EIGS_REPLAY": str(tape), "EIGS_REPLAY_STRICT": "1"}),
+                    ("lenient", bare, {"EIGS_REPLAY": str(tape), "EIGS_REPLAY_STRICT": "0"})):
+                (folder / "test.eigs").write_text(source)
+                run = subprocess.run([binary, "test.eigs"], cwd=folder, timeout=60, capture_output=True,
+                                     env={**env, "EIGS_MAX_HEAP": str(cap * MIB), **extra})
+                if (run.returncode != 0 or run.stdout != f"{want}\n".encode()
+                        or b"Sanitizer" in run.stderr or b"runtime error:" in run.stderr):
+                    raise AssertionError((name, cap, site, mode, want, run.returncode,
+                                          run.stdout[-80:], run.stderr[-500:]))
+            refused = [line for line in tape.read_bytes().splitlines()
+                       if line.startswith(record + b'!["limit", "heap cap exceeded",')]
+            if len(refused) != (name == "text"):
+                raise AssertionError(("a text is refused before the read only past the stop level",
+                                      name, cap, site, refused))
+            count += 1
+    # Cross the limit in steps smaller than one 12,000-byte chunk of the taped
+    # text. Charged, that chunk would refuse on replay a module that ran.
+    (live / "comment.eigs").write_text("#" * 200000 + "\nx is 1\n")
+    outcomes = Counter()
+    for step in range(36):
+        source = f'''pad is buffer of {(4 * MIB - 435000 + step * 5000) // 8}
+outcome is "loaded"
+try:
+    load_file of "comment.eigs"
+catch e:
+    outcome is e.kind
+print of outcome
+'''
+        seen = []
+        for folder, extra in ((live, {"EIGS_TRACE": str(tape)}),
+                              (bare, {"EIGS_REPLAY": str(tape), "EIGS_REPLAY_STRICT": "1"})):
+            (folder / "test.eigs").write_text(source)
+            run = subprocess.run([binary, "test.eigs"], cwd=folder, timeout=60, capture_output=True,
+                                 env={**env, "EIGS_MAX_HEAP": str(4 * MIB), **extra})
+            seen.append((run.returncode, run.stdout))
+        if seen[0] != seen[1]:
+            raise AssertionError(("replay moved the limit", step, seen, run.stderr[-500:]))
+        outcomes[seen[0]] += 1
+    if set(outcomes) != {(0, b"loaded\n"), (0, b"limit\n")}:
+        raise AssertionError(("the sweep must cross the limit", outcomes))
+    print(f"modules: {count} programs, {sum(outcomes.values())} at the limit")
+
+
 def main(binary):
+    binary = os.path.abspath(binary)
     raised = Counter()
     shapes = Counter()
     with tempfile.TemporaryDirectory() as tmp:
@@ -163,6 +248,7 @@ def main(binary):
             except Exception as exc:
                 raise RuntimeError(f"seed={SEED} case={index} {case}") from exc
         check_rerecord(binary, root)
+        check_modules(binary, root)
     for name in ("ls", "args", "read_bytes", "read_text", "random_normal", "read_bytes_buf"):
         print(f"{name}: {raised[name]} recorded raises")
     # Listings and arguments exercise all three refusal sites below.

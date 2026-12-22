@@ -910,11 +910,12 @@ opening the recording sink. An existing v16 sink cannot change its header.
 Both readers accept v16 and v17 with a matching runtime version.
 
 A heap refusal while building the result
-of `ls`, `args`, `gfx_read`, `http_request_header` or `http_fetch` extends
-the five diagnostic fields with four integers, `pending` (0 or 1), `room` (bytes above
-the cap, zero when disarmed, at most eight 64 KiB slices), the cumulative
-number of full refusal scans and the bytes of
-program allocation since the last scan (saturated at 4 MiB). For example,
+of `ls`, `args`, `gfx_read`, `http_request_header`, `http_fetch` or
+`read_bytes_buf`, or before reading the text of a module (`load_file_source`,
+`import_source`), extends the five diagnostic fields with four integers:
+`pending` (0 or 1), `room` (bytes above the cap, zero when disarmed, at most
+eight 64 KiB slices), the cumulative number of full refusal scans and the
+bytes of program allocation since the last scan (saturated at 4 MiB). For example,
 `!["limit", "heap cap exceeded", null, 10, "heap cap exceeded", 0, 131072, 1, 4096]`.
 Replay releases the decoded diagnostic and restores the allocation interval.
 It runs cycle collection if the scan count advanced and retires sole pins

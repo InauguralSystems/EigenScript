@@ -189,43 +189,60 @@ uses the first recorded key even when a valid override is present. Never set a f
   64 KiB below the limit restores the ordinary limit for that thread.
   All ceilings apply to **process** live bytes. Workers share the room
   in allocation order. A handler has no private reservation and can itself
-  raise if other workers have used the room. One exception: the bytes
-  another thread allocates while preparing `eval`, `load_file`,
-  `import` or `sandbox_run` source (tokens, tree and bytecode, until the
-  unit runs or is refused) are left out of the live total that a thread
-  that is not compiling is measured against, at dispatch and at the
-  hard bound and its second 8 MiB. That storage has its own stop level
-  (below). The thread's own growth is still raised at its ceiling. A
-  charged growth request still measures the whole process.
+  raise if other workers have used the room.
+  One kind of storage counts only for the thread that holds it: what a
+  thread allocates while it prepares source (text read from a file,
+  tokens, tree and bytecode). This covers `eval`, `try_parse`,
+  `load_file`, `import`, `sandbox_run`, REPL input, an embedding
+  evaluation, and an HTTP code route or auth source. Other threads leave it
+  out at dispatch, at a charged growth request, when they restore the
+  ordinary limit, at the hard bound and at the second 8 MiB. Once the source
+  has compiled, the file text, tokens and tree are released. The bytecode,
+  which keeps a copy of the source text, must then fit within the limit, or
+  within the room of a handler, beside all that counts for every thread. If
+  it does, it counts for every thread as well, as does all that the code
+  allocates. If it does not, `limit` is raised in the thread that compiled
+  it, and none of the code runs. String constants stay until the thread
+  ends, also after a refusal. A source string that the program passes always
+  counts.
+  Two checks do measure the whole process, both only above 512 KiB: a
+  source that has taken more than that stops at the stop level below, and a
+  single charged request for more than that must leave the process within
+  limit + 16 MiB. Either can be refused because of what other threads are
+  compiling. Smaller sources, and the statement each thread is compiling,
+  can still take the process past the bounds below until their threads
+  finish or stop.
   Native work, compilation and collection can overshoot before dispatch.
-  Compiling a script or `load_file`, `import`, `eval` or `sandbox_run`
-  source stops once live bytes would pass the limit by 4 MiB and raises
-  `limit` instead (uncaught, the script exits 1). Each copy whose size
-  follows the source (a token's text, a growing literal, a string literal
-  in the tree or the constant pool) is checked against that stop level
-  before it is made. The source text itself (the script file, or the
-  string given to `eval`, `load_file`, `import` or `sandbox_run`) is
-  already live and counts too. One thread's front end therefore peaks at
-  the larger of the stop level and the source size, plus the nodes of the
-  statement in progress: an 8.2 MB string literal at a 4 MiB limit peaks
-  at 8.4 MB, where its three copies used to reach 24.9 MB. One statement's
-  bytecode is checked only between statements and can pass the hard bound
-  before the stop. The check reads the process total without reserving
-  it, so N threads compiling at once can each make one request that fit
-  only alone: at most N − 1 requests beyond the stop level, each no larger
-  than the room left under it when checked.
+  Compiling a script or `load_file`, `import`, `eval`, `try_parse` or
+  `sandbox_run` source stops once live bytes would pass the limit by 4 MiB
+  and raises `limit` instead (uncaught, the script exits 1). The text of a
+  file that `load_file`, `import` or a host's `eigs_eval_file` names is
+  checked against this stop level before it is read. If it would take the
+  program past the limit, released values are reclaimed first. Each copy
+  whose size follows the source (a token's text, a growing literal, a string
+  literal in the tree or the constant pool, the copy that the bytecode
+  keeps) is checked against that stop level before it is made. The source
+  text itself (the script file, a file that was read, or the string given
+  to `eval` or `sandbox_run`) is already live and counts too. One thread's
+  front end therefore peaks at the larger of the stop level and the source
+  size, plus the nodes of the statement in progress: an 8.2 MB string
+  literal at a 4 MiB limit peaks at 8.4 MB, where its three copies used to
+  reach 24.9 MB. One statement's bytecode is checked only between
+  statements and can pass the hard bound before the stop. A copy that fits
+  is reserved until it is made, so threads that compile at once cannot each
+  take the last room under the stop level.
   The hard bound on live requested bytes is **limit + 8 MiB**, including
   all recovery space and in-flight growth. A checked allocation that
   cannot fit there still completes while a bytecode frame is active (or
   while the HTTP server renders a route's result), provided live bytes
   stay within **limit + 16 MiB**: the operation finishes, its later
   charges refuse, and the error is raised as catchable `limit` at the
-  next dispatch. That second bound is process-wide and holds however many
-  requests cross before the raise. A request past it, or one made outside
+  next dispatch. That second bound is process-wide, apart from source that
+  other threads are preparing, and holds however many requests cross before
+  the raise. A request past it, or one made outside
   any frame (startup, a host outside evaluation), takes the out-of-memory
   path (status 71), because the allocator cannot unwind native code
-  there. For a thread that is not compiling, both bounds leave out the
-  storage of other threads' open source units (above). Optional storage declines rather than use the second 8 MiB. Operations whose result grows with their input charge it before
+  there. Optional storage declines rather than use the second 8 MiB. Operations whose result grows with their input charge it before
   copying where they can: `join`, `regex_match` (all captures),
   `read_bytes_buf` (input plus double cells), the source copy for `eval`,
   and the copies made by `send`,

@@ -511,6 +511,7 @@ Value* builtin_load_file(Value *arg) {
     char *tape_identity = NULL;
     char *tape_error = NULL;
 
+    EIGS_HEAP_SOURCE_UNIT(unit);
     int replay_source = trace_source_replay("load_file_source", &source, &size,
                                              &tape_identity, &tape_error);
     if (replay_source < 0) {
@@ -532,6 +533,10 @@ Value* builtin_load_file(Value *arg) {
 
         if (resolve_eigenscript_file(arg->data.str, resolved, sizeof(resolved))) {
             path = resolved;
+            if (eigs_heap_capped() && vm_heap_text_past_stop(source_file_bytes(path))) {
+                vm_heap_refuse_text("load_file_source");
+                return make_null();
+            }
             source = read_file_util(path, &size);
         }
 
@@ -589,7 +594,6 @@ Value* builtin_load_file(Value *arg) {
     EigsStderrSilence parse_guard;
     eigs_json_parse_silence_begin(&parse_guard);
     eigs_current->compile_heap_stop = 0;
-    EIGS_HEAP_FRONT_UNIT();   /* #3182: closes after the frees below */
     TokenList tl = tokenize(source);
     ASTNode *ast = parse(&tl);
     eigs_json_parse_silence_end(&parse_guard);
@@ -654,12 +658,14 @@ Value* builtin_load_file(Value *arg) {
     snprintf(g_import_resolve_dir, sizeof(g_import_resolve_dir), "%s", saved_resolve_dir);
     free(saved_resolve_dir);
     g_compile_module_boundary = saved_boundary;
+    /* As in eval: the chunk owns all it needs. */
+    free_ast(ast);
+    free_tokenlist(&tl);
+    free(source);
+    vm_heap_unit_publish(&unit);
     if (eigs_current->compile_heap_stop) {
         g_parse_errors = saved_errors;
         chunk_free(lf_chunk);
-        free_ast(ast);
-        free_tokenlist(&tl);
-        free(source);
         vm_heap_compile_refused();
         return make_null();
     }
@@ -668,9 +674,6 @@ Value* builtin_load_file(Value *arg) {
         obs_flag_store(obs_history_gap, 1);
         g_parse_errors = saved_errors;
         chunk_free(lf_chunk);
-        free_ast(ast);
-        free_tokenlist(&tl);
-        free(source);
         rt_error(EK_IO, 0,
             "load_file: '%s' reads observer state, but the observer gate was "
             "closed when this program's earlier assignments ran — they have no "
@@ -682,21 +685,14 @@ Value* builtin_load_file(Value *arg) {
     if (g_parse_errors > 0) {
         g_parse_errors = saved_errors;
         chunk_free(lf_chunk);
-        free_ast(ast);
-        free_tokenlist(&tl);
-        free(source);
         rt_error(EK_PARSE, 0, "load_file: compile error in '%s'", arg->data.str);
         return make_null();
     }
     g_parse_errors = saved_errors;
-    eigs_heap_front_unit_end();   /* the unit runs as ordinary storage */
     eigs_loading_enter(abs_key);            /* #496 */
     Value *result = vm_execute(lf_chunk, target);
     eigs_loading_leave(abs_key);            /* #496 */
     chunk_free(lf_chunk);   /* creator ref; loaded fns hold their own */
-    free_ast(ast);
-    free(source);
-    free_tokenlist(&tl);
     return result ? result : make_null();
 }
 

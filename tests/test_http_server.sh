@@ -1564,6 +1564,94 @@ kill "$SRV4_PID" 2>/dev/null || true
 wait "$SRV4_PID" 2>/dev/null || true
 rm -f "$SRV4H" /tmp/eigs_http_srv4_$$.log
 
+# ---- HS44-HS46: what a request compiles, and what it runs (#3182) ---------
+LARGE_GEN=$(mktemp /tmp/eigs_http_large_gen_XXXXXX)
+cat > "$LARGE_GEN" <<'PY5'
+import json, sys
+port, kind = sys.argv[1:]
+def route(path, source):
+    print('r is http_route of ["GET", "%s", "code", %s]' % (path, json.dumps(source)))
+small = 'pad is "v"\nloop while (len of pad) < 6000:\n    pad is pad + pad\nlen of pad'
+if kind == 'fits':
+    unit = ''.join('x is %d\n' % i for i in range(6000))
+    route('/unit', unit + '"unit"')
+    print('ra is http_route_authed of ["GET", "/secret", "code", "\\"secret\\""]')
+    print('sa is shared_set of ["require_auth", %s]' % json.dumps(unit + '""'))
+elif kind == 'kept':
+    print('text is "#"\nloop while (len of text) < 1000000:\n    text is text + text')
+    print('r is http_route of ["GET", "/kept", "code", text + "\\n\\"kept\\""]')
+    print('text is 0\nheld is buffer of 290000')
+else:
+    route('/holds', 'held is buffer of 393216\ni is 0\nloop while i < 200000:\n    i is i + 1\nlen of held')
+    small = 'b is buffer of 196608\nlen of b'
+route('/small', small)
+print('sv is http_serve of %s' % port)
+PY5
+statuses() {   # statuses PATH COUNT: one status line per request
+    curl -s --max-time 60 -o /dev/null -w '%{http_code}\n' "http://127.0.0.1:$PORT5/$1?[1-$2]"
+}
+# large_beside_small KIND PATH...: serve KIND at a 4 MiB limit and request each
+# PATH ten times while requests to /small go on. Sets LARGE_OK and LARGE_500 to
+# the large requests that answered 200 and 500, SMALL_OK and SMALL_BAD to the
+# small ones that answered 200 and anything else, REFUSED to the sources the
+# front end refused, and SRV5_END to the end of the server's log.
+large_beside_small() {
+    local base program server client path
+    PORT5=$(pick_port) || exit 1
+    base=$(mktemp /tmp/eigs_http_srv5_XXXXXX)
+    program=$base.eigs
+    python3 "$LARGE_GEN" "$PORT5" "$1" > "$program"
+    shift
+    EIGS_MAX_HEAP=4194304 "$EIGS" "$program" > "$base" 2>&1 &
+    server=$!
+    wait_ready "http://127.0.0.1:$PORT5/small" 15 || true
+    for path in "$@"; do statuses "$path" 10; done > "$base.large" &
+    client=$!
+    while kill -0 "$client" 2>/dev/null; do statuses small 20; done > "$base.small"
+    wait "$client"
+    LARGE_OK=$(grep -cx 200 "$base.large")
+    LARGE_500=$(grep -cx 500 "$base.large")
+    SMALL_OK=$(grep -cx 200 "$base.small")
+    SMALL_BAD=$(grep -cvx 200 "$base.small")
+    REFUSED=$(grep -c 'heap cap exceeded while compiling' "$base")
+    SRV5_END=$(tail -3 "$base" | tr '\n' ' ')
+    kill "$server" 2>/dev/null || true
+    wait "$server" 2>/dev/null || true
+    rm -f "$base" "$program" "$base.large" "$base.small"
+}
+
+# HS44: /unit and the auth source of /secret each take about 5.5 MB to compile.
+# Their code fits, but only because their tokens and tree are released first.
+large_beside_small fits unit secret
+if [ "$LARGE_OK" -eq 20 ] && [ "$SMALL_OK" -gt 0 ] && [ "$SMALL_BAD" -eq 0 ]; then
+    ok "HS44 a route and an auth source compiled past the heap limit fail no request"
+else
+    fail "HS44 requests beside a large compile" \
+         "large ok=$LARGE_OK of 20, small ok=$SMALL_OK bad=$SMALL_BAD $SRV5_END"
+fi
+
+# HS45: /kept is 1 MB of text. The server holds that and 2.3 MB of values, so
+# the bytecode, which keeps a copy of the text, does not fit. The front end
+# refuses it each time, before any other request counts that copy.
+large_beside_small kept kept
+if [ "$LARGE_500" -eq 10 ] && [ "$REFUSED" -eq 10 ] && [ "$SMALL_OK" -gt 0 ] && [ "$SMALL_BAD" -eq 0 ]; then
+    ok "HS45 a route whose compiled code does not fit is a 500 and fails no other request"
+else
+    fail "HS45 a route whose compiled code does not fit" \
+         "500s=$LARGE_500 refused=$REFUSED of 10, small ok=$SMALL_OK bad=$SMALL_BAD $SRV5_END"
+fi
+
+# HS46: once /holds runs, its 3 MB buffer counts for every request, so a request
+# for 1.5 MB beside it is refused.
+large_beside_small holds holds
+if [ "$LARGE_OK" -gt 0 ] && [ "$SMALL_BAD" -gt 0 ]; then
+    ok "HS46 what a route holds while it runs counts for other requests"
+else
+    fail "HS46 storage held by a running route" \
+         "holds ok=$LARGE_OK of 10, small ok=$SMALL_OK bad=$SMALL_BAD $SRV5_END"
+fi
+rm -f "$LARGE_GEN"
+
 # #2761: whole PORT override grammar, both entry points, before binding.
 PORT_CONFIG_OUT=$(python3 "$TESTS_DIR/test_http_numeric_config.py" "$EIGS" --group port 2>&1)
 PORT_CONFIG_RC=$?

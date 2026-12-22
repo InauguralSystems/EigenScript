@@ -1479,13 +1479,13 @@ struct EigsThread {
     /* Nonzero inside tokenize/parse/compile_ast. There a request past the
      * hard heap bound stops the front end instead of exiting (alloc.c). */
     int                  front_end_depth;
-    /* #3182: this thread holds an open source unit (alloc.c
-     * eigs_heap_front_unit_begin). Written only by its own thread, under
-     * the accounting lock. */
-    int                  heap_front_unit;
-    /* Net tracked bytes this thread allocated inside its open unit. */
-    int64_t              heap_unit_bytes;
-    int64_t              heap_unit_reserved;
+    /* #3182: this thread's open source unit (EIGS_HEAP_SOURCE_UNIT) and the
+     * net live and in-flight bytes it has requested since the unit opened.
+     * Zero while none is open. */
+    int                  heap_unit_open;
+    uint64_t             heap_unit_live;
+    uint64_t             heap_unit_reserved;
+    uint64_t             heap_promised;     /* of those, admitted but not yet requested */
     size_t               sandbox_byte_max;   /* 0 = no budget */
     /* #965 (fix5): sticky run-level sandbox POLICY refusal, distinct from the
      * catch-clearable g_has_error flag and from sandbox_error_latched (which
@@ -1547,7 +1547,9 @@ int value_require_owner(const Value *v);
 void value_adopt_copy(Value *v);
 Value *val_clone_for_send_checked(Value *v);
 Value *value_copy_for_thread(Value *v);
+int eigs_heap_past_stop(size_t growth);
 int eigs_heap_compile_stop(size_t growth);
+void eigs_heap_compile_latch(void);
 int eigs_front_end_copy_refused(size_t bytes);
 size_t eigs_heap_hard_bound(void);
 int eigs_heap_past_hard_bound(void);
@@ -1948,25 +1950,19 @@ int eigs_heap_exceeds_ex(size_t growth, int use_room);
 #define EIGS_HEAP_RECOVERY_ROOM 65536u
 #define EIGS_HEAP_MAX_RECOVERY (8u * EIGS_HEAP_RECOVERY_ROOM)
 void eigs_heap_arm_recovery(void);
-/* #3182: a source unit being prepared (tokens, tree and bytecode) by
- * eval, load_file, import or sandbox_run. Its storage is transient and
- * bounded by the front end's own stop level, so the bytes allocated in
- * it are left out of the total other threads are measured against
- * (eigs_heap_crossing_exceeds, heap_reserve). Use
- * EIGS_HEAP_FRONT_UNIT() around the preparation: it ends at scope exit,
- * after the caller has released the unit's storage, or earlier at an
- * explicit eigs_heap_front_unit_end() before the unit runs. */
-void eigs_heap_front_unit_begin(void);
-void eigs_heap_front_unit_end(void);
-static inline void eigs_heap_front_unit_cleanup(int *open) {
-    (void)open;
-    eigs_heap_front_unit_end();
-}
-#define EIGS_HEAP_FRONT_UNIT() \
-    int eigs_front_unit_ __attribute__((cleanup(eigs_heap_front_unit_cleanup))) = \
-        (eigs_heap_front_unit_begin(), 1); \
-    (void)eigs_front_unit_
-int eigs_heap_crossing_exceeds(void);
+/* #3182: a source unit being prepared: its text, tokens, tree and bytecode.
+ * EIGS_HEAP_SOURCE_UNIT(unit) opens one for the rest of the scope, or until
+ * vm_heap_unit_publish(&unit). Until then, what this thread allocates is left
+ * out of the live bytes that other threads are measured against (alloc.c
+ * heap_measured_locked). Open one at every front end that can run beside
+ * another thread. Before running the chunk, release the text, tokens and tree
+ * and publish the unit: whatever is still live then counts for every thread. */
+int eigs_heap_unit_begin(void);
+void eigs_heap_unit_end(int *unit);
+int eigs_heap_unit_publish(int *unit);
+void vm_heap_unit_publish(int *unit);
+#define EIGS_HEAP_SOURCE_UNIT(unit) \
+    int unit __attribute__((cleanup(eigs_heap_unit_end))) = eigs_heap_unit_begin()
 int64_t eigs_heap_recovery_bytes(void);
 void eigs_heap_restore_recovery(uint64_t room);
 #define EIGS_HEAP_SCAN_INTERVAL (4u * 1024 * 1024)
@@ -1979,6 +1975,8 @@ int eigs_heap_capped(void);
 int vm_heap_exceeds_after_collect(size_t bytes, int use_room);
 int vm_heap_pending_raises(void);
 void vm_heap_compile_refused(void);
+int vm_heap_text_past_stop(size_t bytes);
+void vm_heap_refuse_text(const char *record);
 /* Optional live-byte accounting for diagnostics and the process budget.  Defining free this way
  * lets the candidate checked-allocation chokepoint observe matching releases;
  * untracked pointers are passed through unchanged.  Keep the overwhelmingly

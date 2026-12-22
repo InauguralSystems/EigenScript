@@ -2890,7 +2890,20 @@ static int tape_list_width(const char *p) {
     return 0;
 }
 
-typedef enum { BUILD_DEFAULT, BUILD_SIZED, BUILD_BYTES, BUILD_BUFFER, BUILD_HTTP } TapeBuild;
+typedef enum {
+    BUILD_DEFAULT, BUILD_SIZED, BUILD_BYTES, BUILD_BUFFER, BUILD_HTTP, BUILD_SOURCE
+} TapeBuild;
+
+/* A string of the tape, charged as the live builtin charged it. Module text
+ * is read without a charge. Charging its chunks collected values that the
+ * recording still held, so a front end refused there ran on replay. */
+static Value *tape_string(const char *s, size_t n, TapeBuild build) {
+    if (build != BUILD_SOURCE) return make_str_len(s, n);
+    char *copy = xmalloc(n + 1);
+    memcpy(copy, s, n);
+    copy[n] = '\0';
+    return make_str_owned_len(copy, n);
+}
 
 static Value *parse_value_p(const char **p, int raised, TapeBuild build, Value *into) {
     skip_ws(p);
@@ -2926,7 +2939,7 @@ static Value *parse_value_p(const char **p, int raised, TapeBuild build, Value *
         while (q[plain] && q[plain] != '"' && q[plain] != '\\') plain++;
         if (q[plain] == '"') {
             *p = q + plain + 1;
-            return make_str_len(q, plain);
+            return tape_string(q, plain, build);
         }
         size_t cap = strlen(q) + 1;
         char *buf = malloc(cap);
@@ -2935,7 +2948,7 @@ static Value *parse_value_p(const char **p, int raised, TapeBuild build, Value *
         if (n < 0) { free(buf); return NULL; }
         /* Tape strings may contain an escaped NUL.  Construct from the
          * decoded length; make_str/strlen would silently discard the suffix. */
-        Value *v = make_str_len(buf, EIGS_NARROW(size_t, n));
+        Value *v = tape_string(buf, EIGS_NARROW(size_t, n), build);
         free(buf);
         *p = q;
         return v;
@@ -3090,6 +3103,9 @@ static Value *parse_value(const char *s, int raised, const char *builtin, Value 
         else if (!strcmp(builtin, "args") || !strcmp(builtin, "random_normal") ||
                  !strcmp(builtin, "gfx_read")) build = BUILD_SIZED;
         else if (!strcmp(builtin, "http_fetch")) build = BUILD_HTTP;
+        else if (!strcmp(builtin, "load_file_source_chunk") ||
+                 !strcmp(builtin, "import_source_chunk") ||
+                 !strcmp(builtin, "observer_source_chunk")) build = BUILD_SOURCE;
     }
     const char *p = s;
     skip_ws(&p);
@@ -3360,14 +3376,21 @@ static int replay_list_width_locked(ReplayContext *ctx, ReplayPending *hit, int 
     return total;
 }
 
+/* load_file and import: their text is checked before it is read. */
+static int records_module_text(const char *fn) {
+    return !strcmp(fn, "load_file_source") || !strcmp(fn, "import_source");
+}
+
 /* Growth can drop a list element or a nested dictionary entry after
  * raising. These producers have no independent copy of the full input.
- * The buffer reader can refuse before reading any bytes. Byte lists
- * and sample generators encode their original inputs instead. */
+ * The buffer reader and a module's text can be refused before reading any
+ * bytes. Byte lists and sample generators encode their original inputs
+ * instead. */
 static int records_container_limit(const char *fn) {
     return fn && (!strcmp(fn, "ls") || !strcmp(fn, "args") ||
                   !strcmp(fn, "gfx_read") || !strcmp(fn, "http_request_header") ||
-                  !strcmp(fn, "http_fetch") || !strcmp(fn, "read_bytes_buf"));
+                  !strcmp(fn, "http_fetch") || !strcmp(fn, "read_bytes_buf") ||
+                  records_module_text(fn));
 }
 
 static int replay_take(const char *fn, Value **out, int host, int chunk, Value *prefix, int *taken);
@@ -3621,6 +3644,8 @@ int trace_source_replay(const char *kind, char **source, long *size,
     *source = NULL; *identity = NULL; *error = NULL;
     Value *meta = NULL;
     if (!trace_replay_take(kind, &meta)) return -1;
+    /* The tape reader raised: text refused before the read, or a bad tape. */
+    if (g_has_error) { val_decref(meta); return -1; }
     if (!meta || meta->type != VAL_LIST || meta->data.list.count != 3 ||
         list_elem_type(meta, 0) != VAL_BOOL || list_elem_type(meta, 1) != VAL_STR ||
         (list_elem_type(meta, 2) != VAL_INT && list_elem_type(meta, 2) != VAL_FLOAT)) {
@@ -3658,6 +3683,8 @@ int trace_source_replay(const char *kind, char **source, long *size,
     long n = (long)taped_size;
     *identity = xstrdup(detail);
     val_decref(meta);
+    /* The live read asked first, which can reclaim released values. */
+    if (n && records_module_text(kind)) vm_heap_text_past_stop(EIGS_NARROW(size_t, n) + 1);
     char *buf = xmalloc(EIGS_NARROW(size_t, n) + 1);
     size_t off = 0;
     char chunk_kind[96];

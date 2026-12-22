@@ -566,17 +566,21 @@ done
 # level (limit + 4 MiB) before making it. A 6 MB string literal at a 4 MiB
 # limit is refused while compiling, and its token, tree and constant copies
 # no longer carry the peak to about three times the literal (SPEC "Heap
-# budget": the source text plus the stop level).
-{ printf 's is "'; head -c 6000000 /dev/zero | tr '\0' a; printf '"\nprint of "ran"\n'; } > "$d/lit.eigs"
-out=$(EIGS_MAX_HEAP=4194304 EIGS_ALLOC_STATS=1 "$bin" "$d/lit.eigs" 2>&1)
-rc=$?
-sanitizer_check "$out" "long literal at the stop level"
-peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
-if [ "$rc" -ne 1 ] || ! grep -q 'heap cap exceeded while compiling' <<< "$out" ||
-   grep -qx ran <<< "$out" || [ -z "$peak" ] || [ "$peak" -gt $((8388608 + 262144)) ]; then
-    printf 'FAIL: long literal at the stop level (rc=%d peak=%s)\n%s\n' "$rc" "$peak" "$out"
-    fail=1
-fi
+# budget": the source text plus the stop level). #3182: the same holds for the
+# copy of the source that the bytecode keeps, here of a 6 MB comment.
+{ printf 's is "'; head -c 6000000 /dev/zero | tr '\0' a; printf '"\nprint of "ran"\n'; } > "$d/literal.eigs"
+{ printf '# '; head -c 6000000 /dev/zero | tr '\0' a; printf '\nprint of "ran"\n'; } > "$d/comment.eigs"
+for long in literal comment; do
+    out=$(EIGS_MAX_HEAP=4194304 EIGS_ALLOC_STATS=1 "$bin" "$d/$long.eigs" 2>&1)
+    rc=$?
+    sanitizer_check "$out" "long $long at the stop level"
+    peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
+    if [ "$rc" -ne 1 ] || ! grep -q 'heap cap exceeded while compiling' <<< "$out" ||
+       grep -qx ran <<< "$out" || [ -z "$peak" ] || [ "$peak" -gt $((8388608 + 262144)) ]; then
+        printf 'FAIL: long %s at the stop level (rc=%d peak=%s)\n%s\n' "$long" "$rc" "$peak" "$out"
+        fail=1
+    fi
+done
 
 # #3145: the deferred raise is bounded at limit + 16 MiB, however many
 # requests cross before it is delivered. (a) A handler that catches a
@@ -695,8 +699,9 @@ fi
 # crosses the limit, so N front ends hold the process several MiB past
 # it at once. Workers that are not compiling, their handlers and main's
 # join must not be raised for that storage: every try catches once, no
-# error escapes, and main finishes. Two runs at 4 and at 8 workers (on
-# the old build 4 workers passed 1 run in 10 and 8 workers none).
+# error escapes, and main finishes. Two runs at 4 and at 8 workers. Before
+# the fix, 4 workers passed 1 or 2 runs in 20 and 8 workers none. The other
+# front ends are in tests/test_heap_cap_threads.sh.
 python3 -c "open('$d/src_tok.txt','w').write('x is [' + ','.join(['1']*150000) + ']\n')"
 for n in 4 8; do
     cat > "$d/compile$n.eigs" <<EIGS
@@ -738,69 +743,6 @@ EIGS
             fail=1
         fi
     done
-done
-
-# #3182 (review): the rows above must not exempt a thread's OWN growth.
-# Sixteen workers keep small evals open while one worker grows its own
-# list inside a try: it must be raised at the limit and catch it, not run
-# megabytes past it because some other thread has a unit open (the
-# exempted build peaked 10.3 to 14.7 MB here; this one about 9.1 MB).
-cat > "$d/grower.eigs" <<'EIGS'
-ready is channel of 16
-stop is channel of 64
-define worker(arg) as:
-    send of [ready, 1]
-    going is 1
-    loop while going:
-        try:
-            eval of "y is 1"
-            r is try_recv of stop
-            if r[0]:
-                going is 0
-        catch e:
-            k is 0
-    return "stopped"
-define grower(arg) as:
-    head is []
-    try:
-        loop while true:
-            head is [head, "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"]
-    catch e:
-        head is null
-        return e.kind
-    return "no limit"
-jobs is []
-loop while (len of jobs) < 16:
-    append of [jobs, spawn of [worker, 0]]
-    recv of ready
-g is spawn of [grower, 0]
-try:
-    print of (thread_join of g)
-catch e:
-    print of "join error"
-n is 0
-loop while n < 64:
-    send of [stop, 1]
-    n is n + 1
-for job in jobs:
-    try:
-        thread_join of job
-    catch e:
-        k is 0
-print of "done"
-EIGS
-for run in 1 2 3; do
-    out=$(EIGS_MAX_HEAP=8388608 EIGS_ALLOC_STATS=1 "$bin" "$d/grower.eigs" 2>&1)
-    rc=$?
-    sanitizer_check "$out" "own growth beside open units"
-    peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
-    verdict=$(grep -m1 -x -e limit -e 'no limit' -e 'join error' <<< "$out")
-    echo "own growth beside open units: run=$run rc=$rc verdict=${verdict:-none} peak=${peak:-none} limit=8388608"
-    if [ "$rc" -ne 0 ] || [ "$verdict" != limit ] || [ -z "$peak" ] ||
-       [ "$peak" -gt $((8388608 + 1048576)) ]; then
-        printf 'FAIL: own growth beside open units (rc=%d peak=%s)\n%s\n' "$rc" "$peak" "$out"
-        fail=1
-    fi
 done
 
 # #3145 (review): main's result copy refused at the cap fails main like an

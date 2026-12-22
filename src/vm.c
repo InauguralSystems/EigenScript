@@ -1238,10 +1238,10 @@ int vm_heap_charge(size_t bytes) {
     return 1;
 }
 
-/* #3145: recording the error (vm_capture_error) allocates while the
- * failed operation's storage is still live, which marks the bound crossed
- * again. The catch has released that storage by now: when the process is
- * back under the hard bound, the handler starts without a pending raise. */
+/* #3145: recording the error (vm_capture_error) allocates while the frames
+ * that the catch unwinds are still live, which marks the bound crossed
+ * again. They are gone by now: when what this thread measures is back under
+ * the hard bound, the handler starts without a pending raise. */
 void vm_heap_settle_catch(void) {
     if (!eigs_heap_past_hard_bound()) {
         eigs_current->heap_hard_crossed = 0;
@@ -1253,16 +1253,12 @@ void vm_heap_settle_catch(void) {
  * recovers cycles, but a catch loop can repeatedly present the same
  * retained graph. Always scan before the first spawn (the last chance
  * before MT), otherwise amortize those walks over allocation traffic. */
-static void vm_heap_collect_for_refusal(void) {
+int vm_heap_exceeds_after_collect(size_t bytes, int use_room) {
     if (g_gc_enabled && !g_in_gc) {
         if (g_vm_multithreaded) gc_collect_value_candidates();
         else if (eigs_heap_collection_due()) gc_collect_cycles();
         else gc_retire_sole_pins();
     }
-}
-
-int vm_heap_exceeds_after_collect(size_t bytes, int use_room) {
-    vm_heap_collect_for_refusal();
     return eigs_heap_exceeds_ex(bytes, use_room);
 }
 
@@ -1287,6 +1283,37 @@ void vm_heap_compile_refused(void) {
     if (!g_has_error) rt_error(EK_LIMIT, 0, "heap cap exceeded");
 }
 
+/* #3182: end a source unit before its code runs. What it still holds (the
+ * bytecode, with its copy of the source) then counts for every thread, so it
+ * has to fit beside the rest of the program, like a charged request. If it
+ * does not, stop the front end here, as at the stop level: the caller rejects
+ * the unit and frees it while no other thread counts it. Run instead, it would
+ * raise whichever thread dispatched next, also one in a handler. */
+void vm_heap_unit_publish(int *unit) {
+    if (!*unit || g_parse_errors > 0 || eigs_heap_unit_publish(unit)) return;
+    vm_heap_exceeds_after_collect(0, 1);
+    if (!eigs_heap_unit_publish(unit)) eigs_heap_compile_latch();
+}
+
+/* Whether a module's text (load_file, import) would take the process past
+ * the front-end stop level. #3182: asked before the text is read, because
+ * other threads' checks leave out what a source unit holds: N threads could
+ * each read a file of any size. A front end cannot reclaim, so when the text
+ * would cross the limit, reclaim here, as eval's charge for its copy does.
+ * Replay asks again before it copies the taped text, so both runs reclaim at
+ * the same point. */
+int vm_heap_text_past_stop(size_t bytes) {
+    if (eigs_heap_exceeds_ex(bytes, 1)) vm_heap_exceeds_after_collect(bytes, 1);
+    return eigs_heap_past_stop(bytes);
+}
+
+/* Raise `limit` for a module whose text does not fit, and tape the raise as
+ * the outcome of `record`: replay has no text to refuse. */
+void vm_heap_refuse_text(const char *record) {
+    vm_heap_compile_refused();
+    if (__builtin_expect(g_trace_enabled, 0)) trace_nondet_value(record, NULL);
+}
+
 /* A crossing is delivered at the next dispatch. Raise only if live is
  * still past the limit, or past the room of an earlier error, after a
  * reclamation pass. A temporary freed since the crossing is harmless. */
@@ -1298,10 +1325,8 @@ int vm_heap_pending_raises(void) {
         eigs_heap_arm_recovery();
         return 1;
     }
-    /* #3182: not while another thread's source unit is open. */
-    if (!eigs_heap_crossing_exceeds()) return 0;
-    vm_heap_collect_for_refusal();
-    if (!eigs_heap_crossing_exceeds()) return 0;
+    if (!eigs_heap_exceeds_ex(0, 1) || !vm_heap_exceeds_after_collect(0, 1))
+        return 0;
     eigs_heap_arm_recovery();
     return 1;
 }
@@ -2121,6 +2146,15 @@ static Value *vm_take_error_value(void) {
  * after rt_error returns. Snapshot at dispatch, before any frame is lost,
  * including failures a cooperative task will deliver to its joiner. */
 static void vm_capture_error(void) {
+    /* The failed operation's operands and its result are garbage from here
+     * on. Release them first: a native refused at the heap cap can return most
+     * of a large list, which a replay of the recorded error never builds. If
+     * that were live while the diagnostic is made, only the replay could find
+     * the heap low enough to withdraw the handler's recovery room. */
+    CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
+    int keep = frame->try_count > 0
+        ? frame->try_handlers[frame->try_count - 1].catch_bp : frame->bp;
+    while (g_vm.sp > keep) slot_decref(g_vm.stack[--g_vm.sp]);
     if (g_has_error && !g_exit_requested && !g_error_value &&
         (g_task_sched || vm_error_has_handler()))
         g_error_value = vm_take_error_value();
@@ -2541,12 +2575,10 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
                 g_try_depth--; \
                 frame->try_count--; \
                 uint8_t *_catch_ip = frame->try_handlers[frame->try_count].catch_ip; \
-                int _catch_bp = frame->try_handlers[frame->try_count].catch_bp; \
                 Env *_catch_env = frame->try_handlers[frame->try_count].env; \
                 g_unobserved_depth = \
                     frame->try_handlers[frame->try_count].unobs_depth;  /* #871 */ \
                 frame->is_try = (frame->try_count > 0); \
-                while (g_vm.sp > _catch_bp) val_decref(vm_pop()); \
                 /* An exception can cross a comprehension, catch, or loop \
                  * lexical environment. Restore the handler's environment \
                  * before its body runs; captured children remain alive. */ \

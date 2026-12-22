@@ -1,0 +1,527 @@
+#!/usr/bin/env bash
+# EIGS_MAX_HEAP while threads compile (#3182): what one thread holds while it
+# compiles source raises no other thread, and never escapes a try. The row the
+# issue names is in tests/test_heap_cap_recovery.sh. These cover the REPL and
+# every front end a program can call, both sides of a compile, and a thread's
+# own growth. tests/test_heap_units.c asks each check directly and covers the
+# embedding front end; tests/test_http_server.sh (HS44-HS46) covers routes and
+# auth sources.
+set -u
+cd "$(dirname "$0")/.."
+bin=${1:-src/eigenscript}
+case $bin in /*) ;; *) bin=$PWD/$bin ;; esac   # the import rows run from $d
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+fail=0
+. tests/lsan_classify.sh || { echo "FAIL: cannot load tests/lsan_classify.sh"; exit 1; }
+declare -F lsan_classify >/dev/null || { echo "FAIL: lsan_classify undefined"; exit 1; }
+MIB=1048576
+
+# A build that raises a worker outside its try can leave the others waiting
+# for it, so a hang must fail its row.
+bounded() {
+    if command -v timeout >/dev/null 2>&1; then timeout "${HEAP_ROW_SECONDS:-120}" "$@"
+    elif command -v gtimeout >/dev/null 2>&1; then gtimeout "${HEAP_ROW_SECONDS:-120}" "$@"
+    else "$@"; fi
+}
+
+# check LABEL LIMIT MIN MAX WANT PROGRAM: status 0, exactly WANT on stdout, no
+# sanitizer report, and MIN < peak <= MAX (bytes). Where a row is about storage
+# past the limit, MIN shows that the process got there. MAX is limit + 16 MiB
+# where several threads compile: together they stay near the stop level.
+# stderr may hold the front end's own notices.
+# With an empty PROGRAM the REPL reads $d/repl.txt. It prints prompts and
+# every value, and reports a refused input only on stderr, so WANT is then its
+# last line without the prompt, and any refusal.
+check() {
+    local out rc peak got
+    out=$(cd "$d" && EIGS_MAX_HEAP=$2 EIGS_ALLOC_STATS=1 bounded "$bin" ${6:+"$6"} 2>"$d/err" < "$d/repl.txt")
+    rc=$?
+    lsan_classify "$out
+$(cat "$d/err")"
+    [ $? -eq 1 ] && { echo "FAIL: sanitizer diagnostic in $1"; fail=1; }
+    peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' "$d/err")
+    got=$out
+    [ -z "$6" ] && got=$(sed -n 's/^.*\(caught [0-9]*\)$/\1/p' <<< "$out"; grep 'heap cap' "$d/err")
+    if [ "$rc" -ne 0 ] || [ "$got" != "$5" ] || [ -z "$peak" ] ||
+       [ "$peak" -le "$3" ] || [ "$peak" -gt "$4" ]; then
+        printf '  FAIL: %s (rc=%d peak=%s limit=%s)\n%s\n' "$1" "$rc" "${peak:-none}" "$2" "$out"
+        grep -v '^eigs-alloc-stats' "$d/err" | head -8
+        fail=1
+    else
+        echo "  PASS: $1 (peak=$peak limit=$2)"
+    fi
+}
+: > "$d/repl.txt"
+
+# Sources for a 4 MiB limit. `over` passes the 8 MiB stop level, so its front
+# end is refused. `mid` peaks at about 6.2 MB: past the limit, but below the
+# stop level, so it compiles and runs. `parse` does the same for try_parse,
+# which makes no bytecode (6.1 MB). `noted` is a 3 MB text, of which only its
+# copy in the bytecode fits.
+python3 - "$d" <<'PY'
+import sys
+d = sys.argv[1]
+over = 'x is [' + ','.join(['1'] * 150000) + ']\n'
+mid = ''.join('x is %d\n' % i for i in range(7000))
+open(d + '/over.eigs', 'w').write(over)
+open(d + '/mid.eigs', 'w').write(mid)
+open(d + '/literal.eigs', 'w').write('len of "' + 'a' * 8000 + '"\n')
+open(d + '/parse.eigs', 'w').write(''.join('x is %d\n' % i for i in range(10000)))
+for i in range(4):
+    open(d + '/mid%d.eigs' % i, 'w').write(mid)
+# One list literal of 650 strings of 4,000 bytes. A front end is only stopped
+# between tokens and statements, and compiling this one statement takes the
+# process to about 16 MB at a 4 MiB limit, past the hard bound (limit + 8 MiB).
+open(d + '/giant.eigs', 'w').write(
+    'x is [' + ','.join('"%06d%s"' % (i, 's' * 3994) for i in range(650)) + ']\n')
+# A text that alone passes the stop level.
+open(d + '/text.eigs', 'w').write('#' * 15000000 + '\nx is 1\n')
+open(d + '/copied.eigs', 'w').write('#' * 1500000 + '\nx is 1\n')
+open(d + '/noted.eigs', 'w').write('#' * 3000000 + '\nx is 1\n')
+# A REPL block of 140 lists, which takes about 3.8 MB to compile and keeps
+# 0.4 MB, and one of 60, which takes 1.7 MB and keeps 0.1 MB.
+for name, lists in ('block', 140), ('short', 60):
+    open(d + '/' + name + '.txt', 'w').write(
+        'if true:\n' + ''.join('    a%d is [%s0]\n' % (j, '0, ' * 100) for j in range(lists)) + '\n')
+PY
+
+# Every front end a worker can run, eight at once, all refused. Each try must
+# catch exactly once. The worker then builds a 10 KB string and returns it:
+# requests of 4 KB and more are checked before they are made, and neither that
+# check, in the worker or in main's join, nor the one at dispatch may count
+# what the other seven still hold. Once they are joined the whole budget is
+# back: main can fill as much as it could before (within 5%).
+sandbox='sandbox_run of [source_text, 1000000, 1073741824, 100000000]'
+for site in eval try_parse load_file import sandbox_run; do
+    case $site in
+        eval) body='eval of source_text' ;;
+        try_parse) body='try_parse of source_text' ;;
+        load_file) body='load_file of "over.eigs"' ;;
+        import) body='import over' ;;
+        sandbox_run) body="kind is ($sandbox).error.kind" ;;
+    esac
+    cat > "$d/refused.eigs" <<EIGS
+define fill(arg) as:
+    head is []
+    n is 0
+    try:
+        loop while true:
+            head is [head, "abcdefghijklmnopqrstuvwxyz"]
+            n is n + 1
+    catch e:
+        head is null
+    return n
+source_text is read_text of "over.eigs"
+before is fill of 0
+gate is channel of 8
+started is channel of 8
+define probe(arg) as:
+    kind is "no limit"
+    try:
+        send of [started, 1]
+        recv of gate
+        $body
+    catch e:
+        kind is e.kind
+    loop while (len of kind) < 6000:
+        kind is kind + kind
+    return kind
+jobs is []
+loop while (len of jobs) < 8:
+    append of [jobs, spawn of [probe, 0]]
+    recv of started
+for job in jobs:
+    send of [gate, 1]
+for job in jobs:
+    try:
+        verdict is thread_join of job
+        print of verdict[0:5]
+    catch e:
+        print of "join error"
+drift is abs of ((fill of 0) - before)
+if drift * 20 < before:
+    print of "budget restored"
+else:
+    print of f"budget drift {drift} of {before}"
+EIGS
+    check "$site refused on 8 workers" $((4 * MIB)) $((4 * MIB)) $((20 * MIB)) \
+        "$(printf 'limit\n%.0s' 1 2 3 4 5 6 7 8; echo 'budget restored')" refused.eigs
+done
+
+# The same front ends compiling the source that fits, on the main thread,
+# beside a worker that evaluates small units and allocates. Nobody is refused.
+# The small unit holds one 8 KB literal: a front end checks storage that large
+# before making it, and for a small source those checks leave out the other
+# unit too.
+# The compiling thread is not refused either: its tokens and tree are released
+# before its code has to fit. It holds 0.8 MB of values, so that the code would
+# not fit if only the tree were kept.
+for site in eval try_parse load_file import sandbox_run; do
+    text=mid
+    case $site in
+        eval) body='eval of source_text' ;;
+        try_parse) body='try_parse of source_text'; text=parse ;;
+        load_file) body='load_file of "mid.eigs"' ;;
+        import) body=$'import mid0\n        import mid1\n        import mid2\n        import mid3' ;;
+        sandbox_run) body="if not ($sandbox).ok:"$'\n            refused is refused + 1' ;;
+    esac
+    cat > "$d/beside.eigs" <<EIGS
+source_text is read_text of "$text.eigs"
+literal is read_text of "literal.eigs"
+ready is channel of 1
+stop is channel of 1
+define quiet(arg) as:
+    caught is 0
+    send of [ready, 1]
+    going is 1
+    loop while going:
+        try:
+            pad is "v" + (str of (eval of literal))
+            loop while (len of pad) < 6000:
+                pad is pad + pad
+        catch e:
+            caught is caught + 1
+        stopped is try_recv of stop
+        if stopped[0]:
+            going is 0
+    return caught
+job is spawn of [quiet, 0]
+recv of ready
+held is buffer of 100000
+refused is 0
+round is 0
+loop while round < 4:
+    try:
+        $body
+    catch e:
+        refused is refused + 1
+    round is round + 1
+send of [stop, 1]
+print of f"refused {refused}"
+caught is thread_join of job
+print of f"caught {caught}"
+EIGS
+    check "$site compiled beside a worker" $((4 * MIB)) $((4 * MIB)) $((8 * MIB)) \
+        $'refused 0\ncaught 0' beside.eigs
+done
+
+# The REPL's own thread compiles its input beside a worker it spawned. It holds
+# 2.4 MB, for the same reason.
+{
+    cat <<'EIGS'
+ready is channel of 1
+stop is channel of 1
+define quiet(arg) as:
+    caught is 0
+    send of [ready, 1]
+    going is 1
+    loop while going:
+        try:
+            pad is "v"
+            loop while (len of pad) < 6000:
+                pad is pad + pad
+        catch e:
+            caught is caught + 1
+        stopped is try_recv of stop
+        if stopped[0]:
+            going is 0
+    return caught
+
+job is spawn of [quiet, 0]
+started is recv of ready
+held is buffer of 300000
+EIGS
+    cat "$d/block.txt" "$d/block.txt"
+    echo 'sent is send of [stop, 1]'
+    echo 'caught is thread_join of job'
+    echo 'print of f"caught {caught}"'
+} > "$d/repl.txt"
+check "REPL input compiled beside a worker" $((4 * MIB)) $((4 * MIB)) $((8 * MIB)) \
+    'caught 0' ''
+
+# A unit covers the compile only: what the compiled code allocates while it
+# runs counts for every thread. The code takes 3 MiB and waits, and a worker's
+# request for 1.5 MiB must then be refused. A module sees no caller's channel,
+# so each side signals with a file; neither waits longer than about 10 s.
+wait_for() {   # wait_for FILE INDENT: the lines of code that wait for it
+    printf '%swaits is 0\n%sloop while waits < 10000 and not (file_exists of "%s"):\n' "$2" "$2" "$1"
+    printf '%s    usleep of 1000\n%s    waits is waits + 1\n' "$2" "$2"
+}
+hold() {   # hold INDENT: the code that holds storage while it runs
+    printf '%sheld is buffer of 393216\n%swrite_text of ["held.txt", "1"]\n' "$1" "$1"
+    wait_for claimed.txt "$1"
+}
+hold '' > "$d/hold.eigs"
+{
+    echo 'define claim(arg) as:'
+    wait_for held.txt '    '
+    cat <<'EIGS'
+    caught is 0
+    try:
+        b is buffer of 196608
+    catch e:
+        caught is 1
+    write_text of ["claimed.txt", "1"]
+    return caught
+
+job is spawn of [claim, 0]
+EIGS
+} > "$d/claim.txt"
+join='caught is thread_join of job
+print of f"caught {caught}"'
+for site in eval load_file import; do
+    case $site in
+        eval) body='eval of (read_text of "hold.eigs")' ;;
+        load_file) body='load_file of "hold.eigs"' ;;
+        import) body='import hold' ;;
+    esac
+    rm -f "$d/held.txt" "$d/claimed.txt"
+    { cat "$d/claim.txt"; printf '%s\n%s\n' "$body" "$join"; } > "$d/holds.eigs"
+    check "$site holds storage while it runs" $((4 * MIB)) $((3 * MIB)) $((5 * MIB)) \
+        'caught 1' holds.eigs
+done
+rm -f "$d/held.txt" "$d/claimed.txt"
+{ cat "$d/claim.txt"; echo 'if true:'; hold '    '; printf '\n%s\n' "$join"; } > "$d/repl.txt"
+check "REPL input holds storage while it runs" $((4 * MIB)) $((3 * MIB)) $((5 * MIB)) \
+    'caught 1' ''
+# Sandboxed code cannot signal. It holds its buffer for a while, again and
+# again, until the worker has been refused.
+cat > "$d/holds.eigs" <<'EIGS'
+refused is channel of 1
+stop is channel of 1
+define claim(arg) as:
+    going is 1
+    loop while going:
+        try:
+            b is buffer of 196608
+            b is null
+        catch e:
+            send of [refused, 1]
+            return 1
+        stopped is try_recv of stop
+        if stopped[0]:
+            going is 0
+    return 0
+job is spawn of [claim, 0]
+work is "held is buffer of 393216\ni is 0\nloop while i < 100000:\n    i is i + 1"
+seen is try_recv of refused
+round is 0
+loop while round < 100 and not seen[0]:
+    sandbox_run of [work, 100000000, 1073741824, 100000000]
+    seen is try_recv of refused
+    round is round + 1
+send of [stop, 1]
+caught is thread_join of job
+print of f"caught {caught}"
+EIGS
+check "sandbox_run holds storage while it runs" $((4 * MIB)) $((3 * MIB)) $((6 * MIB)) \
+    'caught 1' holds.eigs
+
+# What compiled code keeps has to fit before the code runs, and it is refused
+# where it was compiled. Eight workers evaluate a source of 1.5 MB, which the
+# bytecode keeps a copy of, over and over: some are refused, and each of those
+# catches once. tests/test_heap_units.c has the front ends a program can call.
+cat > "$d/copies.eigs" <<'EIGS'
+source_text is read_text of "copied.eigs"
+gate is channel of 8
+define probe(arg) as:
+    caught is 0
+    round is 0
+    recv of gate
+    loop while round < 20:
+        round is round + 1
+        try:
+            eval of source_text
+        catch e:
+            caught is caught + 1
+    return caught
+jobs is []
+loop while (len of jobs) < 8:
+    append of [jobs, spawn of [probe, 0]]
+for job in jobs:
+    send of [gate, 1]
+escaped is 0
+for job in jobs:
+    try:
+        caught is thread_join of job
+    catch e:
+        escaped is escaped + 1
+print of f"escaped {escaped}"
+EIGS
+check "a source evaluated on 8 workers" $((4 * MIB)) $((3 * MIB)) $((20 * MIB)) \
+    'escaped 0' copies.eigs
+# The REPL too. With 0.1 MB left, the front end refuses the input, not the
+# first instruction of its code.
+{ echo 'held is buffer of 500000'; cat "$d/short.txt"; echo 'print of "next"'; } > "$d/repl.txt"
+check "REPL input that does not fit once compiled" $((4 * MIB)) $((4 * MIB)) $((8 * MIB)) \
+    'heap cap exceeded while compiling (EIGS_MAX_HEAP=4194304)' ''
+
+# Past the hard bound, an allocation with no bytecode frame above it cannot
+# raise and exits with status 71. Starting and joining a thread makes such
+# allocations. Main does both while a worker compiles one statement that holds
+# the process past that bound by itself: the worker's bytes are not main's.
+cat > "$d/exit71.eigs" <<'EIGS'
+finished is channel of 1
+define compiler(arg) as:
+    kind is "no limit"
+    try:
+        load_file of "giant.eigs"
+    catch e:
+        kind is e.kind
+    send of [finished, 1]
+    return kind
+define short(arg) as:
+    return 1
+round is 0
+loop while round < 5:
+    job is spawn of [compiler, 0]
+    waiting is 1
+    loop while waiting:
+        n is thread_join of (spawn of [short, 0])
+        r is try_recv of finished
+        if r[0]:
+            waiting is 0
+    print of (thread_join of job)
+    round is round + 1
+print of "done"
+EIGS
+check "threads started past the hard bound" $((4 * MIB)) $((12 * MIB)) $((20 * MIB)) \
+    $'limit\nlimit\nlimit\nlimit\nlimit\ndone' exit71.eigs
+
+# The text of a file is storage of the unit, so other threads leave it out and
+# no bound of theirs holds it. It is refused before it is read: eight workers
+# must not hold eight texts (about 120 MB).
+for site in 'load_file of "text.eigs"' 'import text'; do
+    cat > "$d/texts.eigs" <<EIGS
+gate is channel of 8
+started is channel of 8
+define probe(arg) as:
+    kind is "no limit"
+    try:
+        send of [started, 1]
+        recv of gate
+        $site
+    catch e:
+        kind is e.kind
+    return kind
+jobs is []
+loop while (len of jobs) < 8:
+    append of [jobs, spawn of [probe, 0]]
+    recv of started
+for job in jobs:
+    send of [gate, 1]
+for job in jobs:
+    print of (thread_join of job)
+EIGS
+    check "${site%% *} refuses a large text before reading it" $((4 * MIB)) 0 $((8 * MIB)) \
+        "$(printf 'limit\n%.0s' 1 2 3 4 5 6 7 8)" texts.eigs
+done
+
+# The stop level measures the process, but a source within 512 KiB did not
+# take it there. A handler that compiles one is not raised because another
+# thread compiles a large one: that would escape its try.
+cat > "$d/small.eigs" <<'EIGS'
+finished is channel of 1
+define compiler(arg) as:
+    kind is "no limit"
+    try:
+        load_file of "giant.eigs"
+    catch e:
+        kind is e.kind
+    send of [finished, 1]
+    return kind
+handled is 0
+round is 0
+loop while round < 5:
+    job is spawn of [compiler, 0]
+    waiting is 1
+    loop while waiting:
+        try:
+            big is buffer of 4194304
+        catch e:
+            handled is handled + (eval of "0 + 1")
+        r is try_recv of finished
+        if r[0]:
+            waiting is 0
+    print of (thread_join of job)
+    round is round + 1
+print of (handled > 5)
+EIGS
+check "a handler's small eval beside a large compile" $((4 * MIB)) $((12 * MIB)) $((20 * MIB)) \
+    $'limit\nlimit\nlimit\nlimit\nlimit\ntrue' small.eigs
+
+# The text of a file is gone before its code runs as well: the bytecode keeps a
+# copy, and both do not fit. The program itself is no different.
+for site in 'load_file of "noted.eigs"' 'import noted'; do
+    printf '%s\nprint of "ran"\n' "$site" > "$d/noted_once.eigs"
+    check "${site%% *} of a large text that fits once compiled" $((4 * MIB)) $((4 * MIB)) $((8 * MIB)) \
+        ran noted_once.eigs
+done
+check "a program that fits once compiled" $((3 * MIB)) $((3 * MIB)) $((7 * MIB)) '' mid.eigs
+check "a program with a large text that fits once compiled" $((4 * MIB)) $((4 * MIB)) $((8 * MIB)) '' noted.eigs
+
+# None of this exempts a thread's own growth. A list grown inside a try is
+# refused at the limit, and sixteen workers keeping small evals open must not
+# let it grow further than it could alone (within 2%). Everything held then is
+# ordinary storage, which counts for every thread, so a worker or a join here
+# may raise too; the verdict is read after the last join.
+cat > "$d/grower.eigs" <<'EIGS'
+ready is channel of 16
+stop is channel of 16
+nodes is channel of 1
+define grower(arg) as:
+    head is []
+    n is 0
+    try:
+        loop while true:
+            head is [head, "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"]
+            n is n + 1
+    catch e:
+        head is null
+        send of [nodes, n]
+define worker(arg) as:
+    send of [ready, 1]
+    going is 1
+    loop while going:
+        try:
+            eval of "y is 1"
+        catch e:
+            k is 0
+        stopped is try_recv of stop
+        if stopped[0]:
+            going is 0
+grower of 0
+alone is recv of nodes
+jobs is []
+loop while (len of jobs) < 16:
+    append of [jobs, spawn of [worker, 0]]
+    recv of ready
+growing is spawn of [grower, 0]
+try:
+    thread_join of growing
+catch e:
+    k is 0
+for job in jobs:
+    try:
+        send of [stop, 1]
+    catch e:
+        k is 0
+for job in jobs:
+    try:
+        thread_join of job
+    catch e:
+        k is 0
+beside is try_recv of nodes
+if beside[0] and beside[1] * 50 <= alone[1] * 51:
+    print of "no further"
+else:
+    print of f"{alone} {beside}"
+EIGS
+for run in 1 2 3; do
+    check "own growth beside open units, run $run" $((8 * MIB)) $((8 * MIB)) $((16 * MIB)) \
+        'no further' grower.eigs
+done
+
+[ "$fail" -eq 0 ] && echo "PASS: heap cap with compiling threads"
+exit "$fail"

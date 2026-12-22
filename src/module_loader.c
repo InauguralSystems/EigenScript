@@ -33,9 +33,10 @@ static int import_collision_first_report(const char *name) {
 }
 #endif
 
-/* Consume source on every path. The module key and name are borrowed. */
+/* Consume source on every path, and end the caller's source unit before the
+ * module runs. The module key and name are borrowed. */
 static Value *execute_import(const char *name, int current_line,
-                             const char *abs_path, char *source) {
+                             const char *abs_path, char *source, int *unit) {
     /* #496: circular-import guard. `abs_path` is a confirmed cache
      * miss here (source acquisition returns early on a hit), so if
      * it is already on the in-flight load stack this import re-enters
@@ -60,7 +61,6 @@ static Value *execute_import(const char *name, int current_line,
     EigsStderrSilence parse_guard;
     eigs_json_parse_silence_begin(&parse_guard);
     eigs_current->compile_heap_stop = 0;
-    EIGS_HEAP_FRONT_UNIT();   /* #3182: closes after the frees below */
     TokenList tl = tokenize(source);
     ASTNode *ast = parse(&tl);
     eigs_json_parse_silence_end(&parse_guard);
@@ -125,12 +125,14 @@ static Value *execute_import(const char *name, int current_line,
      * eval must inherit its executing function's retained source directory,
      * even when that function is called by this imported module. */
     memcpy(g_import_resolve_dir, saved_resolve_dir, sizeof(saved_resolve_dir));
+    /* As in eval: the chunk owns all it needs. */
+    free_ast(ast);
+    free_tokenlist(&tl);
+    free(source);
+    vm_heap_unit_publish(unit);
     if (eigs_current->compile_heap_stop) {
         g_parse_errors = saved_errors;
         chunk_free(mod_chunk);
-        free_ast(ast);
-        free_tokenlist(&tl);
-        free(source);
         env_decref(mod_env);
         vm_heap_compile_refused();
         return make_null();
@@ -140,9 +142,6 @@ static Value *execute_import(const char *name, int current_line,
         obs_flag_store(obs_history_gap, 1);
         g_parse_errors = saved_errors;
         chunk_free(mod_chunk);
-        free_ast(ast);
-        free_tokenlist(&tl);
-        free(source);
         env_decref(mod_env);
         rt_error(EK_IO, current_line,
             "import: '%s' reads observer state, but the observer gate was "
@@ -155,23 +154,16 @@ static Value *execute_import(const char *name, int current_line,
     if (g_parse_errors > 0) {
         g_parse_errors = saved_errors;
         chunk_free(mod_chunk);
-        free_ast(ast);
-        free_tokenlist(&tl);
-        free(source);
         env_decref(mod_env);
         rt_error(EK_PARSE, current_line, "import: compile errors in '%s'", name);
         return make_null();
     }
     g_parse_errors = saved_errors;
-    eigs_heap_front_unit_end();   /* the unit runs as ordinary storage */
     eigs_loading_enter(abs_path);            /* #496 */
     Value *mod_result = vm_execute(mod_chunk, mod_env);
     eigs_loading_leave(abs_path);            /* #496 */
     if (mod_result) val_decref(mod_result);
     chunk_free(mod_chunk);   /* creator ref; module fns hold their own */
-    free_ast(ast);
-    free_tokenlist(&tl);
-    free(source);
 
     /* Export public bindings from the executed module. */
     Value *mod_dict = make_dict(mod_env->count);
@@ -229,6 +221,7 @@ Value *eigs_import_module(const char *name, int current_line) {
     char *tape_identity = NULL;
     char *tape_error = NULL;
     char import_warning[4096] = "";
+    EIGS_HEAP_SOURCE_UNIT(unit);
 
     Value *warning = NULL;
     if (g_replay_enabled) {
@@ -271,6 +264,12 @@ Value *eigs_import_module(const char *name, int current_line) {
                 trace_source_record("import_source", "", 0, abs_path, NULL);
             }
             return provider_cached;
+        }
+        if (vm_heap_text_past_stop(strlen(provided) + 1)) {
+            if (__builtin_expect(g_trace_enabled, 0))
+                trace_nondet_string("import_warning", "");
+            vm_heap_refuse_text("import_source");
+            return make_null();
         }
         source = xstrdup(provided);
         source_size = EIGS_NARROW(long, strlen(source));
@@ -371,6 +370,12 @@ Value *eigs_import_module(const char *name, int current_line) {
              * still functions when it does. */
             snprintf(abs_path, sizeof(abs_path), "%s", path_buf);
         }
+        if (eigs_heap_capped() && vm_heap_text_past_stop(source_file_bytes(path_buf))) {
+            if (__builtin_expect(g_trace_enabled, 0))
+                trace_nondet_string("import_warning", import_warning);
+            vm_heap_refuse_text("import_source");
+            return make_null();
+        }
         source = read_file_util(path_buf, &source_size);
         if (!source) {
             char message[1400];
@@ -401,5 +406,5 @@ Value *eigs_import_module(const char *name, int current_line) {
         return cached_dict;
     }
 
-    return execute_import(name, current_line, abs_path, source);
+    return execute_import(name, current_line, abs_path, source, &unit);
 }
