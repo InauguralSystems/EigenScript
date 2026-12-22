@@ -202,17 +202,22 @@ uses the first recorded key even when a valid override is present. Never set a f
   within the room of a handler, beside all that counts for every thread. If
   it does, it counts for every thread as well, as does all that the code
   allocates. If it does not, `limit` is raised in the thread that compiled
-  it, and none of the code runs. String constants stay until the thread
-  ends, also after a refusal. A source string that the program passes always
-  counts.
-  Two checks do measure the whole process, both only above 512 KiB: a
-  source that has taken more than that stops at the stop level below, and a
-  single charged request for more than that must leave the process within
-  limit + 16 MiB. Either can be refused because of what other threads are
-  compiling. Compiling takes many times the size of the text: library code
-  reaches 512 KiB at about 20 KB, and a dense list of numbers at about 4 KB.
-  Smaller sources, and the statement each thread is compiling, can still
-  take the process past the bounds below until their threads finish or stop.
+  it, and none of the code runs. Code that is rejected for another reason
+  keeps that error. String constants stay until the thread
+  ends, also after a refusal, except that `sandbox_run` drops its own when
+  it returns. A source string that the program passes always counts.
+  Two checks do measure the whole process, so what other threads are
+  compiling can refuse either. A source that has taken more than 512 KiB
+  stops at the stop level below. Growth that is checked before it is made
+  (a request of 4 KiB or more) must leave the process within limit + 16 MiB.
+  Between a cap error and the thread's next `try`, only a single request
+  above 512 KiB must, so that a handler does not raise again because of what
+  others are compiling.
+  Compiling takes many times the size of the text: library code
+  reaches 512 KiB at about 10 KB, and a dense list of numbers at 4 to 8 KB.
+  Smaller sources, the statement each thread is compiling, smaller values
+  and a handler's growth can still take the process past the bounds below
+  until the threads that compile finish or stop.
   Native work, compilation and collection can overshoot before dispatch.
   Compiling a script or `load_file`, `import`, `eval`, `try_parse` or
   `sandbox_run` source stops once live bytes would pass the limit by 4 MiB
@@ -271,7 +276,10 @@ uses the first recorded key even when a valid override is present. Never set a f
   Replay recomputes the check without a new tape event. With the same build,
   heap setting, starting state and sequence of program allocations and
   releases, replay refuses at the same allocation as recording. Concurrent
-  allocation order can change which thread crosses first.
+  allocation order can change which thread crosses first. A recorded run and
+  its replay can reach the limit a little before a run without a tape: they
+  keep an environment (about 900 bytes) for each function that only returns
+  an expression, which other runs call without one.
   Actual checked allocator failure prints “out of memory” and exits with
   status 71 without unwinding.
 

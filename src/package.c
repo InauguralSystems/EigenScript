@@ -157,6 +157,9 @@ char *eigs_package_requirements_error(const char *name, const char *path) {
     if (!text) {
         strbuf_append_fmt(&errors, "package %s: cannot read eigs.json", name);
     } else {
+        /* #3182: the manifest's keys go with it. A replay reads no manifest,
+         * so names that stayed would only count in the recording. */
+        uint32_t outer = g_sandbox_intern_scope, scope = env_intern_scope_begin();
         int pos = 0;
         Value *manifest = size < INT_MAX && !memchr(text, 0, size)
                         ? eigs_json_parse_complete(text, &pos) : NULL;
@@ -167,6 +170,7 @@ char *eigs_package_requirements_error(const char *name, const char *path) {
             check_manifest(&errors, name, manifest);
         }
         if (manifest) val_decref(manifest);
+        env_intern_scope_end(scope, outer);
     }
     if (errors.len) return strbuf_finish(&errors);
     strbuf_free(&errors);

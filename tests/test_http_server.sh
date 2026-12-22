@@ -1580,7 +1580,7 @@ if kind == 'fits':
 elif kind == 'kept':
     print('text is "#"\nloop while (len of text) < 1000000:\n    text is text + text')
     print('r is http_route of ["GET", "/kept", "code", text + "\\n\\"kept\\""]')
-    print('text is 0\nheld is buffer of 290000')
+    print('text is 0\nheld is buffer of 230000')
 else:
     route('/holds', 'held is buffer of 393216\ni is 0\nloop while i < 200000:\n    i is i + 1\nlen of held')
     small = 'b is buffer of 196608\nlen of b'
@@ -1630,9 +1630,10 @@ else
          "large ok=$LARGE_OK of 20, small ok=$SMALL_OK bad=$SMALL_BAD $SRV5_END"
 fi
 
-# HS45: /kept is 1 MB of text. The server holds that and 2.3 MB of values, so
+# HS45: /kept is 1 MB of text. The server holds that and 1.8 MB of values, so
 # the bytecode, which keeps a copy of the text, does not fit. The front end
-# refuses it each time, before any other request counts that copy.
+# refuses it each time, before any other request counts that copy. A connection
+# keeps 190 KB until shortly after its answer: there is room for four.
 large_beside_small kept kept
 if [ "$LARGE_500" -eq 10 ] && [ "$REFUSED" -eq 10 ] && [ "$SMALL_OK" -gt 0 ] && [ "$SMALL_BAD" -eq 0 ]; then
     ok "HS45 a route whose compiled code does not fit is a 500 and fails no other request"

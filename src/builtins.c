@@ -4192,7 +4192,8 @@ Value* builtin_sandbox_run(Value *arg) {
                 chunk = compile_ast(ast, sbox, source ? source : "", "<sandbox>");
             free_tokenlist(&tl);
             free_ast(ast);
-            vm_heap_unit_publish(&unit);
+            int temporal = chunk && chunk_reads_shared_temporal(chunk);
+            if (!temporal) vm_heap_unit_publish(&unit);
             int heap_stop = eigs_current->compile_heap_stop;
             int exhausted = !heap_stop && eigs_compile_exhausted();
             eigs_current->compile_heap_stop = 0;
@@ -4238,7 +4239,7 @@ Value* builtin_sandbox_run(Value *arg) {
                          g_first_error_msg[0] ? g_first_error_msg : "compile error", line, col);
                 rt_error(EK_PARSE, line, "%s", diagnostic);
                 snprintf(g_error_file, sizeof g_error_file, "%s", "<sandbox>");
-            } else if (chunk_reads_shared_temporal(chunk)) {
+            } else if (temporal) {
                 /* The descriptor path rejects this before building; source
                  * only has a chunk now, so the same rule applies here.
                  * Temporal history belongs to the host thread, not the sealed

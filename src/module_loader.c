@@ -23,11 +23,13 @@ static int import_collision_first_report(const char *name) {
             return 0;
         }
     }
+    /* A replay prints the taped warning and keeps no list. */
     if (warned_n == warned_cap) {
         warned_cap = warned_cap ? warned_cap * 2 : 8;
-        warned = xrealloc_array(warned, warned_cap, sizeof(char *));
+        warned = eigs_tape_resize(warned, warned_cap * sizeof(char *));
     }
-    warned[warned_n++] = xstrdup(name);
+    size_t bytes = strlen(name) + 1;
+    warned[warned_n++] = memcpy(eigs_tape_resize(NULL, bytes), name, bytes);
     pthread_mutex_unlock(&warned_lock);
     return 1;
 }
@@ -129,7 +131,9 @@ static Value *execute_import(const char *name, int current_line,
     free_ast(ast);
     free_tokenlist(&tl);
     free(source);
-    vm_heap_unit_publish(unit);
+    int history_missing = mod_chunk && chunk_reads_observer(mod_chunk) &&
+        (!obs_before_module || g_obs_history_gap);
+    if (!history_missing) vm_heap_unit_publish(unit);
     if (eigs_current->compile_heap_stop) {
         g_parse_errors = saved_errors;
         chunk_free(mod_chunk);
@@ -137,8 +141,7 @@ static Value *execute_import(const char *name, int current_line,
         vm_heap_compile_refused();
         return make_null();
     }
-    if (mod_chunk && chunk_reads_observer(mod_chunk) &&
-        (!obs_before_module || g_obs_history_gap)) {
+    if (history_missing) {
         obs_flag_store(obs_history_gap, 1);
         g_parse_errors = saved_errors;
         chunk_free(mod_chunk);
@@ -222,6 +225,7 @@ Value *eigs_import_module(const char *name, int current_line) {
     char *tape_error = NULL;
     char import_warning[4096] = "";
     EIGS_HEAP_SOURCE_UNIT(unit);
+    eigs_heap_unit_read_begin(unit);
 
     Value *warning = NULL;
     if (g_replay_enabled) {
@@ -405,6 +409,7 @@ Value *eigs_import_module(const char *name, int current_line) {
         free(source);
         return cached_dict;
     }
+    eigs_heap_unit_read_end(unit, EIGS_NARROW(size_t, source_size));
 
     return execute_import(name, current_line, abs_path, source, &unit);
 }

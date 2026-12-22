@@ -4,8 +4,9 @@
  * then the same bytes are asked about as ordinary storage. The second part
  * drives the embedding front end, which opens a unit for each evaluation, and
  * a source provider that runs code itself. The third compiles code that does
- * not fit, with every front end that runs code. It writes its source files to
- * the current directory. */
+ * not fit, with every front end that runs code. The last ends a unit, and asks
+ * for growth, while another thread resizes a large block. The program writes
+ * its source files to the current directory. */
 #include "eigenscript.h"
 #include "eigs_embed.h"
 
@@ -112,6 +113,7 @@ static void test_accounting(void) {
     size_t whole = admitted();
     check(whole > LIMIT / 2 && whole < LIMIT, "an idle state admits most of the limit");
 
+    void *held;
     pthread_t thread;
     if (pthread_create(&thread, NULL, unit_thread, state) != 0) abort();
     wait_for(1);
@@ -127,11 +129,32 @@ static void test_accounting(void) {
     /* With no bytecode frame, a refused request ends the process (71). */
     void *small = xmalloc(1000);
     check(!eigs_current->heap_pending, "a request beside a unit does not mark a crossing");
-    check(!eigs_current->heap_recovery, "a unit does not keep another thread's recovery room open");
+    check(!eigs_heap_recovery_bytes(), "a unit does not keep another thread's recovery room open");
     free(small);
     check(eigs_heap_exceeds_ex(LIMIT, 1), "a thread's own growth is still held to the limit");
     check(eigs_heap_exceeds_ex(3 * MIB + MIB / 2, 1),
           "one large request must fit the process within limit + 16 MiB");
+    /* So must smaller growth, except between a cap error and the next try. */
+    eigs_current->heap_recovery = 0;
+    void *beside = xmalloc(admitted() - 4096);
+    check(eigs_heap_exceeds_ex(8192, 1), "growth beside a unit ends at limit + 16 MiB");
+    eigs_heap_arm_recovery();
+    check(!eigs_heap_exceeds_ex(8192, 1), "a unit does not refuse growth in a handler");
+    small = xmalloc(1000);
+    free(small);
+    check(!eigs_heap_recovery_bytes() && !eigs_heap_exceeds_ex(8192, 1),
+          "a unit does not refuse growth in a handler that has no room left");
+    eigs_current->heap_recovery = 0;
+    eigs_heap_restore_recovery(0);
+    check(!eigs_heap_exceeds_ex(8192, 1), "nor where replay restored such an error");
+    eigs_heap_arm_recovery();
+    check(eigs_heap_recovery_bytes() == 2 * EIGS_HEAP_RECOVERY_ROOM,
+          "the next cap error in that handler gets the whole room again");
+    small = xmalloc(1000);
+    free(small);
+    check(eigs_heap_exceeds_ex(600 * 1024, 1), "one large request in a handler must fit the process");
+    free(beside);
+    eigs_current->heap_recovery = 0;
     /* As while a server renders a result: past the hard bound, a native
      * request still completes within the second 8 MiB, and is marked. */
     eigs_current->heap_host_render = 1;
@@ -185,6 +208,40 @@ static void test_accounting(void) {
     reach(12);
     if (pthread_join(thread, NULL) != 0) abort();
     check(admitted() + 65536 > whole && admitted() <= whole, "the whole budget is back");
+
+    /* What an evaluation in a handler keeps may use the handler's room. */
+    unit = eigs_heap_unit_begin();
+    held = xmalloc(admitted() + 32768);
+    int fits_limit = eigs_heap_unit_publish(&unit);
+    eigs_heap_arm_recovery();
+    check(!fits_limit && eigs_heap_unit_publish(&unit), "a unit is published within a handler's room");
+    free(held);
+    eigs_heap_unit_end(&unit);
+
+    /* What reading a text takes besides the text differs on replay. */
+    int64_t scans, traffic;
+    eigs_heap_scan_state(&scans, &traffic);
+    eigs_heap_restore_scans(scans, 0);
+    unit = eigs_heap_unit_begin();
+    eigs_heap_unit_read_begin(unit);
+    free(xmalloc(MIB));
+    int keeps_room = eigs_heap_recovery_bytes() > 0;
+    eigs_heap_unit_read_end(unit, 1000);
+    eigs_heap_scan_state(&scans, &traffic);
+    eigs_heap_unit_end(&unit);
+    check(traffic == 1000, "reading a text brings the next scan closer by the text alone");
+    check(keeps_room, "reading a text does not withdraw a handler's room");
+    eigs_current->heap_recovery = 0;
+
+    /* On the tape, an empty text looks like an import that the module cache
+     * answered. Neither run may reclaim for it. */
+    int64_t scanned;
+    held = xmalloc(admitted());
+    eigs_heap_restore_scans(scans, EIGS_HEAP_SCAN_INTERVAL);    /* a scan is due */
+    vm_heap_text_past_stop(1);
+    eigs_heap_scan_state(&scanned, &traffic);
+    check(scanned == scans, "an empty text is not checked");
+    free(held);
     eigs_close(state);
 }
 
@@ -210,6 +267,9 @@ static int refused(EigsValue *value) {
 /* ---- the embedding front end ---- */
 
 static int run_exceeds = -1, provided, evaluations, file_runs, file_makes_room, file_refused;
+static int code_makes_room, source_refused, keeps_error, large_imports, vast_refused, threaded_calls;
+static const char *large_text;
+static char *vast_text;
 
 /* Called by the evaluated code, so while it runs. */
 static EigsValue *hold(EigsValue *arg) {
@@ -231,14 +291,44 @@ static void write_source(const char *path, size_t size, const char *code) {
     free(comment);
 }
 
-/* A provider may run code to make a module's text. */
-static const char *provide(const char *name, void *unused) {
-    (void)unused;
+/* Attached by a provider: what does the compiler that asked it hold? */
+static int asked = -1;
+static void *asking_thread(void *state) {
+    if (!eigs_thread_attach(state)) abort();
+    asked = eigs_heap_exceeds_ex(8192, 1);
+    eigs_thread_detach();
+    return NULL;
+}
+
+/* A provider may run code to make a module's text, or start a thread. */
+static const char *provide(const char *name, void *state) {
+    if (strcmp(name, "threaded") == 0) {
+        pthread_t thread;
+        if (threaded_calls++ == 0 &&
+            (pthread_create(&thread, NULL, asking_thread, state) != 0 ||
+             pthread_join(thread, NULL) != 0)) abort();
+        return "answer is 42\n";
+    }
+    if (strcmp(name, "large") == 0) return large_text;
+    if (strcmp(name, "vast") == 0) return vast_text;
     if (strcmp(name, "served") != 0) return NULL;
     EigsValue *made = eigs_eval_string("made is buffer of 393216\n1\n");
     if (made) eigs_value_release(made);
     reach(16); wait_for(17);
     return "answer is 42\n";
+}
+
+/* 2.5 MB of cycles that nothing refers to. */
+static void leave_cycles(void) {
+    EigsValue *value = eigs_eval_string("define leave(n) as:\n"
+                                        "    loop while n > 0:\n"
+                                        "        local ring is {\"pad\": buffer of 32768}\n"
+                                        "        ring.self is ring\n"
+                                        "        n is n - 1\n"
+                                        "    return n\n"
+                                        "leave of 10\n");
+    if (!value) abort();
+    eigs_value_release(value);
 }
 
 static void *embed_thread(void *arg) {
@@ -278,26 +368,82 @@ static void *embed_thread(void *arg) {
     for (int round = 0; round < 5; round++)
         if (eigs_eval_file("bad.eigs") || eigs_eval_string("load_file of \"bad.eigs\"") ||
             eigs_eval_string("import bad")) abort();
-    reach(20);
+    reach(20); wait_for(21);
     EigsValue *value = eigs_eval_file("fits.eigs");
     file_runs = value && !eigs_has_error();
     if (value) eigs_value_release(value);
-    /* 2.5 MB of cycles, beside which the text and the bytecode's copy of it
-     * do not fit. */
-    value = eigs_eval_string("define leave(n) as:\n"
-                             "    loop while n > 0:\n"
-                             "        local ring is {\"pad\": buffer of 32768}\n"
-                             "        ring.self is ring\n"
-                             "        n is n - 1\n"
-                             "    return n\n"
-                             "leave of 10\n");
-    if (!value) abort();
-    eigs_value_release(value);
+    /* Beside the cycles, the text and the bytecode's copy of it do not fit. */
+    leave_cycles();
     value = eigs_eval_file("fits.eigs");
     file_makes_room = value && !eigs_has_error();
     if (value) eigs_value_release(value);
-    /* Read whole, this one would end the process (71). */
+    /* The same for bytecode that does not fit: 370 KB, with 200 KB left. */
+    leave_cycles();
+    ballast = xmalloc(admitted() - 200000);
+    free(xmalloc(5 * MIB));                 /* the next scan is due */
+    char *kept = assignments(1000);
+    value = eigs_eval_string(kept);
+    code_makes_room = value && !eigs_has_error();
+    if (value) eigs_value_release(value);
+    free(kept);
+    free(ballast);
+    /* Read whole, this one would end the process (71). An older error does
+     * not hide the reason. */
+    if (eigs_eval_string("throw of \"older\"")) abort();
     file_refused = refused(eigs_eval_file("large.eigs"));
+    /* This source passes the stop level while it is parsed. */
+    size_t numbers = 150000;
+    char *list = malloc(2 * numbers + 8);
+    if (!list) abort();
+    strcpy(list, "x is [1");
+    for (size_t i = 1; i < numbers; i++) memcpy(list + 5 + 2 * i, ",1", 3);
+    strcat(list, "]");
+    source_refused = refused(eigs_eval_string(list));
+    free(list);
+
+    /* As a loader does: reclaim before the text is read, then read it. */
+    leave_cycles();
+    int unit = eigs_heap_unit_begin();
+    free(xmalloc(5 * MIB));                 /* the next scan is due */
+    vm_heap_text_past_stop(2 * MIB);
+    void *text = xmalloc(2 * MIB);
+    reach(22); wait_for(23);
+    free(text);
+    eigs_heap_unit_end(&unit);
+    reach(24); wait_for(25);
+    eigs_close(state);
+
+    /* The first evaluation asks for no history, so none is kept. The second
+     * does, and its code would not fit either. */
+    if (!(state = eigs_open())) abort();
+    eigs_set_eval_observer_isolated(1);
+    if (!(value = eigs_eval_string("x is 1\n"))) abort();
+    eigs_value_release(value);
+    kept = assignments(1000);
+    strcat(kept, "report of x\n");
+    ballast = xmalloc(admitted() - 200000);
+    value = eigs_eval_string(kept);
+    const char *kind = eigs_last_error_kind();
+    keeps_error = !value && kind && strcmp(kind, "value") == 0 &&
+        !eigs_current->heap_recovery;       /* and no cap error came first */
+    eigs_clear_error();
+    free(ballast);
+    free(kept);
+    eigs_close(state);
+
+    if (!(state = eigs_open())) abort();
+    eigs_set_source_provider(provide, NULL);
+    large_text = arg;
+    value = eigs_eval_string("import large\n");
+    large_imports = value && !eigs_has_error();
+    if (value) eigs_value_release(value);
+    reach(28);
+    if (!(vast_text = malloc(32 * MIB + 1))) abort();
+    memset(vast_text, '#', 32 * MIB);
+    vast_text[32 * MIB] = '\0';
+    vast_refused = refused(eigs_eval_string("import vast\n"));
+    free(vast_text);
+    eigs_set_source_provider(NULL, NULL);
     eigs_close(state);
     return NULL;
 }
@@ -319,14 +465,42 @@ static void test_embedding(void) {
     check(!raises_until(18, 0), "compiling an evaluation does not raise another host thread");
     reach(19);
     check(!raises_until(20, 2 * MIB), "a file's text does not refuse another host thread's request");
+    reach(21); wait_for(22);
+    size_t beside = admitted();
+    reach(23); wait_for(24);
+    check(beside + 65536 > admitted(), "what a front end reclaims does not count against what its unit holds");
+    reach(25);
+    check(!raises_until(28, 0), "compiling a provider's module does not raise another host thread");
     if (pthread_join(thread, NULL) != 0) abort();
     check(provided, "a module whose provider runs code is imported");
     /* With either kept until the evaluation returned, its code would not fit. */
     check(evaluations == 10, "an evaluation's tokens and tree are gone before it runs");
     check(file_runs, "a file's text is gone before its code runs");
     check(file_makes_room, "released values are reclaimed before a file is refused");
+    check(code_makes_room, "released values are reclaimed before compiled code is refused");
     check(file_refused, "a file past the stop level is refused before it is read");
+    check(source_refused, "an evaluation that is refused while it is parsed sets the error");
+    check(keeps_error, "an evaluation that is rejected for another reason keeps that error");
+    check(large_imports, "a module from a provider is compiled");
+    check(vast_refused, "a provider's text past the stop level is refused before it is copied");
     eigs_close(state);
+
+    /* If no other thread is attached, the compiler looks into the modules that
+     * a source imports, while it holds the tokens and the tree. */
+    if (!(state = eigs_open())) abort();
+    eigs_set_eval_observer_isolated(1);
+    eigs_set_source_provider(provide, state);
+    size_t size = strlen(source) + 32;
+    char *importing = malloc(size);
+    if (!importing) abort();
+    snprintf(importing, size, "%simport threaded\n", source);
+    EigsValue *value = eigs_eval_string(importing);
+    if (value) eigs_value_release(value);
+    check(value && threaded_calls == 2, "a provider is asked while its importer compiles, and when it runs");
+    check(asked == 0, "a source whose provider is asked does not refuse a thread that attaches");
+    eigs_set_source_provider(NULL, NULL);
+    eigs_close(state);
+    free(importing);
     free(source);
 }
 
@@ -404,12 +578,63 @@ static void test_code_that_does_not_fit(void) {
     free(source);
 }
 
+/* ---- a block that is being resized ---- */
+
+static void *resizing_thread(void *state) {
+    if (!eigs_thread_attach(state)) abort();
+    size_t size = 3 * MIB;
+    void *block = xmalloc(size);
+    reach(50);
+    while (!at_step(51))
+        for (int i = 0; i < 64; i++) block = xrealloc(block, size ^= 65536);
+    free(block);
+
+    /* As a front end's, past every bound. */
+    eigs_current->front_end_depth++;
+    int unit = eigs_heap_unit_begin();
+    size = 4 * LIMIT + LIMIT;
+    block = xmalloc(size);
+    reach(52);
+    while (!at_step(53))
+        for (int i = 0; i < 64; i++) block = xrealloc(block, size ^= 65536);
+    free(block);
+    eigs_heap_unit_end(&unit);
+    eigs_current->front_end_depth--;
+    eigs_thread_detach();
+    return NULL;
+}
+
+/* Meanwhile its bytes are neither the old block nor the new one. */
+static void test_resized_block(void) {
+    EigsState *state = eigs_open();
+    if (!state) abort();
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, resizing_thread, state) != 0) abort();
+    wait_for(50);
+    int unit = eigs_heap_unit_begin(), published_beside = 0;
+    void *held = xmalloc(MIB + MIB / 2);
+    for (int i = 0; i < 100000 && !published_beside; i++)
+        published_beside = eigs_heap_unit_publish(&unit);
+    check(!published_beside, "a unit is not published beside a resized block that leaves no room");
+    eigs_heap_unit_end(&unit);
+    free(held);
+    reach(51); wait_for(52);
+    int admitted_beside = 0;
+    for (int i = 0; i < 100000 && !admitted_beside; i++)
+        admitted_beside = !eigs_heap_exceeds_ex(8192, 1);
+    check(!admitted_beside, "growth is not admitted past limit + 16 MiB beside a block that is being resized");
+    reach(53);
+    if (pthread_join(thread, NULL) != 0) abort();
+    eigs_close(state);
+}
+
 int main(void) {
     /* A failure can end the process without a flush. */
     if (setvbuf(stdout, NULL, _IOLBF, 0) != 0 || setenv("EIGS_MAX_HEAP", "4194304", 1) != 0) return 2;
     test_accounting();
     test_embedding();
     test_code_that_does_not_fit();
+    test_resized_block();
     if (failures) return 1;
     printf("PASS: heap source units (%d checks)\n", checks);
     return 0;

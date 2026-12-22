@@ -1416,7 +1416,8 @@ struct EigsThread {
      * Lives here rather than inside TaskScheduler so the CASE(CALL) poll stays
      * one load off the already-hot eigs_current, with no NULL check. */
     int                  task_suspend_request;
-    /* Absolute process ceiling this thread may use until its next try. */
+    /* 0 until a cap error is raised after this thread's last try. Then the
+     * ceiling it may use, and heap_limit once that room is withdrawn. */
     uint64_t             heap_recovery;
     /* #739: sandbox_run's caps and budget. Per-OS-thread: the save/restore in
      * builtin_sandbox_run is correct for one thread's nesting, but the
@@ -1480,10 +1481,11 @@ struct EigsThread {
      * hard heap bound stops the front end instead of exiting (alloc.c). */
     int                  front_end_depth;
     /* #3182: this thread's open source unit (EIGS_HEAP_SOURCE_UNIT) and the
-     * net live and in-flight bytes it has requested since the unit opened.
-     * Zero while none is open. */
-    int                  heap_unit_open;
+     * net live and in-flight bytes that its units have requested. Zero while
+     * none is open or paused. */
+    int                  heap_unit_open;    /* HEAP_UNIT_* */
     uint64_t             heap_unit_live;
+    uint64_t             heap_unit_base;    /* of those, what paused units hold */
     uint64_t             heap_unit_reserved;
     uint64_t             heap_promised;     /* of those, admitted but not yet requested */
     size_t               sandbox_byte_max;   /* 0 = no budget */
@@ -1939,8 +1941,9 @@ void* xmalloc(size_t size);
 void* xcalloc(size_t nmemb, size_t size);
 void* xrealloc(void *p, size_t size);
 char* xstrdup(const char *s);
-/* Fatal on failure like xrealloc, but only for tape-owned storage.
- * Never pass a tracked allocation or use this for program values. */
+/* Fatal on failure like xrealloc, but not counted by the heap cap: for tape-owned
+ * storage, and for what only a live run or only its replay keeps. Never pass a
+ * tracked allocation or use this for program values. */
 void *eigs_tape_resize(void *p, size_t size);
 /* Fallible resize for optional storage. A nonzero request that returns
  * NULL leaves the previous allocation owned by the caller. */
@@ -1957,12 +1960,29 @@ void eigs_heap_arm_recovery(void);
  * heap_measured_locked). Open one at every front end that can run beside
  * another thread. Before running the chunk, release the text, tokens and tree
  * and publish the unit: whatever is still live then counts for every thread. */
+enum { HEAP_UNIT_CLOSED, HEAP_UNIT_OPEN, HEAP_UNIT_READING };
 int eigs_heap_unit_begin(void);
 void eigs_heap_unit_end(int *unit);
 int eigs_heap_unit_publish(int *unit);
 void vm_heap_unit_publish(int *unit);
 #define EIGS_HEAP_SOURCE_UNIT(unit) \
     int unit __attribute__((cleanup(eigs_heap_unit_end))) = eigs_heap_unit_begin()
+/* A module's text comes from a file, or on replay from the tape, each with
+ * temporaries of its own. Between these two, no request brings the next scan
+ * for cycles closer or withdraws a handler's room, so a recording and its
+ * replay still refuse and reclaim at the same points. The end counts the text
+ * itself. */
+void eigs_heap_unit_read_begin(int unit);
+void eigs_heap_unit_read_end(int unit, size_t text_bytes);
+/* From pause to resume, what the thread requests and releases is ordinary
+ * storage, and it can open another unit. What the paused unit holds is still
+ * left out on other threads. */
+typedef struct {
+    int open;
+    uint64_t base;
+} EigsHeapPause;
+EigsHeapPause eigs_heap_unit_pause(void);
+void eigs_heap_unit_resume(EigsHeapPause was);
 int64_t eigs_heap_recovery_bytes(void);
 void eigs_heap_restore_recovery(uint64_t room);
 #define EIGS_HEAP_SCAN_INTERVAL (4u * 1024 * 1024)
@@ -2043,6 +2063,7 @@ static inline int has_handle_tag(const Value *v, HandleType type) {
     return v && v->handle_kind == type + 1;
 }
 void recycle_intermediate(Value *v);
+void eigs_int_pool_trim(int count);
 Value* make_str(const char *s);
 Value *make_bytes(int count, const void *source);
 Value* make_str_len(const char *s, size_t n);   /* #1183: explicit payload length */

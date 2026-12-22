@@ -1249,16 +1249,23 @@ void vm_heap_settle_catch(void) {
     }
 }
 
+/* What the collector frees is the program's: an open source unit did not
+ * request it, and other threads must see it go (#3182). */
+static void heap_reclaim(int scan) {
+    EigsHeapPause unit = eigs_heap_unit_pause();
+    if (g_vm_multithreaded) gc_collect_value_candidates();
+    else if (scan) gc_collect_cycles();
+    else gc_retire_sole_pins();
+    eigs_heap_unit_resume(unit);
+}
+
 /* Release sole buffer pins on each refusal. A full graph walk also
  * recovers cycles, but a catch loop can repeatedly present the same
  * retained graph. Always scan before the first spawn (the last chance
  * before MT), otherwise amortize those walks over allocation traffic. */
 int vm_heap_exceeds_after_collect(size_t bytes, int use_room) {
-    if (g_gc_enabled && !g_in_gc) {
-        if (g_vm_multithreaded) gc_collect_value_candidates();
-        else if (eigs_heap_collection_due()) gc_collect_cycles();
-        else gc_retire_sole_pins();
-    }
+    if (g_gc_enabled && !g_in_gc)
+        heap_reclaim(!g_vm_multithreaded && eigs_heap_collection_due());
     return eigs_heap_exceeds_ex(bytes, use_room);
 }
 
@@ -1266,10 +1273,7 @@ int vm_heap_exceeds_after_collect(size_t bytes, int use_room) {
  * tell us whether the skipped growth collected cycles. */
 void vm_replay_heap_refusal(int64_t scans, int64_t traffic) {
     int ran = eigs_heap_restore_scans(scans, traffic);
-    if (!g_gc_enabled || g_in_gc) return;
-    if (g_vm_multithreaded) gc_collect_value_candidates();
-    else if (ran) gc_collect_cycles();
-    else gc_retire_sole_pins();
+    if (g_gc_enabled && !g_in_gc) heap_reclaim(ran);
 }
 
 /* A front end stopped at the heap cap (eigs_heap_compile_stop). The
@@ -1288,9 +1292,12 @@ void vm_heap_compile_refused(void) {
  * has to fit beside the rest of the program, like a charged request. If it
  * does not, stop the front end here, as at the stop level: the caller rejects
  * the unit and frees it while no other thread counts it. Run instead, it would
- * raise whichever thread dispatched next, also one in a handler. */
+ * raise whichever thread dispatched next, also one in a handler. Code that is
+ * rejected for another reason must not be published: it never runs, and the
+ * caller reports that reason. */
 void vm_heap_unit_publish(int *unit) {
-    if (!*unit || g_parse_errors > 0 || eigs_heap_unit_publish(unit)) return;
+    if (!*unit || g_parse_errors > 0 || eigs_current->compile_exhausted ||
+        eigs_heap_unit_publish(unit)) return;
     vm_heap_exceeds_after_collect(0, 1);
     if (!eigs_heap_unit_publish(unit)) eigs_heap_compile_latch();
 }
@@ -1301,8 +1308,10 @@ void vm_heap_unit_publish(int *unit) {
  * each read a file of any size. A front end cannot reclaim, so when the text
  * would cross the limit, reclaim here, as eval's charge for its copy does.
  * Replay asks again before it copies the taped text, so both runs reclaim at
- * the same point. */
+ * the same point. An empty text (its NUL alone) is not checked: on the tape it
+ * looks like an import that the module cache answered. */
 int vm_heap_text_past_stop(size_t bytes) {
+    if (bytes <= 1) return 0;
     if (eigs_heap_exceeds_ex(bytes, 1)) vm_heap_exceeds_after_collect(bytes, 1);
     return eigs_heap_past_stop(bytes);
 }

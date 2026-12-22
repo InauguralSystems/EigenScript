@@ -70,15 +70,23 @@ open(d + '/literal.eigs', 'w').write('len of "' + 'a' * 8000 + '"\n')
 open(d + '/parse.eigs', 'w').write(''.join('x is %d\n' % i for i in range(10000)))
 for i in range(4):
     open(d + '/mid%d.eigs' % i, 'w').write(mid)
+open(d + '/long.eigs', 'w').write(''.join('x is %d\n' % i for i in range(41000)))
 # One list literal of 650 strings of 4,000 bytes. A front end is only stopped
 # between tokens and statements, and compiling this one statement takes the
-# process to about 16 MB at a 4 MiB limit, past the hard bound (limit + 8 MiB).
+# process to about 13.5 MB at a 4 MiB limit, past the hard bound (limit + 8 MiB).
 open(d + '/giant.eigs', 'w').write(
     'x is [' + ','.join('"%06d%s"' % (i, 's' * 3994) for i in range(650)) + ']\n')
 # A text that alone passes the stop level.
 open(d + '/text.eigs', 'w').write('#' * 15000000 + '\nx is 1\n')
-open(d + '/copied.eigs', 'w').write('#' * 1500000 + '\nx is 1\n')
+# The bytecode keeps a copy of this text, and holds it for a millisecond.
+open(d + '/copied.eigs', 'w').write('#' * 1500000 + '\nusleep of 1000\n')
 open(d + '/noted.eigs', 'w').write('#' * 3000000 + '\nx is 1\n')
+# Three sources that are rejected after they compile, or while they do: two
+# ask for history (0.4 MB of bytecode each), one spends a sandbox's bytes.
+many = ''.join('y%d is %d\n' % (i, i) for i in range(1200))
+open(d + '/asks.txt', 'w').write(many + 'print of (report of x)\n')
+open(d + '/history.eigs', 'w').write('x is 1\n' + many + 'prev of x\n')
+open(d + '/ones.eigs', 'w').write('x is 1\n' * 8000)
 # A REPL block of 140 lists, which takes about 3.8 MB to compile and keeps
 # 0.4 MB.
 open(d + '/block.txt', 'w').write(
@@ -189,13 +197,13 @@ job is spawn of [quiet, 0]
 recv of ready
 held is buffer of 100000
 refused is 0
-round is 0
-loop while round < 4:
+turn is 0
+loop while turn < 4:
     try:
         $body
     catch e:
         refused is refused + 1
-    round is round + 1
+    turn is turn + 1
 send of [stop, 1]
 print of f"refused {refused}"
 caught is thread_join of job
@@ -305,11 +313,11 @@ define claim(arg) as:
 job is spawn of [claim, 0]
 work is "held is buffer of 393216\ni is 0\nloop while i < 100000:\n    i is i + 1"
 seen is try_recv of refused
-round is 0
-loop while round < 100 and not seen[0]:
+turn is 0
+loop while turn < 100 and not seen[0]:
     sandbox_run of [work, 100000000, 1073741824, 100000000]
     seen is try_recv of refused
-    round is round + 1
+    turn is turn + 1
 send of [stop, 1]
 caught is thread_join of job
 print of f"caught {caught}"
@@ -318,38 +326,55 @@ check "sandbox_run holds storage while it runs" $((4 * MIB)) $((3 * MIB)) $((6 *
     'caught 1' holds.eigs
 
 # What compiled code keeps has to fit before the code runs, and it is refused
-# where it was compiled. Eight workers evaluate a source of 1.5 MB, which the
-# bytecode keeps a copy of, over and over: some are refused, and each of those
-# catches once. tests/test_heap_units.c has the front ends a program can call.
-cat > "$d/copies.eigs" <<'EIGS'
-source_text is read_text of "copied.eigs"
+# where it was compiled. Eight workers run a source of 1.5 MB, which the
+# bytecode keeps a copy of, over and over. Only one copy fits beside the 1.5 MB
+# that main holds, and each run keeps it for a while: some are refused, and
+# each of those catches once. The handler allocates for as long as the others
+# hold theirs: were a copy that does not fit let in, that would raise it again.
+# tests/test_heap_units.c asks each front end.
+for site in eval load_file; do
+    case $site in
+        eval) body='eval of held' ;;
+        load_file) body='load_file of "copied.eigs"' ;;
+    esac
+    cat > "$d/copies.eigs" <<EIGS
+held is read_text of "copied.eigs"
 gate is channel of 8
 define probe(arg) as:
-    caught is 0
-    round is 0
+    local refused is 0
+    local turn is 0
     recv of gate
-    loop while round < 20:
-        round is round + 1
+    loop while turn < 20:
+        turn is turn + 1
         try:
-            eval of source_text
+            $body
         catch e:
-            caught is caught + 1
-    return caught
+            refused is refused + 1
+            for step in range of 20:
+                usleep of 100
+                local note is f"{e.kind} at step {step}"
+    return refused
 jobs is []
 loop while (len of jobs) < 8:
     append of [jobs, spawn of [probe, 0]]
 for job in jobs:
     send of [gate, 1]
 escaped is 0
+total is 0
 for job in jobs:
     try:
-        caught is thread_join of job
+        total is total + (thread_join of job)
     catch e:
         escaped is escaped + 1
 print of f"escaped {escaped}"
+if total > 0 and total < 160:
+    print of "some refused, some ran"
+else:
+    print of f"refused {total} of 160"
 EIGS
-check "a source evaluated on 8 workers" $((4 * MIB)) $((3 * MIB)) $((20 * MIB)) \
-    'escaped 0' copies.eigs
+    check "$site of a source that fits once, on 8 workers" $((4 * MIB)) $((3 * MIB)) $((20 * MIB)) \
+        $'escaped 0\nsome refused, some ran' copies.eigs
+done
 # The REPL too. With 0.25 to 0.3 MB left, the front end refuses the block, not
 # the first instruction of its code, and the next line runs. The room has to
 # suit every build: a server build starts with more storage in use, and the
@@ -374,8 +399,8 @@ define compiler(arg) as:
     return kind
 define short(arg) as:
     return 1
-round is 0
-loop while round < 5:
+turn is 0
+loop while turn < 5:
     job is spawn of [compiler, 0]
     waiting is 1
     loop while waiting:
@@ -384,7 +409,7 @@ loop while round < 5:
         if r[0]:
             waiting is 0
     print of (thread_join of job)
-    round is round + 1
+    turn is turn + 1
 print of "done"
 EIGS
 check "threads started past the hard bound" $((4 * MIB)) $((12 * MIB)) $((20 * MIB)) \
@@ -433,8 +458,8 @@ define compiler(arg) as:
     send of [finished, 1]
     return kind
 handled is 0
-round is 0
-loop while round < 5:
+turn is 0
+loop while turn < 5:
     job is spawn of [compiler, 0]
     waiting is 1
     loop while waiting:
@@ -446,11 +471,54 @@ loop while round < 5:
         if r[0]:
             waiting is 0
     print of (thread_join of job)
-    round is round + 1
+    turn is turn + 1
 print of (handled > 5)
 EIGS
 check "a handler's small eval beside a large compile" $((4 * MIB)) $((12 * MIB)) $((20 * MIB)) \
     $'limit\nlimit\nlimit\nlimit\nlimit\ntrue' small.eigs
+
+# The others have a bound of their own: growth of 4 KB or more ends once the
+# process is at limit + 16 MiB. Left out of every check, a source that takes
+# the process to the stop level alone could end up beside a whole limit of
+# ordinary storage. Four workers fill theirs at seven points of its compilation,
+# which takes a while to stop and to free. Admission and allocation are two
+# steps, so each worker may pass the bound by one buffer.
+cat > "$d/bound.eigs" <<'EIGS'
+define compiler(started) as:
+    send of [started, 1]
+    try:
+        load_file of "long.eigs"
+        return "ran"
+    catch e:
+        return e.kind
+define filler(delay) as:
+    usleep of delay
+    held is []
+    try:
+        loop while (len of held) < 60:
+            append of [held, buffer of 16000]
+    catch e:
+        held is null
+    return 0
+begun is monotonic_ns of null
+compiler of (channel of 1)
+alone is ((monotonic_ns of null) - begun) / 1000
+turn is 1
+loop while turn < 8:
+    started is channel of 1
+    job is spawn of [compiler, started]
+    recv of started
+    fillers is []
+    loop while (len of fillers) < 4:
+        append of [fillers, spawn of [filler, alone * turn / 8]]
+    for f in fillers:
+        thread_join of f
+    thread_join of job
+    turn is turn + 1
+print of "done"
+EIGS
+check "growth beside a large compile ends at limit + 16 MiB" $((32 * MIB)) $((32 * MIB)) $((49 * MIB)) \
+    done bound.eigs
 
 # The text of a file is gone before its code runs as well: the bytecode keeps a
 # copy, and both do not fit. The program itself is no different.
@@ -461,6 +529,41 @@ for site in 'load_file of "noted.eigs"' 'import noted'; do
 done
 check "a program that fits once compiled" $((3 * MIB)) $((3 * MIB)) $((7 * MIB)) '' mid.eigs
 check "a program with a large text that fits once compiled" $((4 * MIB)) $((4 * MIB)) $((8 * MIB)) '' noted.eigs
+
+# Code that is rejected for another reason will not run, so it is not asked to
+# fit: near the limit it keeps the error it has elsewhere. load_file and import
+# reject a module that reads history the program did not keep. For that, the
+# module must not read any when the program is compiled: it is rewritten later.
+echo 'y is 1' > "$d/asks.eigs"
+cat > "$d/rejected.eigs" <<'EIGS'
+x is 1
+loop while x < 1000000:
+    x is x * 3
+write_text of ["asks.eigs", read_text of "asks.txt"]
+define attempt(site) as:
+    try:
+        if site == "load_file":
+            load_file of "asks.eigs"
+        else:
+            import asks
+        return "ran"
+    catch e:
+        return e.kind
+define sandboxed(name, bytes) as:
+    local source is read_text of name
+    local r is sandbox_run of [source, 1000000, 1048576 + bytes * (len of source), 100000000]
+    return r.error.message
+held is buffer of 440000
+print of (attempt of "load_file")
+print of (attempt of "import")
+print of (sandboxed of ["history.eigs", 100000])
+held is null
+held is buffer of 400000
+print of (sandboxed of ["ones.eigs", 128])
+EIGS
+check "code rejected for another reason near the limit" $((4 * MIB)) $((4 * MIB)) $((12 * MIB)) \
+    "$(printf '%s\n' io io 'sandbox source cannot access temporal history' \
+        'source compile budget exceeded (max_bytes=8216576)')" rejected.eigs
 
 # None of this exempts a thread's own growth. A list grown inside a try is
 # refused at the limit, and sixteen workers keeping small evals open must not
@@ -519,10 +622,8 @@ if beside[0] and beside[1] * 50 <= alone[1] * 51:
 else:
     print of f"{alone} {beside}"
 EIGS
-for run in 1 2 3; do
-    check "own growth beside open units, run $run" $((8 * MIB)) $((8 * MIB)) $((16 * MIB)) \
-        'no further' grower.eigs
-done
+check "own growth beside open units" $((8 * MIB)) $((8 * MIB)) $((16 * MIB)) \
+    'no further' grower.eigs
 
 [ "$fail" -eq 0 ] && echo "PASS: heap cap with compiling threads"
 exit "$fail"

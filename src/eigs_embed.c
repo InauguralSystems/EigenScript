@@ -274,16 +274,17 @@ static EigsValue *eval_source(const char *src, const char *file_dir,
         free(*text);
         *text = NULL;
     }
-    vm_heap_unit_publish(unit);
-    if (eigs_current->compile_heap_stop) vm_heap_compile_refused();
 
     /* Like load_file, reject conservatively at the compile boundary. The
      * source scan cannot prove which binding a future read will reach. Keep
      * this guard after opt-out as well: arming does not repair past history. */
     int obs_after_compile = obs_flag_load_acquire(obs_needed);
-    if (chunk && (chunk_reads_observer(chunk) ||
-                  g_obs_eval_host_callbacks) &&
-        (!obs_after_compile || g_obs_history_gap)) {
+    int history_missing = chunk && (chunk_reads_observer(chunk) ||
+                                    g_obs_eval_host_callbacks) &&
+        (!obs_after_compile || g_obs_history_gap);
+    if (!history_missing) vm_heap_unit_publish(unit);
+    if (eigs_current->compile_heap_stop) vm_heap_compile_refused();
+    if (history_missing) {
         rt_error(EK_VALUE, 1,
             "embed eval reads observer state, but the observer gate was closed "
             "during an earlier unit; its assignments have no recorded history. "
@@ -865,9 +866,8 @@ const char *eigs_source_lookup(const char *name) {
     if (!g_source_provider || !name) return 0;
     /* #3182: the callers hold a source unit open, and the provider is host
      * code that can run programs. What those keep is ordinary storage. */
-    int in_unit = eigs_current->heap_unit_open, unit = in_unit;
-    eigs_heap_unit_end(&unit);
+    EigsHeapPause unit = eigs_heap_unit_pause();
     const char *text = g_source_provider(name, g_source_provider_ud);
-    if (in_unit) eigs_heap_unit_begin();
+    eigs_heap_unit_resume(unit);
     return text;
 }

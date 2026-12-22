@@ -147,7 +147,8 @@ def check_modules(binary, root):
     and every mode agrees. Replay runs beside no module files. A text past the
     front-end stop level is refused before the read and taped as that raise.
     """
-    live, bare = root / "live", root / "bare"
+    # Long paths: a tape holds them, so replay has copies that no recording made.
+    live, bare = root / ("live" * 50), root / ("bare" * 50)
     live.mkdir()
     bare.mkdir()
     for lines in (3000, 6000, 12000):
@@ -193,32 +194,156 @@ print of outcome
                 raise AssertionError(("a text is refused before the read only past the stop level",
                                       name, cap, site, refused))
             count += 1
-    # Cross the limit in steps smaller than one 12,000-byte chunk of the taped
-    # text. Charged, that chunk would refuse on replay a module that ran.
-    (live / "comment.eigs").write_text("#" * 200000 + "\nx is 1\n")
-    outcomes = Counter()
-    for step in range(36):
-        source = f'''pad is buffer of {(4 * MIB - 435000 + step * 5000) // 8}
-outcome is "loaded"
-try:
-    load_file of "comment.eigs"
-catch e:
-    outcome is e.kind
-print of outcome
-'''
+
+    def recorded(source, case, cap=4 * MIB):
         seen = []
         for folder, extra in ((live, {"EIGS_TRACE": str(tape)}),
                               (bare, {"EIGS_REPLAY": str(tape), "EIGS_REPLAY_STRICT": "1"})):
             (folder / "test.eigs").write_text(source)
             run = subprocess.run([binary, "test.eigs"], cwd=folder, timeout=60, capture_output=True,
-                                 env={**env, "EIGS_MAX_HEAP": str(4 * MIB), **extra})
+                                 env={**env, "EIGS_MAX_HEAP": str(cap), **extra})
             seen.append((run.returncode, run.stdout))
         if seen[0] != seen[1]:
-            raise AssertionError(("replay moved the limit", step, seen, run.stderr[-500:]))
-        outcomes[seen[0]] += 1
-    if set(outcomes) != {(0, b"loaded\n"), (0, b"limit\n")}:
-        raise AssertionError(("the sweep must cross the limit", outcomes))
-    print(f"modules: {count} programs, {sum(outcomes.values())} at the limit")
+            raise AssertionError(("replay moved the limit", case, seen, run.stderr[-500:]))
+        return seen[0]
+
+    # Beside enough `held`, a module fits only once the dead rings are reclaimed:
+    # first because of its code, and from a little more because of its text,
+    # which is asked about before it is read. Find both sizes to 8 bytes. What
+    # only one of the two runs holds would shift them, and the runs would differ
+    # next to them. So would the environment that a recorded call of `add` leaves,
+    # if replay ran the call without one. The last buffer tells when the rings
+    # were reclaimed. It needs the later rings reclaimed too, and a refusal scans
+    # for cycles only once 4 MiB have been allocated since the last scan. 8 turns
+    # after a scan it is refused. 11 turns after, it is refused only if the text
+    # was read before it.
+    big_text = "#" * 200000 + "\nx is 1\n"
+    package = live / "eigs_modules" / "packed"
+    package.mkdir(parents=True)
+    (live / "eigs.json").write_text('{"name": "app", "version": "1.0.0"}')
+    (package / "eigs.json").write_text(
+        '{"name": "packed", "version": "1.0.0", "description": "' + "d" * 3000 + '"}')
+    for module in (live / "comment.eigs", live / "math.eigs", package / "packed.eigs"):
+        module.write_text(big_text)             # math shadows the stdlib's, which warns
+
+    def last_buffer(site, held, turns):
+        return recorded(f'''define add(n) as:
+    return n + 1
+define leave(n) as:
+    loop while n > 0:
+        local ring is {{"pad": buffer of 32768}}
+        ring.self is ring
+        n is n - 1
+leave of (add of 3)
+held is buffer of {held}
+{site}
+held is null
+leave of 4
+turn is 0
+loop while turn < {turns}:
+    scrap is buffer of 32768
+    turn is turn + 1
+scrap is null
+try:
+    last is buffer of 437500
+    print of "fits"
+catch e:
+    print of e.kind
+''', (site, held, turns))
+
+    sizes = 0
+
+    def turning_point(run, low, high, want):
+        nonlocal sizes
+        ends = [run(low), run(high)]
+        if ends != [(0, want[0]), (0, want[1])]:
+            raise AssertionError(("the sizes must enclose a turning point", low, high, ends))
+        sizes += 2
+        while high - low > 1:
+            middle = (low + high) // 2
+            sizes += 1
+            if run(middle) == ends[0]:
+                low = middle
+            else:
+                high = middle
+        return high
+
+    big_sites = ('load_file of "comment.eigs"', "import comment", "import packed", "import math")
+    for site in big_sites:
+        code = turning_point(lambda held: last_buffer(site, held, 8), 312500, 362500, (b"fits\n", b"limit\n"))
+        turning_point(lambda held: last_buffer(site, held, 11), code, code + 6250, (b"limit\n", b"fits\n"))
+        # The least cap, to the byte. This program has no number of its own that
+        # would reuse the box in which replay decodes the size of the text.
+        source = f'try:\n    {site}\n    print of "fits"\ncatch e:\n    print of e.kind\n'
+        turning_point(lambda cap: recorded(source, (site, cap), cap), MIB // 4, 4 * MIB, (b"limit\n", b"fits\n"))
+    # A refusal scans for cycles once 4 MiB have been allocated since the last
+    # scan. Counting the taped chunks would bring that scan forward: replay
+    # would reclaim these dead rings and run the module the recording refused.
+    (live / "rings.eigs").write_text("#" * 1300000 + "\nx is 1\n")
+    for site in ('load_file of "rings.eigs"', "import rings"):
+        outcome = recorded(f'''held is buffer of 250000
+define leave(n) as:
+    loop while n > 0:
+        local ring is {{"pad": buffer of 32768}}
+        ring.self is ring
+        n is n - 1
+try:
+    big is buffer of 4194304
+catch e:
+    big is null
+leave of 4
+outcome is "loaded"
+try:
+    {site}
+catch e:
+    outcome is e.kind
+print of outcome
+''', site)
+        if outcome != (0, b"limit\n"):
+            raise AssertionError(("the rings must keep the module out", site, outcome))
+    # The same over 200 turns that each leave a ring and read a module, just
+    # below the limit. What a reader allocates besides the text differs between
+    # the two runs. Counted, it moved a refusal or a scan, and with it all later
+    # ones: at each of these sizes for some sites, and at one or more for each.
+    text = "#" * 31500 + "\nx is 1\n"
+    (live / "plugin.eigs").write_text(text)
+    (live / "nothing.eigs").write_text("")
+    (live / "math.eigs").write_text("x is 1\n")
+    for turn in range(200):
+        (live / f"plugin{turn}.eigs").write_text(text)
+    (package / "packed.eigs").write_text("x is 1\n")
+    refused = 0
+    sites = ('load_file of "plugin.eigs"', 'load_file of "nothing.eigs"', 'load_file of "missing.eigs"',
+             'eval of f"import plugin{turn}"', "import packed", "import math", "import missing")
+    for site in sites:
+        for base in (425000, 429000, 432000, 445000):
+            result = recorded(f'''base is buffer of {base}
+define job(turn) as:
+    local ring is {{"pad": buffer of (2000 + ((turn * 7919) % 5000))}}
+    ring.self is ring
+    {site}
+refused is []
+turn is 0
+loop while turn < 200:
+    try:
+        try:
+            job of turn
+        catch e:
+            if e.kind == "limit":
+                append of [refused, turn]
+    catch e:
+        append of [refused, turn]
+    turn is turn + 1
+print of (len of refused)
+print of refused
+''', (site, base))
+            if result[0] != 0:
+                raise AssertionError(("the turns must finish", site, base, result))
+            refused += int(result[1].split()[0])
+    if not refused:
+        raise AssertionError("no turn reached the limit")
+    print(f"modules: {count} programs, {len(big_sites) * 3} turning points in {sizes} sizes, "
+          f"2 beside dead rings, {len(sites) * 4} loops with {refused} refusals")
 
 
 def main(binary):

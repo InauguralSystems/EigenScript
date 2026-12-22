@@ -487,9 +487,11 @@ Value* builtin_mktemp(Value *arg) {
  * ================================================================ */
 
 /* Tape identities are already canonical recording-time identities.  Resolving
- * them again would make replay depend on today's symlinks. */
+ * them again would make replay depend on today's symlinks. The copy is
+ * uncounted, as realpath's result is in eigs_file_directory. */
 static char *recorded_file_directory(const char *path) {
-    char *dir = xstrdup(path);
+    size_t bytes = strlen(path) + 1;
+    char *dir = memcpy(eigs_tape_resize(NULL, bytes), path, bytes);
     char *slash = strrchr(dir, '/');
     if (slash == dir) dir[1] = '\0';
     else if (slash) *slash = '\0';
@@ -512,6 +514,7 @@ Value* builtin_load_file(Value *arg) {
     char *tape_error = NULL;
 
     EIGS_HEAP_SOURCE_UNIT(unit);
+    eigs_heap_unit_read_begin(unit);
     int replay_source = trace_source_replay("load_file_source", &source, &size,
                                              &tape_identity, &tape_error);
     if (replay_source < 0) {
@@ -557,6 +560,7 @@ Value* builtin_load_file(Value *arg) {
         snprintf(resolved, sizeof resolved, "%s", canonical);
         path = resolved;
     }
+    eigs_heap_unit_read_end(unit, EIGS_NARROW(size_t, size));
 
     /* #496: circular-load guard. load_file has no module cache — it
      * re-executes every call — so a mutual load (a loads b, b loads a)
@@ -662,15 +666,16 @@ Value* builtin_load_file(Value *arg) {
     free_ast(ast);
     free_tokenlist(&tl);
     free(source);
-    vm_heap_unit_publish(&unit);
+    int history_missing = lf_chunk && chunk_reads_observer(lf_chunk) &&
+        (!obs_before_module || g_obs_history_gap);
+    if (!history_missing) vm_heap_unit_publish(&unit);
     if (eigs_current->compile_heap_stop) {
         g_parse_errors = saved_errors;
         chunk_free(lf_chunk);
         vm_heap_compile_refused();
         return make_null();
     }
-    if (lf_chunk && chunk_reads_observer(lf_chunk) &&
-        (!obs_before_module || g_obs_history_gap)) {
+    if (history_missing) {
         obs_flag_store(obs_history_gap, 1);
         g_parse_errors = saved_errors;
         chunk_free(lf_chunk);

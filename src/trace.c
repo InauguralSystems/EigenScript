@@ -2323,6 +2323,14 @@ static int read_tape_line(ReplayContext *ctx);
 static int replay_check_sessions(ReplayContext *ctx, int require_end, TraceRefusal *reason);
 static int replay_vline_ok(ReplayContext *ctx, TraceRefusal *reason);
 
+/* An open tape arms the assignment hooks. A call then never runs without an
+ * environment (vm_leaf_accessor_exec), and its chunk keeps that environment.
+ * This counts toward a heap cap, so under one a replay arms the hooks too. */
+static void replay_enable(void) {
+    if (eigs_heap_capped()) trace_arm_assignment_hooks();
+    replay_enabled_store(1);
+}
+
 int trace_set_replay_mem(const char *bytes, size_t len, int strict, TraceRefusal *reason) {
     tape_lock();
     if (!bytes) {
@@ -2367,7 +2375,7 @@ int trace_set_replay_mem(const char *bytes, size_t len, int strict, TraceRefusal
     g_replay_memory = candidate;
     g_replay_active = candidate;
     dict_hash_replay(g_replay_active ? g_replay_active->session_key : NULL);
-    replay_enabled_store(1);
+    replay_enable();
     replay_context_free(old);
     tape_unlock();
     return 1;
@@ -2453,7 +2461,7 @@ static void trace_replay_init(void) {
     /* A prior explicit memory source keeps precedence, if present. */
     g_replay_active = g_replay_memory ? g_replay_memory : ctx;
     dict_hash_replay(g_replay_active ? g_replay_active->session_key : NULL);
-    replay_enabled_store(1);
+    replay_enable();
     tape_unlock();
 }
 
@@ -3643,7 +3651,9 @@ int trace_source_replay(const char *kind, char **source, long *size,
     if (!__builtin_expect(g_replay_enabled, 0)) return 0;
     *source = NULL; *identity = NULL; *error = NULL;
     Value *meta = NULL;
+    int boxes = g_int_freelist_count;
     if (!trace_replay_take(kind, &meta)) return -1;
+    eigs_int_pool_trim(boxes);          /* a live read does not box the size */
     /* The tape reader raised: text refused before the read, or a bad tape. */
     if (g_has_error) { val_decref(meta); return -1; }
     if (!meta || meta->type != VAL_LIST || meta->data.list.count != 3 ||
@@ -3681,7 +3691,7 @@ int trace_source_replay(const char *kind, char **source, long *size,
         return -1;
     }
     long n = (long)taped_size;
-    *identity = xstrdup(detail);
+    *identity = tape_strdup(detail);    /* a live read keeps no path on the heap */
     val_decref(meta);
     /* The live read asked first, which can reclaim released values. */
     if (n && records_module_text(kind)) vm_heap_text_past_stop(EIGS_NARROW(size_t, n) + 1);
