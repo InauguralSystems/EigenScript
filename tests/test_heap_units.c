@@ -319,6 +319,12 @@ static void meet_limit_and_run_sandboxed(void) {
     meet_limit();
     run_sandboxed();
 }
+/* This one sees lists that are gone when the provider returns. */
+static void meet_limit_beside_lists(void) {
+    keep_lists();
+    meet_limit();
+    run("kept is null\n");
+}
 
 static EigsState *own;
 static void cycles_and_own_state(void) {
@@ -390,6 +396,11 @@ static void nearly_fill(void) { ballast = xmalloc(admitted() - 50000); }
 static void request_and_limit(void) {
     request_2_mib();
     meet_limit();
+}
+/* Only the first of the two frees closures. */
+static void scan_and_run_sandboxed(void) {
+    request_and_limit();
+    run_sandboxed();
 }
 
 /* 32 MiB, all comment. */
@@ -1184,6 +1195,9 @@ static const struct {
     {"runs sandboxed code for a text that does not fit", limit_and_cycles, run_sandboxed, REFUSED("vast"), 1, 1, 1},
     {"meets the limit, then runs sandboxed code", keep_lists, meet_limit_and_run_sandboxed,
      IMPORTING("acting", ""), 42, 42, 1},
+    {"meets the limit when a scan is due, then runs sandboxed code", limit_and_closures, scan_and_run_sandboxed,
+     IMPORTING("acting", REQUEST("3000000")), 42, 42, 2},
+    {"meets the limit beside lists of its own", NULL, meet_limit_beside_lists, IMPORTING("acting", ""), 42, 42, 1},
     {"runs before the first refusal", NULL, run_a_little,
      IMPORTING("acting", "    import cycles\n" REQUEST("3000000")), 42, 42, 1},
     {"runs a program with recorded inputs", NULL, read_inputs, IMPORTING("acting", ""), 42, 42, 0},
