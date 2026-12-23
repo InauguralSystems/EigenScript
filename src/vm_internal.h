@@ -21,6 +21,7 @@ void vm_callframe_init(CallFrame *f, EigsChunk *chunk, Env *env,
                        Value *closure_val, int owns_env, int call_argc);
 int vm_park_call_env(EigsChunk *chunk, Env *env);
 int vm_leaf_accessor_exec(EigsChunk *c, int argc);
+int vm_try_recurrence(EigsChunk *chunk, Value *fn, int argc);
 
 const char *vm_missing_module(Env *env, EigsChunk *chunk);
 Env *vm_env_binding_home(Env *start);

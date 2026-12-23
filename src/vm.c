@@ -1624,6 +1624,54 @@ static EigsSlot *loop_counter_slot(CallFrame *frame, uint16_t depth) {
     return NULL;
 }
 
+/* VM and native calls share one guarded substitution. On any miss the
+ * original call is intact, including the callee, argument and error site. */
+int vm_try_recurrence(EigsChunk *chunk, Value *fn, int argc) {
+    if (argc != 1 || fn->data.fn.param_count != 1 || g_vm_multithreaded ||
+        g_task_sched || g_sandbox_active || g_unobserved_depth ||
+        eigs_obs_gate_open() || g_trace_hist || g_trace_enabled ||
+        g_replay_enabled || eigs_heap_capped()) return 0;
+    EigsSlot arg = g_vm.stack[g_vm.sp - 1];
+    int64_t value;
+    if (!slot_is_smi(arg) || !slot_int_value(arg, &value) ||
+        value < 0 || value > VM_FRAMES_MAX) return 0;
+    int n = EIGS_NARROW(int, value);
+    RecurrencePlan *p = chunk->recurrence;
+    int k = p->order;
+    /* The n-1 path visits every index down to k-1. Reserve enough
+     * logical depth for that path and a conservative 16 slots per
+     * frame (parameter, up to six locals, call operands and partial sum). */
+    int depth = n < k ? 1 : n - k + 2;
+    if (depth > eigs_current->state->max_call_depth - g_vm.frame_count ||
+        depth > (VM_STACK_MAX - g_vm.sp) / 16) return 0;
+
+    /* An alias can outlive a redefinition of the recursive name. */
+    Value *bound = env_get_counted(fn->data.fn.closure, chunk->name);
+    int same = bound == fn;
+    if (bound) val_decref(bound);
+    if (!same) return 0;
+
+    int64_t window[4];
+    for (int j = 0; j < k; j++) window[j] = p->seed[j];
+    for (int i = k; i <= n; i++) {
+        /* int literals times a frame-bounded index fit in int64_t.
+         * Preserve the source order of all potentially overflowing sums. */
+        int64_t next = p->bias + (int64_t)p->slope * i;
+        for (int j = 0; j < k; j++) {
+            int64_t term;
+            if (__builtin_mul_overflow(window[(i - 1 - j) % k], p->weight[j], &term) ||
+                __builtin_add_overflow(next, term, &next)) return 0;
+        }
+        window[i % k] = next;
+    }
+    p->calls++;
+    if (n >= k) p->steps += EIGS_NARROW(uint64_t, n - k + 1);
+    slot_decref(g_vm.stack[--g_vm.sp]);
+    slot_decref(g_vm.stack[--g_vm.sp]);
+    g_vm.stack[g_vm.sp++] = slot_from_int(window[n % k]);
+    return 1;
+}
+
 static int64_t loop_counter_load(EigsSlot *slot) {
     int64_t n;
     if (slot && slot_int_value(*slot, &n)) return n;
@@ -3504,6 +3552,10 @@ vm_budget_dispatch:
                     slot_decref(g_vm.stack[--g_vm.sp]);
                 slot_decref(g_vm.stack[--g_vm.sp]); /* fn */
                 vm_push(make_null());
+                DISPATCH();
+            }
+            if (__builtin_expect(fn_chunk->recurrence != NULL, 0) &&
+                vm_try_recurrence(fn_chunk, fn_val, argc)) {
                 DISPATCH();
             }
             /* #366: frameless leaf-accessor fast path. Bail (0) falls

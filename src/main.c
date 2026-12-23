@@ -684,9 +684,12 @@ int main(int argc, char **argv) {
     eigs_json_parse_silence_end(&parse_guard);
     int parse_failed = g_parse_errors > 0;
     EigsChunk *script_chunk = NULL;
+    int recurrence = eigs_env_flag("EIGS_RECURRENCE");
     if (!parse_failed) {
         g_compile_module_slots = 1;
+        eigs_current->compile_recurrences = recurrence && !eigs_heap_capped();
         script_chunk = compile_ast(ast, global, source, source_string ? "<eval>" : argv[1]);
+        eigs_current->compile_recurrences = 0;
         g_compile_module_slots = 0;
     }
     if (g_parse_errors > 0) {
@@ -765,6 +768,19 @@ int main(int argc, char **argv) {
     /* An uncaught `throw` leaves its structured payload stashed; release
      * it so exit is leak-clean. */
     eigs_clear_error_value();
+    if (recurrence && eigs_env_flag("EIGS_RECURRENCE_STATS")) {
+        int plans = 0;
+        unsigned long long calls = 0, steps = 0;
+        for (int i = 0; i < script_chunk->fn_count; i++) {
+            RecurrencePlan *p = script_chunk->functions[i]->recurrence;
+            if (!p) continue;
+            plans++;
+            calls += p->calls;
+            steps += p->steps;
+        }
+        fprintf(stderr, "eigs-recurrence: plans=%d calls=%llu steps=%llu\n",
+                plans, calls, steps);
+    }
     /* Chunks are refcounted: this drops the creator ref. Nested fn chunks
      * referenced by live closures survive until those values die (during
      * env_destroy_final below). */

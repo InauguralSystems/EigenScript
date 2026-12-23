@@ -1461,6 +1461,7 @@ struct EigsThread {
     /* Set when a front end stopped at the heap cap (eigs_heap_compile_stop).
      * Callers that raise clear it before tokenizing and read it after. */
     int                  compile_heap_stop;
+    int                  compile_recurrences; /* CLI root compilation only */
     /* Kept by the allocator under a heap cap: this thread's last tracked
      * allocation or free left live bytes past the front-end stop level.
      * Lets the parser poll on every token without taking the lock. */
