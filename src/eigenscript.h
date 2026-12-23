@@ -419,7 +419,7 @@ typedef struct ObserverSlot {
                                  * the non-vanishing-step signal that catches additive
                                  * runaway and sub-deadband oscillation, both of which
                                  * relative normalization erases */
-    ObserverNumber *v_values; /* W+1 inputs, at least 17 for recurrence */
+    ObserverNumber *v_values; /* full ring retains at least 17 for recurrence */
     uint8_t values_head, values_count, values_cap;
     uint8_t *v_exact;       /* exact int64 difference, per step */
     int64_t last_int, last_step_int;
@@ -432,10 +432,10 @@ typedef struct ObserverSlot {
      * is observer_slot_window(s): win_override when nonzero, else the
      * default depth OBSERVER_WINDOW_N. Only a trajectory snapshot handed
      * to classify can supply another depth (#2198). A ring
-     * is allocated at that depth on first push (the value rings at the
-     * second number if the first is finite, at least the first's depth)
-     * and re-grown (samples preserved, oldest first) when the depth in
-     * force exceeds the capacity;
+     * is normally allocated at that depth on first push (on the second
+     * number if the first is finite). Plain where can start below that
+     * depth (#3248) and grow before its first overwrite. Growth preserves
+     * samples oldest first;
      * a depth SMALLER than the capacity simply reads the newest `depth`
      * samples. The input ring also retains enough values to check
      * recurrence without widening any of the step windows. */
@@ -778,6 +778,7 @@ int observer_slot_window(const struct ObserverSlot *s);
 void observer_slot_update(struct Env *e, int idx, Value *newval);
 /* #262 Phase-3 D: slot update from a raw immediate number (no Value needed). */
 void observer_slot_update_numeric(struct Env *e, int idx, EigsSlot num);
+void observer_slot_update_named_numeric(struct Env *e, int idx, EigsSlot num, int where_only);
 /* #1049: the elided (`unobserved:`) assignment — value-window sample only,
  * no entropy walk. What the observe ops call when g_unobserved_depth != 0;
  * exported so the AOT runtime can call the same thing instead of skipping. */

@@ -517,6 +517,23 @@ observer state pays nothing for it; a program that does is unaffected.
 Both follow the tree's flag convention: any non-empty value that does not
 start with `0` turns the control on, so `=0` and `=` leave it off.
 
+### Short numeric histories for plain `where` (#3248)
+
+A closed module with no nested functions can start a named binding's
+numeric history in a smaller buffer when every known observer read of
+that name is an unqualified `where`. One `trajectory` or `why` anywhere
+in the module rules out this choice for that binding, even if it runs
+after all the writes. Bare predicates, dynamic evaluation, trace or replay
+and `EIGS_OBS_FORCE=1` keep the ordinary allocation policy.
+
+The first finite number still lives in the slot. On the second numeric
+write the smaller buffer can hold four values and three steps, including
+their exactness flags. A live diagnostic dump can still request the latest
+step and classification. The fifth number grows the buffers before
+overwriting any sample. The logical window and recurrence horizon stay
+unchanged. Long histories pay for both allocations over their lifetime
+and can cost slightly more than starting at full capacity.
+
 ### What arms the gate — the rule, precisely
 
 The decision is made once per compiled unit, in `compile_ast`, and is
