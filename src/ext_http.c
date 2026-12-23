@@ -3227,7 +3227,7 @@ static EigsChunk *compile_server_unit(const char *src, Env *env) {
     EigsChunk *chunk = g_parse_errors ? NULL : compile_ast(ast, env, src, "<embed>");
     free_tokenlist(&tl);
     free_ast(ast);
-    vm_heap_unit_publish(&unit);
+    vm_heap_unit_publish(&unit, 0);
     if (!g_parse_errors) return chunk;
     chunk_free(chunk);
     return NULL;

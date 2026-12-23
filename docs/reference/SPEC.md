@@ -181,7 +181,8 @@ uses the first recorded key even when a valid override is present. Never set a f
   retained values in the handler. Before refusing growth, the runtime drops
   sole pins on released values and rechecks the charge. In single-threaded
   execution the first refusal also scans for cycles. Further refusal-driven
-  scans require another 4 MiB of process allocation outside collection.
+  scans require another 4 MiB of process allocation. Collection does not
+  count, nor does what an import reads besides the module's text.
   The first `spawn` collects before workers start, while a full scan is safe.
   After a cap error the raising thread checks against the limit plus
   128 KiB. Each further raise during unwinding adds 64 KiB up to a total
@@ -202,14 +203,16 @@ uses the first recorded key even when a valid override is present. Never set a f
   within the room of a handler, beside all that counts for every thread. If
   it does, it counts for every thread as well, as does all that the code
   allocates. If it does not, `limit` is raised in the thread that compiled
-  it, and none of the code runs. Code that is rejected for another reason
-  keeps that error. Names and string constants stay, also after a refusal,
-  until the thread has ended and no function, module or dictionary from
-  there is left. Only `sandbox_run` drops its own when it returns. While a
-  worker from `spawn` has not been joined, a name that code assigns stays
-  for the life of the process, also from `sandbox_run`, and so does a
-  dictionary key added outside `sandbox_run`. A source string that the
-  program passes always counts.
+  it, and none of the code runs. The REPL reports that instead, and its next
+  input has the room of a handler. An HTTP route answers 500. Code that is
+  rejected for another reason keeps that error. Names and string constants
+  stay, also after a refusal, until the thread has ended and no function,
+  module or dictionary from there is left. Only `sandbox_run` drops its own
+  when it returns. While a worker from `spawn` has not been joined, a name
+  that code assigns stays for the life of the process, also from
+  `sandbox_run`, and so does a dictionary key added outside `sandbox_run`.
+  The keys of a dictionary that code assigns to a name can stay as long
+  without a worker. A source string that the program passes always counts.
   Two checks do measure the whole process, so what other threads are
   compiling can refuse either. A source that has taken more than 512 KiB
   stops at the stop level below. Growth that is checked before it is made
@@ -234,7 +237,9 @@ uses the first recorded key even when a valid override is present. Never set a f
   nothing of it stays. Each copy
   whose size follows the source (a token's text, a growing literal, a string
   literal in the tree or the constant pool, the copy that the bytecode
-  keeps) is checked against that stop level before it is made. The source
+  keeps) is checked against that stop level before it is made. In source that
+  a program loads or evaluates, a copy of 4 KiB or more of a string literal
+  must fit within the limit, beside the text, tokens and tree. The source
   text itself (the script file, a file that was read, or the string given
   to `eval` or `sandbox_run`) is already live and counts too. One thread's
   front end therefore peaks at the larger of the stop level and the source

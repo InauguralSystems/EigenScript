@@ -82,7 +82,7 @@ static int repl_eval_buffer(Env *env, strbuf *input, int *failed) {
     /* As in builtin_eval: the chunk owns all it needs. */
     free_tokenlist(&tl);
     free_ast(ast);
-    vm_heap_unit_publish(&unit);
+    vm_heap_unit_publish(&unit, 0);
     if (g_parse_errors > 0) {   /* e.g. an un-encodable jump/loop offset */
         *failed = 1;
         fprintf(stderr, "%d compile error(s) — line not run\n", g_parse_errors);

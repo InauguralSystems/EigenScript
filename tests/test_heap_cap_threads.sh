@@ -398,6 +398,49 @@ done
 { echo 'held is buffer of 470000'; cat "$d/block.txt"; echo 'print of "next"'; } > "$d/repl.txt"
 check "REPL input that does not fit once compiled" $((4 * MIB)) $((4 * MIB)) $((8 * MIB)) \
     'heap cap exceeded while compiling (EIGS_MAX_HEAP=4194304)' ''
+# Short lines can fill what is left. The first one that does not fit leaves the
+# rest the room of a handler, or no line could release `held`. The strings take
+# 0.35 to 0.7 MB, so they pass the limit but not that room.
+python3 - "$d" <<'PY'
+import sys
+lines = ['held is buffer of 470000']
+lines += ['v%d is "%s"' % (i, 'a' * 4000) for i in range(80)]
+open(sys.argv[1] + '/repl.txt', 'w').write('\n'.join(lines + ['held is null', 'print of "alive"', '']))
+PY
+out=$(cd "$d" && EIGS_MAX_HEAP=$((4 * MIB)) bounded "$bin" 2>"$d/err" < "$d/repl.txt")
+rc=$?
+refused=$(grep -c '^heap cap exceeded while compiling' "$d/err")
+lsan_classify "$(cat "$d/err")"
+if [ $? -eq 1 ] || [ "$rc" -ne 0 ] || [ "$refused" -lt 1 ] || [ "$refused" -gt 20 ] ||
+   ! grep -q 'eigs> alive$' <<< "$out"; then
+    echo "  FAIL: REPL input after a refusal (rc=$rc, $refused of 83 lines refused)"
+    head -8 "$d/err"
+    fail=1
+else
+    echo "  PASS: REPL input after a refusal ($refused of 83 lines refused)"
+fi
+
+# A program that catches the refusal of its source sees nothing else of it.
+cat > "$d/quiet.eigs" <<'EIGS'
+kept is buffer of 470000
+source_text is read_text of "block.txt"
+kinds is []
+for i in range of 3:
+    try:
+        eval of source_text
+    catch e:
+        append of [kinds, e.kind]
+print of (join of [kinds, " "])
+EIGS
+out=$(cd "$d" && EIGS_MAX_HEAP=$((4 * MIB)) bounded "$bin" quiet.eigs 2>&1)
+rc=$?
+lsan_classify "$out"
+if [ $? -eq 1 ] || [ "$rc" -ne 0 ] || [ "$out" != "limit limit limit" ]; then
+    printf '  FAIL: caught refusal of evaluated source (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+else
+    echo "  PASS: caught refusal of evaluated source"
+fi
 
 # Nothing of a source that was refused stays with its thread. Four workers in
 # turn evaluate one of 4,000 different numbers and wait. Their bytecode is

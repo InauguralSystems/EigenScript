@@ -282,7 +282,7 @@ static EigsValue *eval_source(const char *src, const char *file_dir,
     int history_missing = chunk && (chunk_reads_observer(chunk) ||
                                     g_obs_eval_host_callbacks) &&
         (!obs_after_compile || g_obs_history_gap);
-    if (!history_missing) vm_heap_unit_publish(unit);
+    if (!history_missing) vm_heap_unit_publish(unit, 1);
     if (eigs_current->compile_heap_stop) vm_heap_compile_refused();
     if (history_missing) {
         rt_error(EK_VALUE, 1,

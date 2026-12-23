@@ -672,7 +672,7 @@ Value* builtin_load_file(Value *arg) {
     free(source);
     int history_missing = lf_chunk && chunk_reads_observer(lf_chunk) &&
         (!obs_before_module || g_obs_history_gap);
-    if (!history_missing) vm_heap_unit_publish(&unit);
+    if (!history_missing) vm_heap_unit_publish(&unit, 1);
     if (eigs_current->compile_heap_stop) {
         g_parse_errors = saved_errors;
         chunk_free(lf_chunk);

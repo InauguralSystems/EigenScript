@@ -64,6 +64,15 @@ static uint64_t heap_units_reserved;
 static uint64_t heap_traffic;
 static uint64_t last_collection;
 static int64_t heap_scans;
+/* #3182: this thread's part of that: its scans, and its traffic since its last
+ * one. Other threads scan and request in between (eigs_heap_read_state). */
+static __thread int64_t own_scans;
+static __thread uint64_t own_traffic;
+
+static inline void heap_traffic_add_locked(uint64_t bytes) {
+    heap_traffic += bytes;
+    own_traffic += bytes;
+}
 
 /* `room` bytes past the limit, saturated. */
 static inline uint64_t heap_past_limit(uint64_t room) {
@@ -190,33 +199,42 @@ static void heap_unit_close_locked(int *unit) {
 
 void eigs_heap_unit_read_begin(int unit) {
     if (!unit) return;
-    eigs_current->heap_unit_open = HEAP_UNIT_READING;
-    eigs_current->heap_read_passes = eigs_current->gc_passes;
+    EigsThread *t = eigs_current;
+    t->heap_unit_open = HEAP_UNIT_READING;
+    memcpy(t->heap_read_start.passes, t->gc_passes, sizeof t->gc_passes);
+    t->heap_read_start.scans = own_scans;
+    t->heap_read_start.traffic = own_traffic;
 }
 
-/* What the read in progress did to the collector so far. A source provider's
- * programs in this state count too. */
+/* What the read in progress did to the collector so far, with what a source
+ * provider ran on this thread. What other threads did meanwhile is not part of
+ * it: they do that again in a replay, sooner or later. */
 EigsHeapRead eigs_heap_read_state(void) {
-    const int64_t *now = eigs_current->gc_passes.of, *was = eigs_current->heap_read_passes.of;
+    const EigsGcWork *was = &eigs_current->heap_read_start;
+    const int64_t *now = eigs_current->gc_passes;
     int pass = GC_PASS_ALL;
-    while (pass && now[pass] == was[pass]) pass--;
-    EigsHeapRead read = {.pass = pass, .times = now[pass] - was[pass]};
-    eigs_heap_scan_state(&read.scans, &read.traffic);
-    return read;
+    while (pass > GC_PASS_PINS && now[pass] == was->passes[pass]) pass--;
+    uint64_t traffic = own_traffic - (own_scans == was->scans ? was->traffic : 0);
+    if (traffic > EIGS_HEAP_SCAN_INTERVAL) traffic = EIGS_HEAP_SCAN_INTERVAL;
+    return (EigsHeapRead){
+        .scans = own_scans - was->scans, .traffic = EIGS_NARROW(int64_t, traffic),
+        .pins = now[GC_PASS_PINS] - was->passes[GC_PASS_PINS], .pass = pass,
+        .admissions = g_gc_val_admissions, .val_threshold = g_gc_val_threshold,
+        .env_threshold = g_gc_threshold};
 }
 
 void eigs_heap_unit_read_end(int unit, size_t text_bytes) {
     if (!unit) return;
     eigs_current->heap_unit_open = HEAP_UNIT_OPEN;
     pthread_mutex_lock(&g_alloc_stats_lock);
-    heap_traffic += text_bytes;
+    heap_traffic_add_locked(text_bytes);
     pthread_mutex_unlock(&g_alloc_stats_lock);
 }
 
 EigsHeapPause eigs_heap_unit_pause(void) {
     EigsThread *t = eigs_current;
     EigsHeapPause was = {t->heap_unit_open, t->heap_unit_base, t->heap_promised,
-                         t->heap_unit_pools, t->heap_read_passes};
+                         t->heap_unit_pools, t->heap_read_start};
     if (was.open) {
         /* A promised copy stays in flight in the sums, so other threads see it,
          * but nothing requested during the pause takes it. */
@@ -234,7 +252,7 @@ void eigs_heap_unit_resume(EigsHeapPause was) {
     t->heap_unit_base = was.base;
     t->heap_promised = was.promised;
     t->heap_unit_pools = was.pools;
-    t->heap_read_passes = was.read_passes;
+    t->heap_read_start = was.read_start;
     t->heap_unit_reserved += was.promised;
 }
 
@@ -403,10 +421,10 @@ static inline uint64_t heap_compile_stop_level(void) {
 /* Latch once per unit: the parser polls on every token. Say why once,
  * for callers that only see a front-end error (REPL, embedding); the
  * partial unit's own syntax errors are muted from here on. */
-void eigs_heap_compile_latch(void) {
+void eigs_heap_compile_latch(int say) {
     if (eigs_current->compile_heap_stop) return;
     /* In --json mode the caller emits the one structured object. */
-    FILE *diag = eigs_current->state && eigs_current->state->json_diagnostics
+    FILE *diag = !say || (eigs_current->state && eigs_current->state->json_diagnostics)
         ? NULL : eigs_diag_stream();
     if (diag) fprintf(diag, "heap cap exceeded while compiling (EIGS_MAX_HEAP=%" PRIu64 ")\n",
                       heap_limit);
@@ -440,7 +458,7 @@ int eigs_heap_past_stop(size_t growth) {
 
 int eigs_heap_compile_stop(size_t growth) {
     if (!eigs_heap_past_stop(growth)) return 0;
-    eigs_heap_compile_latch();
+    eigs_heap_compile_latch(1);
     return 1;
 }
 
@@ -463,6 +481,8 @@ int eigs_heap_collection_due(void) {
     if (due) {
         if (heap_scans < INT64_MAX) heap_scans++;
         last_collection = heap_traffic;
+        own_scans++;
+        own_traffic = 0;
     }
     pthread_mutex_unlock(&g_alloc_stats_lock);
     return due;
@@ -488,6 +508,21 @@ int eigs_heap_restore_scans(int64_t scans, int64_t traffic) {
     last_collection = heap_traffic - EIGS_NARROW(uint64_t, traffic);
     pthread_mutex_unlock(&g_alloc_stats_lock);
     return ran;
+}
+
+/* Replay, after the passes of a read: do to that state what the recorded read
+ * did (EigsHeapRead). It includes what the passes request, which this thread
+ * has just requested itself. */
+void eigs_heap_replay_scans(int64_t scans, int64_t traffic) {
+    pthread_mutex_lock(&g_alloc_stats_lock);
+    if (scans) {
+        heap_scans = scans > INT64_MAX - heap_scans ? INT64_MAX : heap_scans + scans;
+        last_collection = heap_traffic;
+    } else {
+        heap_traffic -= own_traffic - eigs_current->heap_read_start.traffic;
+    }
+    heap_traffic += EIGS_NARROW(uint64_t, traffic);
+    pthread_mutex_unlock(&g_alloc_stats_lock);
 }
 
 /* #3145: whether a tracked request past the hard bound can become a
@@ -538,7 +573,7 @@ static inline int heap_reserve(size_t size, size_t old, int fallible) {
     if (fits || front || raise || lifted) heap_reserved_add_locked(size - old);
     pthread_mutex_unlock(&g_alloc_stats_lock);
     if (!fits && front) {
-        eigs_heap_compile_latch();
+        eigs_heap_compile_latch(1);
         return 1;
     }
     if (raise) {
@@ -560,7 +595,7 @@ static void alloc_stats_add_enabled(void *ptr, size_t size, size_t cumulative,
     int reading = eigs_current && eigs_current->heap_unit_open == HEAP_UNIT_READING;
     if (heap_limit) {
         heap_reserved_add_locked(-(uint64_t)reserved);
-        if (!eigs_current || (!g_in_gc && !reading)) heap_traffic += cumulative;
+        if (!eigs_current || (!g_in_gc && !reading)) heap_traffic_add_locked(cumulative);
     }
     if (!ptr) {
         pthread_mutex_unlock(&g_alloc_stats_lock);

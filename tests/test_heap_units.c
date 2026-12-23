@@ -280,6 +280,12 @@ static void limit_and_pinned(void) {
     run("held is [buffer of 320000]\nalso is held\nalso is null\nheld is null\n");
 }
 
+/* Released, this list makes candidates of 2000 others. That takes storage. */
+static void limit_and_shared(void) {
+    meet_limit();
+    run("kept is [[i] for i in range of 2000]\nheld is kept[0:2000]\nalso is held\nalso is null\nheld is null\n");
+}
+
 /* 2.4 MB in 72 levels. A refusal releases only the first few. */
 static void limit_and_chain(void) {
     run("chain is null\ni is 0\nloop while i < 72:\n    chain is [chain, byte_buffer of 33000]\n"
@@ -305,6 +311,13 @@ static void drop_lists(void) {
 /* After sandboxed code, the collector looks at its candidates. */
 static void run_sandboxed(void) {
     run("made is [1]\nalso is made\nalso is null\nsandbox_run of [\"1 + 1\"]\n1\n");
+}
+/* The more the last collection saw, the later one comes by itself. The first
+ * here sees all of these lists, and the second few. */
+static void keep_lists(void) { run("kept is [[i] for i in range of 2000]\n"); }
+static void meet_limit_and_run_sandboxed(void) {
+    meet_limit();
+    run_sandboxed();
 }
 
 static EigsState *own;
@@ -348,6 +361,14 @@ static void wait_for_a_thread(void *(*work)(void *)) {
     if (pthread_create(&thread, NULL, work, NULL) != 0 || pthread_join(thread, NULL) != 0) abort();
 }
 static void request_on_a_thread(void) { wait_for_a_thread(requesting_thread); }
+
+/* Another thread's request comes before the import, or in the replay after it. */
+enum { UNTAPED, RECORDS, REPLAYS, MODES };
+static int run_mode;
+static EigsValue *beside(EigsValue *after) {
+    if (eigs_value_as_num(after) == (run_mode == REPLAYS)) request_on_a_thread();
+    return NULL;
+}
 static void limit_on_a_thread(void) { wait_for_a_thread(loading_thread); }
 
 /* 14 MiB are past the hard bound. */
@@ -1002,13 +1023,15 @@ static void test_code_that_does_not_fit(void) {
 
 /* ---- a block that is being resized ---- */
 
+static int resizes;
+
 static void *resizing_thread(void *state) {
     if (!eigs_thread_attach(state)) abort();
     size_t size = 3 * MIB;
     void *block = xmalloc(size);
     reach(50);
-    while (!at_step(51))
-        for (int i = 0; i < 64; i++) block = xrealloc(block, size ^= 65536);
+    for (; !at_step(51); __atomic_add_fetch(&resizes, 1, __ATOMIC_RELAXED))
+        block = xrealloc(block, size ^= 65536);
     free(block);
 
     /* As a front end's, past every bound. */
@@ -1017,13 +1040,21 @@ static void *resizing_thread(void *state) {
     size = 4 * LIMIT + LIMIT;
     block = xmalloc(size);
     reach(52);
-    while (!at_step(53))
-        for (int i = 0; i < 64; i++) block = xrealloc(block, size ^= 65536);
+    for (; !at_step(53); __atomic_add_fetch(&resizes, 1, __ATOMIC_RELAXED))
+        block = xrealloc(block, size ^= 65536);
     free(block);
     eigs_heap_unit_end(&unit);
     eigs_current->front_end_depth--;
     eigs_thread_detach();
     return NULL;
+}
+
+/* Counts the calls between which the thread went on. A fixed number of attempts
+ * can pass while a busy machine does not run it. */
+static int resized_since(int *last) {
+    int was = *last;
+    *last = __atomic_load_n(&resizes, __ATOMIC_RELAXED);
+    return *last != was;
 }
 
 /* Meanwhile its bytes are neither the old block nor the new one. */
@@ -1033,16 +1064,16 @@ static void test_resized_block(void) {
     pthread_t thread;
     if (pthread_create(&thread, NULL, resizing_thread, state) != 0) abort();
     wait_for(50);
-    int unit = eigs_heap_unit_begin(), published_beside = 0;
+    int unit = eigs_heap_unit_begin(), published_beside = 0, last = 0;
     void *held = xmalloc(MIB + MIB / 2);
-    for (int i = 0; i < 100000 && !published_beside; i++)
+    for (int seen = 0; seen < 300 && !published_beside; seen += resized_since(&last))
         published_beside = eigs_heap_unit_publish(&unit);
     check(!published_beside, "a unit is not published beside a resized block that leaves no room");
     eigs_heap_unit_end(&unit);
     free(held);
     reach(51); wait_for(52);
     int admitted_beside = 0;
-    for (int i = 0; i < 100000 && !admitted_beside; i++)
+    for (int seen = 0; seen < 300 && !admitted_beside; seen += resized_since(&last))
         admitted_beside = !eigs_heap_exceeds_ex(8192, 1);
     check(!admitted_beside, "growth is not admitted past limit + 16 MiB beside a block that is being resized");
     reach(53);
@@ -1056,6 +1087,7 @@ static void test_resized_block(void) {
 static struct {
     double result[3];
     int64_t scans[3], traffic[3];           /* requested since the last scan */
+    int counts[3][3];                       /* that bring a collection by itself */
     size_t size;
     char tape[4 * MIB];
 } *shared;
@@ -1110,7 +1142,6 @@ static int status_of(int (*job)(int), int argument) {
  * did to the collector: the replay ends alike, and its next scan comes at the
  * same request. The first refusal of a process scans for cycles, and so does
  * one that follows 4 MiB of requests since the last scan. */
-enum { UNTAPED, RECORDS, REPLAYS, MODES };
 /* The answer is the module's, or tells the kind of the error: -5 for `limit`. */
 #define IMPORTING(module, code) "answer is 0\ntry:\n    import " module "\n" code \
     "    answer is " module ".answer\ncatch e:\n    answer is 0 - (len of e.kind)\nanswer\n"
@@ -1132,8 +1163,9 @@ static const struct {
 } imports[] = {
     {"returns a text", limit_and_cycles, NULL, IMPORTING("acting", REQUEST("3000000")), -5, -5, 1},
     {"returns a text beside files", NULL, NULL, FILES IMPORTING("acting", ""), 42, 42, 0},
-    {"waits for another thread's request", limit_and_cycles, request_on_a_thread,
-     IMPORTING("acting", REQUEST("3000000")), -5, -5, 1},
+    {"returns a text beside a list of lists", limit_and_shared, NULL, IMPORTING("vast", ""), -5, -5, 1},
+    {"returns a text beside a thread", limit_and_cycles, NULL, "beside of 0\n"
+     IMPORTING("acting", "    load_file of \"file.eigs\"\n    beside of 1\n"), 42, 42, 1},
     {"requests 2 MiB", limit_and_cycles, request_2_mib, IMPORTING("acting", REQUEST("3000000")), 42, 42, 2},
     {"meets the limit", limit_and_pinned, meet_limit, IMPORTING("commented", ""), 42, 42, 1},
     {"meets the limit beside cycles", limit_and_cycles, meet_limit, IMPORTING("acting", REQUEST("3000000")), -5, -5, 1},
@@ -1145,13 +1177,13 @@ static const struct {
      IMPORTING("commented", ""), 42, 42, 2},
     {"meets the limit in a state of its own", cycles_and_own_state, limit_in_own_state,
      IMPORTING("acting", REQUEST("3000000")), -5, -5, 1},
-    {"meets the limit on a thread of its own", leave_cycles, limit_on_a_thread,
-     IMPORTING("acting", REQUEST("3000000")), -5, -5, 1},
     {"releases many lists", limit_and_closures, drop_lists, IMPORTING("commented", ""), 42, 42, 1},
     {"runs sandboxed code", limit_and_cycles, run_sandboxed, IMPORTING("commented", ""), 42, 42, 1},
     {"runs sandboxed code beside closures", limit_and_closures, run_sandboxed,
      IMPORTING("acting", REQUEST("3000000")), -5, -5, 1},
     {"runs sandboxed code for a text that does not fit", limit_and_cycles, run_sandboxed, REFUSED("vast"), 1, 1, 1},
+    {"meets the limit, then runs sandboxed code", keep_lists, meet_limit_and_run_sandboxed,
+     IMPORTING("acting", ""), 42, 42, 1},
     {"runs before the first refusal", NULL, run_a_little,
      IMPORTING("acting", "    import cycles\n" REQUEST("3000000")), 42, 42, 1},
     {"runs a program with recorded inputs", NULL, read_inputs, IMPORTING("acting", ""), 42, 42, 0},
@@ -1166,7 +1198,12 @@ static const struct {
     {"meets the limit near it", nearly_fill, meet_limit, IMPORTING("acting", REQUEST("100000")), -5, -5, 1},
     {"enters a try while the importer handles an error", nearly_fill, run_a_try,
      IN_A_HANDLER(REQUEST("100000")), 42, 42, 1},
-    /* The replay has neither the garbage nor the error. */
+    /* The replay has no thread that the provider starts. */
+    {"waits for another thread's request", limit_and_cycles, request_on_a_thread,
+     IMPORTING("acting", REQUEST("3000000")), -5, -5, 1},
+    {"meets the limit on a thread of its own", leave_cycles, limit_on_a_thread,
+     IMPORTING("acting", REQUEST("3000000")), -5, 42, 1},
+    /* Nor has it the garbage or the error. */
     {"leaves cycles beside a small module", meet_limit, leave_cycles, IMPORTING("acting", ""), 42, 42, 1},
     {"leaves cycles", meet_limit, leave_cycles, IMPORTING("commented", ""), -5, 42, 1},
     {"leaves an error", NULL, leave_an_error, IMPORTING("acting", ""), -14, 42, 0},
@@ -1177,8 +1214,9 @@ static const struct {
 static int import_index;
 
 static int importing_run(int mode) {
+    run_mode = mode;
     EigsState *state = eigs_open();
-    if (!state) return 2;
+    if (!state || eigs_register_function_live("beside", beside) != 0) return 2;
     if (mode == RECORDS) eigs_set_trace_sink(keep_tape, NULL);
     if (mode == REPLAYS && !eigs_set_replay_tape(shared->tape, shared->size, 1)) return 3;
     comment_text = comments();
@@ -1188,6 +1226,9 @@ static int importing_run(int mode) {
     EigsValue *value = eigs_eval_string(imports[import_index].source);
     shared->result[mode] = value ? eigs_value_as_num(value) : 0;
     eigs_heap_scan_state(&shared->scans[mode], &shared->traffic[mode]);
+    shared->counts[mode][0] = g_gc_val_admissions;
+    shared->counts[mode][1] = g_gc_val_threshold;
+    shared->counts[mode][2] = g_gc_threshold;
     if (value) eigs_value_release(value);
     free(ballast);
     free(comment_text);
@@ -1214,12 +1255,18 @@ static void test_import(int index) {
          * request again: that takes a few KB in the replay. */
         int64_t moved = shared->traffic[mode] - shared->traffic[UNTAPED];
         int64_t kept = mode == REPLAYS && imports[index].action ? 4096 : 0;
-        char what[200];
+        if (mode == REPLAYS && imports[index].action == request_on_a_thread) moved += MIB;
+        const int *counts = shared->counts[mode], *before = shared->counts[UNTAPED];
+        char what[300];
         snprintf(what, sizeof what, "%s an import whose provider %s (status %d, result %g, %lld scans, "
-                 "the next one moved by %lld bytes)", modes[mode], imports[index].provider, status,
-                 shared->result[mode], (long long)shared->scans[mode], (long long)moved);
+                 "the next one moved by %lld bytes, a collection at %d of %d or at %d for %d of %d or at %d)",
+                 modes[mode], imports[index].provider, status, shared->result[mode],
+                 (long long)shared->scans[mode], (long long)moved, counts[0], counts[1], counts[2],
+                 before[0], before[1], before[2]);
         check(status == 0 && shared->scans[mode] == imports[index].scans &&
-              shared->result[mode] == result && (differs || (moved >= -kept && moved <= kept)), what);
+              shared->result[mode] == result &&
+              (differs || (moved >= -kept && moved <= kept && !memcmp(counts, before, sizeof *shared->counts))),
+              what);
     }
 }
 

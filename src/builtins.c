@@ -3178,7 +3178,7 @@ Value* builtin_eval(Value *arg) {
      * for as long as the code runs (#3182). */
     free_tokenlist(&tl);
     free_ast(ast);
-    vm_heap_unit_publish(&unit);
+    vm_heap_unit_publish(&unit, 1);
     if (g_parse_errors > 0) {
         g_parse_errors = saved_errors;
         chunk_free(ev_chunk);
@@ -4204,7 +4204,7 @@ Value* builtin_sandbox_run(Value *arg) {
             /* The source has used what it did of its budget: publishing can
              * collect, and a poll after it would measure other threads. */
             eigs_current->compile_remaining = 0;
-            if (!temporal) vm_heap_unit_publish(&unit);
+            if (!temporal) vm_heap_unit_publish(&unit, 1);
             int heap_stop = eigs_current->compile_heap_stop;
             int exhausted = !heap_stop && eigs_current->compile_exhausted;
             eigs_current->compile_heap_stop = 0;

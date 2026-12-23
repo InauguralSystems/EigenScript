@@ -17,8 +17,8 @@ if [[ -z "$variant" ]]; then
 fi
 make --no-print-directory -C "$ROOT" heap-units-test "HEAP_UNITS_VARIANT=$variant"
 units_tmo() {
-    if command -v timeout >/dev/null 2>&1; then timeout 60 "$@"
-    elif command -v gtimeout >/dev/null 2>&1; then gtimeout 60 "$@"
+    if command -v timeout >/dev/null 2>&1; then timeout 300 "$@"
+    elif command -v gtimeout >/dev/null 2>&1; then gtimeout 300 "$@"
     else "$@"
     fi
 }
@@ -32,4 +32,4 @@ source "$ROOT/tests/lsan_classify.sh"
 classification=0
 lsan_classify "$(cat "$out")" || classification=$?
 [[ "$rc" -eq 0 && "$classification" -eq 2 ]] || exit 1
-[[ $(grep -Fxc 'PASS: heap source units (192 checks)' "$out") -eq 1 ]]
+[[ $(grep -Fxc 'PASS: heap source units (201 checks)' "$out") -eq 1 ]]

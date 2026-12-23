@@ -1283,11 +1283,17 @@ void vm_replay_heap_refusal(int64_t scans, int64_t traffic) {
 }
 
 /* Replay also skips what an import or load_file read besides the text, and
- * the source provider. The tape says what they did to the collector. */
+ * the source provider. The tape says what they did to the collector. A pass
+ * over cycles leaves nothing for the passes around it. */
 void vm_replay_heap_read(EigsHeapRead read) {
-    eigs_heap_restore_scans(read.scans, read.traffic);
-    if (!g_gc_enabled || g_in_gc) return;
-    while (read.times-- > 0 && heap_reclaim(EIGS_NARROW(int, read.pass))) {}
+    int collects = g_gc_enabled && !g_in_gc;
+    while (collects && read.pins-- > 0 && heap_reclaim(GC_PASS_PINS)) {}
+    if (collects && read.pass > GC_PASS_PINS) heap_reclaim(EIGS_NARROW(int, read.pass));
+    eigs_heap_replay_scans(read.scans, read.traffic);
+    if (!collects || g_vm_multithreaded) return;    /* no collection starts by itself */
+    g_gc_val_admissions = EIGS_NARROW(int, read.admissions);
+    g_gc_val_threshold = EIGS_NARROW(int, read.val_threshold);
+    g_gc_threshold = EIGS_NARROW(int, read.env_threshold);
 }
 
 /* A front end stopped at the heap cap (eigs_heap_compile_stop). The
@@ -1308,12 +1314,16 @@ void vm_heap_compile_refused(void) {
  * the unit and frees it while no other thread counts it. Run instead, it would
  * raise whichever thread dispatched next, also one in a handler. Code that is
  * rejected for another reason must not be published: it never runs, and the
- * caller reports that reason. */
-void vm_heap_unit_publish(int *unit) {
+ * caller reports that reason. For a caller that raises no `limit` (the REPL,
+ * an HTTP route), say why, and give its next unit the room that a raise gives:
+ * a REPL line that releases storage has to fit too. */
+void vm_heap_unit_publish(int *unit, int caller_raises) {
     if (!*unit || g_parse_errors > 0 || eigs_current->compile_exhausted ||
         eigs_heap_unit_publish(unit)) return;
     vm_heap_exceeds_after_collect(0, 1);
-    if (!eigs_heap_unit_publish(unit)) eigs_heap_compile_latch();
+    if (eigs_heap_unit_publish(unit)) return;
+    eigs_heap_compile_latch(!caller_raises);
+    if (!caller_raises) eigs_heap_arm_recovery();
 }
 
 /* Whether a module's text (load_file, import) would take the process past

@@ -441,21 +441,23 @@ Notes on the families:
   again. If the package's runtime requirements prevent an import,
   `import_source` records that failure. Replay uses the recorded result
   without reading the manifest. The metadata is `[ok, path or error, bytes]`.
-  Under `EIGS_MAX_HEAP` four integers follow, for what reading the module did
-  to the garbage collector: the last two of a
-  [heap refusal](#format-versioning-411), its most thorough pass (0 none,
-  1 released values that only the collector still held, 2 also broke the
-  cycles that its candidates reach, 3 broke all cycles) and how often it made
-  that pass. Replay does the same at that point. A run reclaims there when
-  the text or the package's `eigs.json` would not fit. The code of a source
-  provider can cause any of these passes. Replay does not ask the provider,
-  so what its code reads before it returns is not recorded: the text is. The
-  inputs of a task or worker that this code starts are recorded, and the
-  replay gives them to other code of the program (#3260), so start none in a
-  recorded run. What the provider has kept, released or left in cycles does
-  not happen in the replay, which near the cap can then refuse later or
-  earlier than the recorded run. An error that the provider leaves pending
-  fails the import, but not in the replay.
+  Under `EIGS_MAX_HEAP` seven integers follow if reading the module did
+  something to the garbage collector, and replay does the same at that point:
+  how often a refused request made this thread scan for cycles, the bytes that
+  it requested since the last of these scans, how often it released the values
+  that only the collector still held, its most thorough collection (0 none,
+  1 broke the cycles that its candidates reach, 2 broke all cycles), and the
+  counts that start the next one: the candidates since the last collection,
+  how many of them start one, and how many captured environments do. A run
+  reclaims there when the text or the package's `eigs.json` would not fit. The
+  code of a source provider can do any of this. Replay does not ask the
+  provider, so what its code reads before it returns is not recorded: the text
+  is. The inputs of a task or worker that this code starts are recorded, and
+  the replay gives them to other code of the program (#3260), so start none in
+  a recorded run. What the provider has kept, released, left in cycles or done
+  on other threads does not happen in the replay, which near the cap can then
+  refuse later or earlier than the recorded run. An error that the provider
+  leaves pending fails the import, but not in the replay.
 - **Observer gate sources:** the observer gate reads the modules a program
   loads by literal path before it runs, to decide whether the observer can
   stay off (docs/explanation/OBSERVER.md). Each module source it reads is recorded as
@@ -935,8 +937,8 @@ bytes of program allocation since the last scan (saturated at 4 MiB). For exampl
 `!["limit", "heap cap exceeded", null, 10, "heap cap exceeded", 0, 131072, 1, 4096]`.
 Replay releases the decoded diagnostic and restores the allocation interval.
 It runs cycle collection if the scan count advanced and retires sole pins
-otherwise. The refusal of a module ends with two more integers, the last two
-of its metadata, and replay makes that pass instead.
+otherwise. The refusal of a module ends with the seven integers of its metadata
+instead of the last two, and replay does what they say.
 The pending bit and recovery allowance apply to the replay process's cap.
 Seven-field v16 raises carry only the pending bit and allowance.
 The partial result is discarded on live unwind and never built on replay.

@@ -440,7 +440,7 @@ try:
 catch e:
     print of e.kind
 ''', ("import asks", size), 8 * MIB), MIB, 8 * MIB, (b"fits\n", b"limit\n"))
-    # The last four integers of such a record are checked before they are used.
+    # What such a record says of the collector is checked before it is used.
     recorded('''define leave(n) as:
     loop while n > 0:
         local ring is {"pad": buffer of 32768}
@@ -450,22 +450,24 @@ leave of 14
 import roomy
 ''', "a record to damage")
     whole = tape.read_bytes()
-    note = re.search(rb'^N 0 import_source=.*roomy\.eigs", 7(, 1, \d+, 3, 1)\]$', whole, re.M)
+    note = re.search(rb'^N 0 import_source=.*roomy\.eigs", 7, (1, 0, 0, 2, \d+, \d+, \d+)\]$', whole, re.M)
     if not note:
         raise AssertionError(("this import must scan", whole[-2000:]))
-    for bad in (", 1", ", 1, 0", ", 1, 0, 3", ", 1, 0, 3, 1, 0", ", -1, 0, 3, 1", ", 1, -1, 3, 1",
-                f", {(1 << 63) - 1}, 0, 3, 1", f", 1, {4 * MIB + 1}, 3, 1", ", 1, 0, 4, 1", ", 1, 0, -1, 1",
-                ", 1, 0, 3, 0", ", 1, 0, 3, -1", ", 1, 0, 0, 1", ", 1.5, 0, 3, 1", ", 1, null, 3, 1",
-                ", 1, 0, null, 1", ', 1, 0, 3, "1"'):
+    good, count = note[1].decode().split(", "), (1 << 31) - 1
+    damaged = [good[:1], good[:6], good + ["0"], ["1.5"] + good[1:], ['"1"'] + good[1:]]
+    for at, most in enumerate(((1 << 63) - 2, 4 * MIB, None, 2, count, count, count)):
+        for bad in ("-1", "null") + ((str(most + 1),) if most else ()):
+            damaged.append(good[:at] + [bad] + good[at + 1:])
+    for bad in map(", ".join, damaged):
         tape.write_bytes(whole[:note.start(1)] + bad.encode() + whole[note.end(1):])
         run = subprocess.run([binary, "test.eigs"], cwd=bare, timeout=60, capture_output=True,
                              env={**env, "EIGS_MAX_HEAP": str(4 * MIB), "EIGS_REPLAY": str(tape)})
         if run.returncode == 0 or b"import_source: malformed source record" not in run.stderr:
             raise AssertionError(("a damaged record must be refused", bad, run.returncode, run.stderr[-500:]))
-    # What was reclaimed before is not a matter of the module's record.
+    # What was reclaimed or requested before is not a matter of the module's record.
     recorded("try:\n    big is buffer of 4000000\ncatch e:\n    import m3000\n", "reclaimed before")
     records = [line for line in tape.read_bytes().splitlines() if line.startswith(b"N 0 import_source=")]
-    if len(records) != 1 or not re.search(rb'm3000\.eigs", 28890, 1, \d+, 0, 0\]$', records[0]):
+    if len(records) != 1 or not re.search(rb'm3000\.eigs", 28890\]$', records[0]):
         raise AssertionError(("a record must have only its own reclaim", records))
     # The size of a file that cannot be opened is asked about too, which
     # reclaims. Root can open it, and loads one more module.

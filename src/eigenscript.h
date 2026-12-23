@@ -943,11 +943,16 @@ typedef struct { int floats, ints; } EigsNumberPools;
 /* What a collector pass does: release values that only the collector's own pins
  * hold, also break the cycles that its candidates reach, or break all cycles.
  * Only the first can leave something for its like, the rest of a long chain. */
-enum { GC_PASS_PINS = 1, GC_PASS_CANDIDATES, GC_PASS_ALL };
-typedef struct { int64_t of[GC_PASS_ALL + 1]; } EigsGcPasses;
-/* #3182: what reading a module did to the collector: the scan state after it
- * (eigs_heap_scan_state), the most thorough pass, if any, and how often. */
-typedef struct { int64_t scans, traffic, pass, times; } EigsHeapRead;
+enum { GC_PASS_PINS, GC_PASS_CANDIDATES, GC_PASS_ALL };
+/* #3182: what a thread has done to the collector so far: passes by kind, scans
+ * for a refused request, and the bytes requested since the last scan. */
+typedef struct { int64_t passes[GC_PASS_ALL + 1], scans; uint64_t traffic; } EigsGcWork;
+/* What reading a module did to it, as the tape says it: that thread's scans and
+ * bytes, its passes over pins, its most thorough other pass, if any, and after
+ * them the counts that bring the next collection. */
+typedef struct {
+    int64_t scans, traffic, pins, pass, admissions, val_threshold, env_threshold;
+} EigsHeapRead;
 
 typedef struct EnvNameIntern {
     char                 *name;
@@ -1491,8 +1496,8 @@ struct EigsThread {
     /* #3182: a cap error was raised since this thread's last `try` and last
      * outermost run (eigs_heap_exceeds_ex). */
     int                  heap_caught;
-    EigsGcPasses         gc_passes;         /* on this thread, by kind */
-    EigsGcPasses         heap_read_passes;  /* #3182: before the read in progress */
+    int64_t              gc_passes[GC_PASS_ALL + 1];    /* on this thread, by kind */
+    EigsGcWork           heap_read_start;   /* #3182: before the read in progress */
     /* Nonzero inside tokenize/parse/compile_ast. There a request past the
      * hard heap bound stops the front end instead of exiting (alloc.c). */
     int                  front_end_depth;
@@ -1568,7 +1573,7 @@ Value *val_clone_for_send_checked(Value *v);
 Value *value_copy_for_thread(Value *v);
 int eigs_heap_past_stop(size_t growth);
 int eigs_heap_compile_stop(size_t growth);
-void eigs_heap_compile_latch(void);
+void eigs_heap_compile_latch(int say);
 int eigs_front_end_copy_refused(size_t bytes);
 size_t eigs_heap_hard_bound(void);
 int eigs_heap_past_hard_bound(void);
@@ -1972,8 +1977,8 @@ int eigs_heap_exceeds_ex(size_t growth, int use_room);
 void eigs_heap_arm_recovery(void);
 /* #3182: a source unit being prepared: its text, tokens, tree and bytecode.
  * EIGS_HEAP_SOURCE_UNIT(unit) opens one for the rest of the scope, or until
- * vm_heap_unit_publish(&unit). Until then, what this thread allocates is left
- * out of the live bytes that other threads are measured against (alloc.c
+ * vm_heap_unit_publish. Until then, what this thread allocates is left out of
+ * the live bytes that other threads are measured against (alloc.c
  * heap_measured_locked). Open one at every front end that can run beside
  * another thread. Before running the chunk, release the text, tokens and tree
  * and publish the unit: whatever is still live then counts for every thread. */
@@ -1981,7 +1986,7 @@ enum { HEAP_UNIT_CLOSED, HEAP_UNIT_OPEN, HEAP_UNIT_READING };
 int eigs_heap_unit_begin(void);
 void eigs_heap_unit_end(int *unit);
 int eigs_heap_unit_publish(int *unit);
-void vm_heap_unit_publish(int *unit);
+void vm_heap_unit_publish(int *unit, int caller_raises);
 #define EIGS_HEAP_SOURCE_UNIT(unit) \
     int unit __attribute__((cleanup(eigs_heap_unit_end))) = eigs_heap_unit_begin()
 /* A module's text comes from a file, or on replay from the tape, each with
@@ -2006,7 +2011,7 @@ typedef struct {
     uint64_t base;
     uint64_t promised;
     EigsNumberPools pools;
-    EigsGcPasses read_passes;
+    EigsGcWork read_start;
 } EigsHeapPause;
 EigsHeapPause eigs_heap_unit_pause(void);
 void eigs_heap_unit_resume(EigsHeapPause was);
@@ -2016,6 +2021,7 @@ void eigs_heap_restore_recovery(uint64_t room);
 int eigs_heap_collection_due(void);
 void eigs_heap_scan_state(int64_t *scans, int64_t *traffic);
 int eigs_heap_restore_scans(int64_t scans, int64_t traffic);
+void eigs_heap_replay_scans(int64_t scans, int64_t traffic);
 void vm_replay_heap_refusal(int64_t scans, int64_t traffic);
 void vm_replay_heap_read(EigsHeapRead read);
 int gc_retire_sole_pins(void);
