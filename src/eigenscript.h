@@ -491,6 +491,9 @@ struct Env {
      * Set at creation for a root env and by env_mark_shared for a module
      * namespace; env_new assigns it explicitly. */
     unsigned char mt_shared;
+    /* #3242: under the module lock, allow doubling on the next observer
+     * growth only after a request close to the current capacity. */
+    unsigned char obs_grow_geometric;
     int env_refcount;   /* honest owner count: creator/frame + closures
                          * (make_fn) + child envs (parent link) + a chunk's
                          * parked env_cache. 0 -> destroyed. */

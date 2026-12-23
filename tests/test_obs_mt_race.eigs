@@ -20,8 +20,8 @@ h2 is spawn of reader
 h3 is spawn of reader
 
 # Each of these is a FIRST observation of a new module binding, so the obs
-# array grows (idx+8 headroom => a realloc every 8 bindings) while the three
-# workers above are mid-flight reading it.
+# array grows and retires earlier copies while the three workers above
+# are mid-flight reading it (#3242).
 b0 is 0
 b1 is 1
 b2 is 2

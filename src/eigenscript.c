@@ -1500,6 +1500,15 @@ Value *observer_slot_readout(const ObserverSlot *s, int kind) {
 /* #694: grow e->obs to cover `idx`. Defined with the #607 module-env MT
  * helpers below (it needs the lock + retire machinery). Returns 0 on OOM. */
 static int observer_obs_grow(Env *e, int idx);
+
+/* Pair every unlocked capacity check with the #694 publication. The fold
+ * itself resolves the slot again under the shared binding lock. */
+static inline int observer_obs_ensure(Env *e, int idx) {
+    int cap = __builtin_expect(g_vm_multithreaded, 0)
+        ? __atomic_load_n(&e->obs_cap, __ATOMIC_ACQUIRE) : e->obs_cap;
+    return idx < cap || observer_obs_grow(e, idx);
+}
+
 static inline void env_shared_fold_lock(void);
 static inline void env_shared_fold_unlock(void);
 
@@ -1632,7 +1641,7 @@ void eigs_obs_gate_stats_report(void) {
 void observer_slot_update_numeric(Env *e, int idx, EigsSlot num) {
     eigs_obs_count_call();
     if (!eigs_obs_gate_open() || !e || idx < 0) return;
-    if (idx >= e->obs_cap && !observer_obs_grow(e, idx)) return;
+    if (!observer_obs_ensure(e, idx)) return;
     if (observer_fold_is_shared(e)) observer_slot_update_numeric_shared(e, idx, num);
     else observer_slot_update_numeric_locked(e, idx, num);
 }
@@ -1649,7 +1658,7 @@ void observer_slot_update(Env *e, int idx, Value *newval) {
     if (!eigs_obs_gate_open()) return;
     double entropy = compute_entropy(newval);
     if (!e || idx < 0) return;
-    if (idx >= e->obs_cap && !observer_obs_grow(e, idx)) return;
+    if (!observer_obs_ensure(e, idx)) return;
     if (observer_fold_is_shared(e)) {
         ObserverEqualitySnapshot eq = observer_equality_snapshot(newval);
         observer_slot_update_shared(e, idx, entropy, &eq);
@@ -1659,7 +1668,7 @@ void observer_slot_update(Env *e, int idx, Value *newval) {
 
 void observer_slot_sample_numeric_gated(Env *e, int idx, EigsSlot num) {
     if (!e || idx < 0) return;
-    if (idx >= e->obs_cap && !observer_obs_grow(e, idx)) return;
+    if (!observer_obs_ensure(e, idx)) return;
     if (observer_fold_is_shared(e)) observer_slot_sample_numeric_shared(e, idx, num);
     else observer_slot_sample_numeric_locked(e, idx, num);
 }
@@ -1673,7 +1682,7 @@ void observer_slot_sample_gated(Env *e, int idx, Value *newval) {
         return;
     }
     if (!e || idx < 0) return;
-    if (idx >= e->obs_cap && !observer_obs_grow(e, idx)) return;
+    if (!observer_obs_ensure(e, idx)) return;
     if (observer_fold_is_shared(e)) observer_slot_sample_shared(e, idx);
     else observer_slot_sample_locked(e, idx);
 }
@@ -1690,6 +1699,7 @@ void observer_slot_sample(Env *e, int idx, Value *newval) {
 
 void observer_slot_reset_bounded(Env *e, int max_retain_cap) {
     if (!e || !e->obs) return;
+    e->obs_grow_geometric = 0;
     vm_obs_slot_dropped(e);   /* invalidate the VM's last-observed-slot tracker */
     for (int i = 0; i < e->obs_cap; i++) {
         free(e->obs[i].dh_window);
@@ -5602,15 +5612,17 @@ static void env_grow_retire(Env *env, int new_cap) {
  * obs grows only on the FIRST observation of a binding, so the window is
  * narrow enough never to have been hit in practice.
  *
- * So: copy into a fresh block, RETIRE the old one (freed at park/destroy,
- * bounded by the same geometric-waste argument), publish the pointer with a
+ * So: copy into a fresh block, RETIRE the old one until park/destroy,
+ * publish the pointer with a
  * release store, and only then publish the wider cap — see env_obs_slot for
  * why that store order is load-bearing. */
 static int observer_obs_grow(Env *e, int idx) {
+    if (idx < 0 || idx > INT_MAX - 8) return 0;
     int ncap = idx + 8;
-    size_t nsz = EIGS_NARROW(size_t, ncap) * sizeof(ObserverSlot);
-    size_t osz = EIGS_NARROW(size_t, e->obs_cap) * sizeof(ObserverSlot);
+    size_t nsz = safe_size_mul(EIGS_NARROW(size_t, ncap), sizeof(ObserverSlot));
+    if (nsz == SIZE_MAX) return 0;
     if (!env_mt_shared(e)) {
+        size_t osz = EIGS_NARROW(size_t, e->obs_cap) * sizeof(ObserverSlot);
         ObserverSlot *no = eigs_try_resize(e->obs, nsz);
         if (!no) return 0;
         memset((char *)no + osz, 0, nsz - osz);
@@ -5620,12 +5632,32 @@ static int observer_obs_grow(Env *e, int idx) {
     }
     pthread_mutex_lock(&g_module_env_lock);
     if (idx >= e->obs_cap) {              /* re-check: another grow may have won */
-        osz = EIGS_NARROW(size_t, e->obs_cap) * sizeof(ObserverSlot);
-        ObserverSlot *no = eigs_try_resize(NULL, nsz);
+        /* #3242: dense first observations used to retire a full copy every
+         * eight slots. After a jump of at least 2x (including first use),
+         * take one minimal growth in case only two high indices are used.
+         * Otherwise double. With room for this policy, every two grows at
+         * least double capacity, bounding all headers by 4x the live array. */
+        int old = e->obs_cap;
+        size_t osz = EIGS_NARROW(size_t, old) * sizeof(ObserverSlot);
+        int nearby = ncap - old < old;
+        ObserverSlot *no = NULL;
+        /* The allocator allows recovery room above the ordinary heap
+         * limit. Avoid asking for slack that would use that room. */
+        if (nearby && e->obs_grow_geometric && old <= INT_MAX / 2 &&
+            osz <= SIZE_MAX / 2 && !eigs_heap_exceeds_ex(osz * 2, 0)) {
+            no = eigs_try_resize(NULL, osz * 2);
+            if (no) {
+                ncap = old * 2;
+                nsz = osz * 2;
+            }
+        }
+        /* Speculative slack must never prevent a smaller allocation. */
+        if (!no) no = eigs_try_resize(NULL, nsz);
         if (!no) { pthread_mutex_unlock(&g_module_env_lock); return 0; }
         if (e->obs) memcpy(no, e->obs, osz);
         memset((char *)no + osz, 0, nsz - osz);
         env_retire_block(e, e->obs);
+        e->obs_grow_geometric = EIGS_NARROW(unsigned char, nearby);
         __atomic_store_n(&e->obs, no, __ATOMIC_RELEASE);
         __atomic_store_n(&e->obs_cap, ncap, __ATOMIC_RELEASE);
     }

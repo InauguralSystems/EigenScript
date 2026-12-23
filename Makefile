@@ -465,6 +465,11 @@ build/$(EMBED_OBSERVER_VARIANT)/test_embed_observer: tests/test_embed_observer.c
 embed-observer-test: build/$(EMBED_OBSERVER_VARIANT)/test_embed_observer
 	@echo "Embed observer test built: $<"
 
+build/$(EMBED_OBSERVER_VARIANT)/test_observer_growth: tests/test_observer_growth.c $(EMBED_OBSERVER_OBJ) $(wildcard $(SRC_DIR)/*.h) Makefile tools/werror_flags.txt
+	$(CC) $(FLAGS_$(EMBED_OBSERVER_VARIANT)) -I$(SRC_DIR) -o $@ $< $(EMBED_OBSERVER_OBJ) $(LIBS_$(EMBED_OBSERVER_VARIANT))
+.PHONY: observer-growth-test
+observer-growth-test: build/$(EMBED_OBSERVER_VARIANT)/test_observer_growth
+
 # #1162: two host threads attach sequentially to one state. Use the same
 # owning-variant compile/link recipe as the other embed API C contracts.
 EMBED_MULTIATTACH_VARIANT ?= release
