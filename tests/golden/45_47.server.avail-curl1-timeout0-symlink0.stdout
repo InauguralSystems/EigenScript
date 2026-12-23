@@ -73,6 +73,9 @@
   PASS: HS41 an auth source with a syntax error is a 500 and runs none of its statements
   PASS: HS42 a request body past the hard heap bound is a 503 and the server keeps serving
   PASS: HS43 a route op past the hard heap bound is a 500 and the next request is served
+  PASS: HS44 a route and an auth source compiled past the heap limit fail no request
+  PASS: HS45 a route whose compiled code does not fit is a 500 and fails no other request
+  PASS: HS46 what a route holds while it runs counts for other requests
   PASS: HS36 PORT overrides reject malformed values before binding
   PASS: HS37 loopback, exclusive port and kernel-selected listener on both startup paths
-HTTP_SERVER: 71 passed, 0 failed
+HTTP_SERVER: 74 passed, 0 failed

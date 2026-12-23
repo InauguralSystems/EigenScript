@@ -57,9 +57,27 @@ static uint64_t heap_limit;
  * allocation. Bound even that transient storage before calling libc. */
 #define HEAP_HARD_ROOM (8u * 1024 * 1024)
 static uint64_t heap_reserved;
+/* #3182: the parts of live and reserved bytes that open source units hold,
+ * over all threads (EIGS_HEAP_SOURCE_UNIT). */
+static uint64_t heap_units_live;
+static uint64_t heap_units_reserved;
 static uint64_t heap_traffic;
 static uint64_t last_collection;
 static int64_t heap_scans;
+/* #3182: this thread's part of that: its scans, and its traffic since its last
+ * one. Other threads scan and request in between (eigs_heap_read_state). */
+static __thread int64_t own_scans;
+static __thread uint64_t own_traffic;
+
+static inline void heap_traffic_add_locked(uint64_t bytes) {
+    heap_traffic += bytes;
+    own_traffic += bytes;
+}
+
+/* `room` bytes past the limit, saturated. */
+static inline uint64_t heap_past_limit(uint64_t room) {
+    return heap_limit > UINT64_MAX - room ? UINT64_MAX : heap_limit + room;
+}
 
 static uint64_t g_alloc_stats_peak;
 static char g_alloc_stats_tombstone;
@@ -105,6 +123,169 @@ static void alloc_stats_init(void) {
     __atomic_store_n(&eigs_alloc_stats_enabled, enabled, __ATOMIC_RELEASE);
 }
 
+/* Lock held: every change to live or reserved bytes. This thread's open
+ * source unit takes the same change, so the two cannot drift apart. A
+ * release adds the unsigned negative. */
+static inline void heap_live_add_locked(uint64_t delta) {
+    EigsThread *t = eigs_current;
+    g_alloc_stats_live += delta;
+    if (t && t->heap_unit_open) {
+        t->heap_unit_live += delta;
+        heap_units_live += delta;
+    }
+}
+
+static inline void heap_reserved_add_locked(uint64_t delta) {
+    EigsThread *t = eigs_current;
+    heap_reserved += delta;
+    if (t && t->heap_unit_open) {
+        t->heap_unit_reserved += delta;
+        heap_units_reserved += delta;
+    }
+}
+
+/* Lock held: keep `bytes` in flight for the copy this thread's front end was
+ * just admitted to make (eigs_heap_past_stop), until it allocates them or its
+ * unit ends. Otherwise N threads could pass one check together, and each then
+ * add a copy that fits only alone. */
+static void heap_promise_locked(uint64_t bytes) {
+    heap_reserved_add_locked(bytes - eigs_current->heap_promised);
+    eigs_current->heap_promised = bytes;
+}
+
+/* Lock held: the live bytes a check on this thread measures, with requests
+ * in flight when it admits a new one. #3182: N threads compiling at once can
+ * hold the process several MiB past the limit until their units finish.
+ * Another thread made none of that storage and can release none of it, so
+ * its checks leave out what other threads' open source units hold. Two
+ * checks measure the process total as well: a source of more than
+ * EIGS_HEAP_MAX_RECOVERY bytes against the stop level (eigs_heap_past_stop),
+ * and charged growth against the second hard room (eigs_heap_exceeds_ex).
+ * Nothing bounds the sum of smaller units. A unit that released more than it
+ * allocated reduces what the others take off; if the sum is negative, nothing
+ * is taken off. */
+static uint64_t heap_measured_locked(int in_flight) {
+    EigsThread *t = eigs_current;
+    uint64_t total = g_alloc_stats_live + (in_flight ? heap_reserved : 0);
+    uint64_t units = heap_units_live + (in_flight ? heap_units_reserved : 0);
+    if (t) units -= t->heap_unit_live + (in_flight ? t->heap_unit_reserved : 0);
+    return units <= total ? total - units : total;
+}
+
+int eigs_heap_unit_begin(void) {
+    if (!eigs_current || eigs_current->heap_unit_open || !eigs_heap_capped())
+        return 0;
+    eigs_current->heap_unit_open = HEAP_UNIT_OPEN;
+    eigs_current->heap_unit_pools = eigs_number_pools();
+    return 1;
+}
+
+/* What the open unit holds, without the paused ones. */
+static inline uint64_t heap_unit_bytes(const EigsThread *t) {
+    return t->heap_unit_live - t->heap_unit_base;
+}
+
+/* Lock held: what the unit still holds is ordinary storage from here on. */
+static void heap_unit_close_locked(int *unit) {
+    EigsThread *t = eigs_current;
+    *unit = 0;
+    heap_promise_locked(0);
+    heap_units_live -= heap_unit_bytes(t);
+    heap_units_reserved -= t->heap_unit_reserved;
+    t->heap_unit_live = t->heap_unit_base;
+    t->heap_unit_reserved = 0;
+    t->heap_unit_open = HEAP_UNIT_CLOSED;
+}
+
+void eigs_heap_unit_read_begin(int unit) {
+    if (!unit) return;
+    EigsThread *t = eigs_current;
+    t->heap_unit_open = HEAP_UNIT_READING;
+    memcpy(t->heap_read_start.passes, t->gc_passes, sizeof t->gc_passes);
+    t->heap_read_start.scans = own_scans;
+    t->heap_read_start.traffic = own_traffic;
+}
+
+/* What the read in progress did to the collector so far, with what a source
+ * provider ran on this thread. What other threads did meanwhile is not part of
+ * it: they do that again in a replay, sooner or later. */
+EigsHeapRead eigs_heap_read_state(void) {
+    const EigsGcWork *was = &eigs_current->heap_read_start;
+    const int64_t *now = eigs_current->gc_passes;
+    int pass = GC_PASS_ALL;
+    while (pass > GC_PASS_PINS && now[pass] == was->passes[pass]) pass--;
+    uint64_t traffic = own_traffic - (own_scans == was->scans ? was->traffic : 0);
+    if (traffic > EIGS_HEAP_SCAN_INTERVAL) traffic = EIGS_HEAP_SCAN_INTERVAL;
+    EigsHeapRead read = {
+        .scans = own_scans - was->scans, .traffic = EIGS_NARROW(int64_t, traffic),
+        .pins = now[GC_PASS_PINS] - was->passes[GC_PASS_PINS], .pass = pass};
+    if (!g_vm_multithreaded) {      /* else a worker that ends writes the first */
+        read.admissions = g_gc_val_admissions;
+        read.val_threshold = g_gc_val_threshold;
+        read.env_threshold = g_gc_threshold;
+    }
+    return read;
+}
+
+void eigs_heap_unit_read_end(int unit, size_t text_bytes) {
+    if (!unit) return;
+    eigs_current->heap_unit_open = HEAP_UNIT_OPEN;
+    pthread_mutex_lock(&g_alloc_stats_lock);
+    heap_traffic_add_locked(text_bytes);
+    pthread_mutex_unlock(&g_alloc_stats_lock);
+}
+
+EigsHeapPause eigs_heap_unit_pause(void) {
+    EigsThread *t = eigs_current;
+    EigsHeapPause was = {t->heap_unit_open, t->heap_unit_base, t->heap_promised,
+                         t->heap_unit_pools, t->heap_read_start};
+    if (was.open) {
+        /* A promised copy stays in flight in the sums, so other threads see it,
+         * but nothing requested during the pause takes it. */
+        t->heap_promised = 0;
+        t->heap_unit_reserved -= was.promised;
+        t->heap_unit_base = t->heap_unit_live;
+        t->heap_unit_open = HEAP_UNIT_CLOSED;
+    }
+    return was;
+}
+
+void eigs_heap_unit_resume(const EigsHeapPause *was) {
+    EigsThread *t = eigs_current;
+    t->heap_unit_open = was->open;
+    t->heap_unit_base = was->base;
+    t->heap_promised = was->promised;
+    t->heap_unit_pools = was->pools;
+    t->heap_read_start = was->read_start;
+    t->heap_unit_reserved += was->promised;
+}
+
+/* The scope ends and the unit was not published, so its code never runs and
+ * is freed by now. Its number constants went to the thread's pools (up to
+ * 0.7 MB): kept there, they would count for every thread. */
+void eigs_heap_unit_end(int *unit) {
+    if (!*unit) return;
+    eigs_number_pools_trim(eigs_current->heap_unit_pools);
+    pthread_mutex_lock(&g_alloc_stats_lock);
+    heap_unit_close_locked(unit);
+    pthread_mutex_unlock(&g_alloc_stats_lock);
+}
+
+/* End the unit only if what it still holds fits, as a charged request must.
+ * One step under the lock: of N threads that finish together, those whose
+ * bytecode no longer fits are refused, and no other thread ever counts it.
+ * Requests in flight count: a block that another thread is resizing is not
+ * live meanwhile, however large it is. */
+int eigs_heap_unit_publish(int *unit) {
+    uint64_t ceiling = eigs_current->heap_recovery ? eigs_current->heap_recovery : heap_limit;
+    pthread_mutex_lock(&g_alloc_stats_lock);
+    heap_promise_locked(0);
+    int fits = heap_measured_locked(1) <= ceiling;
+    if (fits) heap_unit_close_locked(unit);
+    pthread_mutex_unlock(&g_alloc_stats_lock);
+    return fits;
+}
+
 /* Initialization publishes the immutable limit with the stats flag.
  * No allocation or error reporting while holding the accounting lock. */
 /* With use_room, a thread in recovery measures against its room instead of
@@ -114,10 +295,23 @@ int eigs_heap_exceeds_ex(size_t growth, int use_room) {
     pthread_once(&g_alloc_stats_once, alloc_stats_init);
     if (!heap_limit) return 0;
     uint64_t ceiling = heap_limit;
-    if (use_room && eigs_current && eigs_current->heap_recovery > ceiling)
+    if (use_room && eigs_current && eigs_current->heap_recovery)
         ceiling = eigs_current->heap_recovery;
     pthread_mutex_lock(&g_alloc_stats_lock);
-    int exceeded = growth > ceiling || g_alloc_stats_live > ceiling - growth;
+    int exceeded = growth > ceiling || heap_measured_locked(0) > ceiling - growth;
+    /* #3182: beside the units of other threads, growth can take the process
+     * past the limit. It ends at the second hard room, whatever holds the
+     * storage, with what is in flight: a front end resizes blocks of several
+     * MiB. Between a cap error and its next try or run, a thread is not
+     * refused for that: its handler would raise again, for storage of others.
+     * Only growth larger than any recovery room is. */
+    int caught = eigs_current && eigs_current->heap_caught;
+    if (!exceeded && growth && (!caught || growth > EIGS_HEAP_MAX_RECOVERY)) {
+        /* A front end charges the copy that it was just promised. */
+        uint64_t others = heap_reserved - (eigs_current ? eigs_current->heap_promised : 0);
+        exceeded = g_alloc_stats_live + others >
+                   heap_past_limit(2 * HEAP_HARD_ROOM) - growth;
+    }
     pthread_mutex_unlock(&g_alloc_stats_lock);
     return exceeded;
 }
@@ -127,6 +321,7 @@ int eigs_heap_exceeds_ex(size_t growth, int use_room) {
  * same process allowance. Never use the live watermark as a new base. */
 void eigs_heap_arm_recovery(void) {
     if (!heap_limit || !eigs_current) return;
+    eigs_current->heap_caught = 1;
     uint64_t base = eigs_current->heap_recovery;
     /* The dispatch that first reports a crossing may already be above
      * the limit. Leave one slice for that overshoot and one for cleanup. */
@@ -145,19 +340,19 @@ int64_t eigs_heap_recovery_bytes(void) {
 }
 
 void eigs_heap_restore_recovery(uint64_t room) {
-    if (!heap_limit || !room) eigs_current->heap_recovery = 0;
-    else eigs_current->heap_recovery = heap_limit > UINT64_MAX - room
-        ? UINT64_MAX : heap_limit + room;
+    if (!heap_limit) return;
+    eigs_current->heap_caught = 1;
+    eigs_current->heap_recovery = !room ? 0
+        : heap_limit > UINT64_MAX - room ? UINT64_MAX : heap_limit + room;
 }
 
-/* Whether tracked live and reserved bytes are past the hard bound now. */
+/* Whether the live and reserved bytes this thread measures are past the hard
+ * bound now. */
 int eigs_heap_past_hard_bound(void) {
     pthread_once(&g_alloc_stats_once, alloc_stats_init);
     if (!heap_limit) return 0;
-    uint64_t hard = heap_limit > UINT64_MAX - HEAP_HARD_ROOM
-        ? UINT64_MAX : heap_limit + HEAP_HARD_ROOM;
     pthread_mutex_lock(&g_alloc_stats_lock);
-    int past = g_alloc_stats_live + heap_reserved > hard;
+    int past = heap_measured_locked(1) > heap_past_limit(HEAP_HARD_ROOM);
     pthread_mutex_unlock(&g_alloc_stats_lock);
     return past;
 }
@@ -224,17 +419,16 @@ static void alloc_stats_grow(void) {
  * counts as a front-end error, so every caller rejects the partial unit,
  * and the callers that can raise report a heap cap error. */
 static inline uint64_t heap_compile_stop_level(void) {
-    return heap_limit > UINT64_MAX - HEAP_HARD_ROOM / 2
-        ? UINT64_MAX : heap_limit + HEAP_HARD_ROOM / 2;
+    return heap_past_limit(HEAP_HARD_ROOM / 2);
 }
 
 /* Latch once per unit: the parser polls on every token. Say why once,
  * for callers that only see a front-end error (REPL, embedding); the
  * partial unit's own syntax errors are muted from here on. */
-static void compile_heap_latch(void) {
+void eigs_heap_compile_latch(int say) {
     if (eigs_current->compile_heap_stop) return;
     /* In --json mode the caller emits the one structured object. */
-    FILE *diag = eigs_current->state && eigs_current->state->json_diagnostics
+    FILE *diag = !say || (eigs_current->state && eigs_current->state->json_diagnostics)
         ? NULL : eigs_diag_stream();
     if (diag) fprintf(diag, "heap cap exceeded while compiling (EIGS_MAX_HEAP=%" PRIu64 ")\n",
                       heap_limit);
@@ -242,15 +436,34 @@ static void compile_heap_latch(void) {
     eigs_current->parse_errors++;
 }
 
-int eigs_heap_compile_stop(size_t growth) {
+/* Whether `growth` more bytes would take a front end past the stop level.
+ * The level measures the process, so that threads compiling large sources
+ * together stop. #3182: a unit within one small request did not take the
+ * process there, and stopping it would release almost nothing. It is
+ * measured like the rest of its thread, without other threads' units. */
+int eigs_heap_past_stop(size_t growth) {
     pthread_once(&g_alloc_stats_once, alloc_stats_init);
-    if (!heap_limit || !eigs_current) return 0;
+    EigsThread *t = eigs_current;
+    if (!heap_limit || !t) return 0;
     uint64_t stop = heap_compile_stop_level();
+    if (growth > stop) return 1;
+    /* A unit that released more than it allocated wraps: small as well. */
+    uint64_t held = heap_unit_bytes(t);
+    int small = t->heap_unit_open && growth <= EIGS_HEAP_MAX_RECOVERY &&
+        (held > INT64_MAX || held <= EIGS_HEAP_MAX_RECOVERY - growth);
     pthread_mutex_lock(&g_alloc_stats_lock);
-    int over = growth > stop || g_alloc_stats_live > stop - growth;
+    if (t->heap_unit_open) heap_promise_locked(0);
+    uint64_t used = small ? heap_measured_locked(1) : g_alloc_stats_live + heap_reserved;
+    int past = used > stop - growth;
+    if (!past && t->heap_unit_open) heap_promise_locked(growth);
     pthread_mutex_unlock(&g_alloc_stats_lock);
-    if (over) compile_heap_latch();
-    return over;
+    return past;
+}
+
+int eigs_heap_compile_stop(size_t growth) {
+    if (!eigs_heap_past_stop(growth)) return 0;
+    eigs_heap_compile_latch(1);
+    return 1;
 }
 
 /* #3145: a front end checks each copy whose size follows the source
@@ -272,6 +485,8 @@ int eigs_heap_collection_due(void) {
     if (due) {
         if (heap_scans < INT64_MAX) heap_scans++;
         last_collection = heap_traffic;
+        own_scans++;
+        own_traffic = 0;
     }
     pthread_mutex_unlock(&g_alloc_stats_lock);
     return due;
@@ -299,6 +514,21 @@ int eigs_heap_restore_scans(int64_t scans, int64_t traffic) {
     return ran;
 }
 
+/* Replay, after the passes of a read: do to that state what the recorded read
+ * did (EigsHeapRead). It includes what the passes request, which this thread
+ * has just requested itself. */
+void eigs_heap_replay_scans(int64_t scans, int64_t traffic) {
+    pthread_mutex_lock(&g_alloc_stats_lock);
+    if (scans) {
+        heap_scans = scans > INT64_MAX - heap_scans ? INT64_MAX : heap_scans + scans;
+        last_collection = heap_traffic;
+    } else {
+        heap_traffic -= own_traffic - eigs_current->heap_read_start.traffic;
+    }
+    heap_traffic += EIGS_NARROW(uint64_t, traffic);
+    pthread_mutex_unlock(&g_alloc_stats_lock);
+}
+
 /* #3145: whether a tracked request past the hard bound can become a
  * catchable error. That needs a bytecode frame on this thread (the next
  * dispatch delivers it), and neither collection (it declines its growth
@@ -317,15 +547,16 @@ static inline int heap_reserve(size_t size, size_t old, int fallible) {
         !__atomic_load_n(&eigs_alloc_stats_enabled, __ATOMIC_RELAXED)) return 1;
     pthread_once(&g_alloc_stats_once, alloc_stats_init);
     if (!heap_limit) return 1;
-    uint64_t hard = heap_limit > UINT64_MAX - HEAP_HARD_ROOM
-        ? UINT64_MAX : heap_limit + HEAP_HARD_ROOM;
+    uint64_t hard = heap_past_limit(HEAP_HARD_ROOM);
     /* A front end cannot unwind here either, but it polls between tokens
      * and statements. Let it finish the current one past the hard bound
      * and stop it there, rather than exit (SPEC "Heap budget"). */
     int front = eigs_current && eigs_current->front_end_depth;
     pthread_mutex_lock(&g_alloc_stats_lock);
+    uint64_t promised = eigs_current ? eigs_current->heap_promised : 0;
+    if (promised) heap_promise_locked(promised > size ? promised - size : 0);
     /* A front end may have passed the bound: never let the room wrap. */
-    uint64_t used = g_alloc_stats_live + heap_reserved;
+    uint64_t used = heap_measured_locked(1);
     int fits = used <= hard && size - old <= hard - used;
     /* #3145: native code running under a bytecode frame reaches a dispatch
      * that delivers the error to a try, sandbox_run, a server route or the
@@ -335,18 +566,18 @@ static inline int heap_reserve(size_t size, size_t old, int fallible) {
      * may complete only while the process stays within one more 8 MiB
      * (limit + 16 MiB). That holds however many requests cross before the
      * raise is delivered, and on every thread, since `used` is the process
-     * total. A request past it takes the out-of-memory path. Optional
-     * storage (fallible) declines instead of using this room. */
-    uint64_t room = hard > UINT64_MAX - HEAP_HARD_ROOM ? UINT64_MAX
-        : hard + HEAP_HARD_ROOM;
+     * total less what other threads are compiling. A request past it takes
+     * the out-of-memory path. Optional storage (fallible) declines instead
+     * of using this room. */
+    uint64_t room = heap_past_limit(2 * HEAP_HARD_ROOM);
     int within_room = used <= room && size - old <= room - used;
     int raise = !fits && !front && !fallible && within_room &&
                 heap_native_can_raise();
-    int lifted = !fits && eigs_current && eigs_current->heap_teardown;
-    if (fits || front || raise || lifted) heap_reserved += size - old;
+    int lifted = !fits && eigs_current && eigs_current->heap_lifted;
+    if (fits || front || raise || lifted) heap_reserved_add_locked(size - old);
     pthread_mutex_unlock(&g_alloc_stats_lock);
     if (!fits && front) {
-        compile_heap_latch();
+        eigs_heap_compile_latch(1);
         return 1;
     }
     if (raise) {
@@ -365,9 +596,10 @@ static void alloc_stats_add_enabled(void *ptr, size_t size, size_t cumulative,
     pthread_once(&g_alloc_stats_once, alloc_stats_init);
     if (!__atomic_load_n(&eigs_alloc_stats_enabled, __ATOMIC_ACQUIRE)) return;
     pthread_mutex_lock(&g_alloc_stats_lock);
+    int reading = eigs_current && eigs_current->heap_unit_open == HEAP_UNIT_READING;
     if (heap_limit) {
-        heap_reserved -= reserved;
-        if (!eigs_current || !g_in_gc) heap_traffic += cumulative;
+        heap_reserved_add_locked(-(uint64_t)reserved);
+        if (!eigs_current || (!g_in_gc && !reading)) heap_traffic_add_locked(cumulative);
     }
     if (!ptr) {
         pthread_mutex_unlock(&g_alloc_stats_lock);
@@ -379,14 +611,14 @@ static void alloc_stats_add_enabled(void *ptr, size_t size, size_t cumulative,
     /* Encoded keys keep the accounting table from rooting leaks in LSan. */
     ptr = (void *)~(uintptr_t)ptr;
     size_t pos = alloc_stats_find(ptr, &found);
-    if (found) g_alloc_stats_live -= g_alloc_stats_tab[pos].size;
+    if (found) heap_live_add_locked(-(uint64_t)g_alloc_stats_tab[pos].size);
     else {
         if (!g_alloc_stats_tab[pos].ptr) g_alloc_stats_occupied++;
         g_alloc_stats_count++;
     }
     g_alloc_stats_tab[pos].ptr = ptr;
     g_alloc_stats_tab[pos].size = size;
-    g_alloc_stats_live += size;
+    heap_live_add_locked(size);
     /* Never unwind from an allocator: note the crossing for the next
      * dispatch. The error itself arms the recovery room (eigs_heap_arm_recovery),
      * so the catch handler can build its diagnostic and release retained
@@ -394,12 +626,12 @@ static void alloc_stats_add_enabled(void *ptr, size_t size, size_t cumulative,
      * Between try entries, withdraw the room only a whole slice below
      * the limit so releasing a temporary leaves space for cleanup. */
     if (heap_limit && eigs_current) {
+        uint64_t used = heap_measured_locked(0);
         eigs_current->heap_over_stop = g_alloc_stats_live > heap_compile_stop_level();
-        if (g_alloc_stats_live <= heap_limit) {
-            if (heap_limit - g_alloc_stats_live >= EIGS_HEAP_RECOVERY_ROOM)
-                eigs_current->heap_recovery = 0;
-        } else if (g_alloc_stats_live > eigs_current->heap_recovery) {
-            eigs_current->heap_pending = 1;
+        if (used > heap_limit) {
+            if (used > eigs_current->heap_recovery) eigs_current->heap_pending = 1;
+        } else if (heap_limit - used >= EIGS_HEAP_RECOVERY_ROOM && !reading) {
+            eigs_current->heap_recovery = 0;
         }
     }
     g_alloc_stats_cumulative += cumulative;
@@ -426,8 +658,8 @@ static size_t alloc_stats_remove_enabled(void *ptr, int resizing) {
     size_t old_size = 0;
     if (found) {
         old_size = g_alloc_stats_tab[pos].size;
-        g_alloc_stats_live -= old_size;
-        if (heap_limit && resizing) heap_reserved += old_size;
+        heap_live_add_locked(-(uint64_t)old_size);
+        if (heap_limit && resizing) heap_reserved_add_locked(old_size);
         g_alloc_stats_count--;
         g_alloc_stats_tab[pos].ptr = ALLOC_STATS_TOMB;
         g_alloc_stats_tab[pos].size = 0;

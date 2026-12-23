@@ -4289,7 +4289,9 @@ static void obs_gate_resolve_static_loads(EigsChunk *chunk) {
         if (!resolved) { eigs_obs_enable_runtime(); goto done; }
     }
 
-    for (int i = 0; i < L.count && !g_obs_needed; i++) {
+    /* #3182: a unit that does not compile never runs, so it needs no answer. */
+    for (int i = 0; i < L.count && !g_obs_needed && !g_parse_errors &&
+                    !eigs_current->compile_exhausted; i++) {
         long size = 0;
         char *source = NULL;
         char *tape_identity = NULL, *tape_error = NULL;
@@ -4465,8 +4467,10 @@ static EigsChunk *compile_ast_unit(ASTNode *ast, Env *env, const char *src,
     chunk->compiler_scanned = 1;
     /* #407: retain the unit's source for runtime-error caret excerpts.
      * Owned copy — callers free their buffers while closures can keep
-     * chunks alive indefinitely. Nested fn chunks share the blob. */
-    chunk->src = srcbuf_new(src, file);
+     * chunks alive indefinitely. Nested fn chunks share the blob.
+     * #3182: as large as the source, so checked like its other copies. */
+    if (src && !eigs_front_end_copy_refused(strlen(src) + 1))
+        chunk->src = srcbuf_new(src, file);
     if (chunk->src) {
         /* Compile context wins over the still-running loader's frame.
          * Nested functions share this owned blob after the loader returns. */
@@ -4475,7 +4479,12 @@ static EigsChunk *compile_ast_unit(ASTNode *ast, Env *env, const char *src,
 #if !EIGENSCRIPT_FREESTANDING
         chunk->src->resolve_dir = realpath(base, NULL);
 #endif
-        if (!chunk->src->resolve_dir) chunk->src->resolve_dir = xstrdup(base);
+        /* #3182: not counted, as realpath's result is not. A replay often has
+         * no such directory, where its recording had. */
+        if (!chunk->src->resolve_dir) {
+            size_t bytes = strlen(base) + 1;
+            chunk->src->resolve_dir = memcpy(eigs_tape_resize(NULL, bytes), base, bytes);
+        }
     }
 
     Compiler compiler;

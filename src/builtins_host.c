@@ -487,9 +487,11 @@ Value* builtin_mktemp(Value *arg) {
  * ================================================================ */
 
 /* Tape identities are already canonical recording-time identities.  Resolving
- * them again would make replay depend on today's symlinks. */
+ * them again would make replay depend on today's symlinks. The copy is
+ * uncounted, as realpath's result is in eigs_file_directory. */
 static char *recorded_file_directory(const char *path) {
-    char *dir = xstrdup(path);
+    size_t bytes = strlen(path) + 1;
+    char *dir = memcpy(eigs_tape_resize(NULL, bytes), path, bytes);
     char *slash = strrchr(dir, '/');
     if (slash == dir) dir[1] = '\0';
     else if (slash) *slash = '\0';
@@ -511,6 +513,8 @@ Value* builtin_load_file(Value *arg) {
     char *tape_identity = NULL;
     char *tape_error = NULL;
 
+    EIGS_HEAP_SOURCE_UNIT(unit);
+    eigs_heap_unit_read_begin(unit);
     int replay_source = trace_source_replay("load_file_source", &source, &size,
                                              &tape_identity, &tape_error);
     if (replay_source < 0) {
@@ -532,6 +536,10 @@ Value* builtin_load_file(Value *arg) {
 
         if (resolve_eigenscript_file(arg->data.str, resolved, sizeof(resolved))) {
             path = resolved;
+            if (eigs_heap_capped() && vm_heap_text_past_stop(source_file_bytes(path))) {
+                vm_heap_refuse_text("load_file_source");
+                return make_null();
+            }
             source = read_file_util(path, &size);
         }
 
@@ -548,10 +556,15 @@ Value* builtin_load_file(Value *arg) {
         }
         char canonical[8192];
         if (!realpath(path, canonical)) snprintf(canonical, sizeof canonical, "%s", path);
-        trace_source_record("load_file_source", source, EIGS_NARROW(size_t, size), canonical, NULL);
+        if (!trace_source_record("load_file_source", source, EIGS_NARROW(size_t, size),
+                                 canonical, NULL)) {
+            free(source);
+            return make_null();
+        }
         snprintf(resolved, sizeof resolved, "%s", canonical);
         path = resolved;
     }
+    eigs_heap_unit_read_end(unit, EIGS_NARROW(size_t, size));
 
     /* #496: circular-load guard. load_file has no module cache — it
      * re-executes every call — so a mutual load (a loads b, b loads a)
@@ -653,23 +666,23 @@ Value* builtin_load_file(Value *arg) {
     snprintf(g_import_resolve_dir, sizeof(g_import_resolve_dir), "%s", saved_resolve_dir);
     free(saved_resolve_dir);
     g_compile_module_boundary = saved_boundary;
+    /* As in eval: the chunk owns all it needs. */
+    free_ast(ast);
+    free_tokenlist(&tl);
+    free(source);
+    int history_missing = lf_chunk && chunk_reads_observer(lf_chunk) &&
+        (!obs_before_module || g_obs_history_gap);
+    if (!history_missing) vm_heap_unit_publish(&unit, 1);
     if (eigs_current->compile_heap_stop) {
         g_parse_errors = saved_errors;
         chunk_free(lf_chunk);
-        free_ast(ast);
-        free_tokenlist(&tl);
-        free(source);
         vm_heap_compile_refused();
         return make_null();
     }
-    if (lf_chunk && chunk_reads_observer(lf_chunk) &&
-        (!obs_before_module || g_obs_history_gap)) {
+    if (history_missing) {
         obs_flag_store(obs_history_gap, 1);
         g_parse_errors = saved_errors;
         chunk_free(lf_chunk);
-        free_ast(ast);
-        free_tokenlist(&tl);
-        free(source);
         rt_error(EK_IO, 0,
             "load_file: '%s' reads observer state, but the observer gate was "
             "closed when this program's earlier assignments ran — they have no "
@@ -681,9 +694,6 @@ Value* builtin_load_file(Value *arg) {
     if (g_parse_errors > 0) {
         g_parse_errors = saved_errors;
         chunk_free(lf_chunk);
-        free_ast(ast);
-        free_tokenlist(&tl);
-        free(source);
         rt_error(EK_PARSE, 0, "load_file: compile error in '%s'", arg->data.str);
         return make_null();
     }
@@ -692,9 +702,6 @@ Value* builtin_load_file(Value *arg) {
     Value *result = vm_execute(lf_chunk, target);
     eigs_loading_leave(abs_key);            /* #496 */
     chunk_free(lf_chunk);   /* creator ref; loaded fns hold their own */
-    free_ast(ast);
-    free(source);
-    free_tokenlist(&tl);
     return result ? result : make_null();
 }
 

@@ -2745,6 +2745,22 @@ Value* make_int(int64_t n) {
     return v;
 }
 
+static void number_pool_trim(Value **pool, int *parked, int keep) {
+    while (*parked > keep) {
+        Value *v = *pool;
+        eigs_num_park_unpoison(v);
+        EIGS_VG_DEFINED(v, sizeof(*v));
+        memcpy(pool, EIGS_NUM_LINK(v), sizeof(Value *));
+        --*parked;
+        free(v);
+    }
+}
+
+void eigs_number_pools_trim(EigsNumberPools was) {
+    number_pool_trim(&g_num_freelist, &g_num_freelist_count, was.floats);
+    number_pool_trim(&g_int_freelist, &g_int_freelist_count, was.ints);
+}
+
 void recycle_intermediate(Value *v) {
     if (!v || v->type != VAL_FLOAT || v->refcount > 1) return;
 #ifdef EIGS_POOL_OFF_NUM
@@ -4368,7 +4384,8 @@ int dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
      * isolated from host mutable values, and promotion gives an escaped dict
      * ownership of a private key copy. Sending those attacker-controlled keys
      * to the process-lifetime table would bypass both scoped cleanup and the
-     * sandbox allocation boundary. */
+     * sandbox allocation boundary. A temporary table keeps its keys also when
+     * multithreaded: its dictionaries go before it does. */
     char *interned;
     if (g_sandbox_intern_scope != 0) {
         interned = env_intern_name(key);
@@ -4380,7 +4397,8 @@ int dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
         interned = env_intern_scope_promote(dict, interned);
         if (interned == original)
             intern_ref_add(&dict->data.dict.intern_refs, eigs_current->intern_tbl);
-    } else if (__builtin_expect(g_vm_multithreaded, 0)) {
+    } else if (__builtin_expect(g_vm_multithreaded, 0) &&
+               !eigs_current->intern_tbl->temporary) {
         interned = (char *)shared_intern_key(key);
     } else {
         /* Index initialization publishes the immutable process key before
@@ -7425,10 +7443,8 @@ static int gc_collect_impl(Value **seeds, int seed_count,
     g_in_gc = 1;
 
     GcU u = {0};
-    u.table = xmalloc_array(512, sizeof(int));
-    for (int i = 0; i < 512; i++) u.table[i] = -1;
-    u.mask = 511;
     u.fallible = fallible;
+    gcu_rehash(&u, 512);
 
     /* 1-2. Build U and count internal refs in the same edge walk. u.count
      * grows during the scan — the node array is the worklist. Each owned
@@ -7609,13 +7625,17 @@ static void gc_drain_value_candidates(int include_captured_envs) {
      * alongside the captured-env registry. */
     int completed = gc_collect_impl(g_gc_val_buf, g_gc_val_count, include_captured_envs, 1);
     /* #3145: a collection that declined its tables at the heap cap broke no
-     * cycle. Keep every candidate buffered (flag and pin) so a later pass,
+     * cycle. Keep the candidates buffered (flag and pin) so a later pass,
      * after the program releases memory, can still reclaim them; start a
-     * new admission epoch so the next attempt waits for a threshold. */
+     * new admission epoch so the next attempt waits for a threshold. #3182:
+     * those that only their pin holds need no pass. Kept as well, they could
+     * leave a handler past the hard bound, where it is raised again. */
     if (!completed && g_gc_declined) {
         g_gc_val_admissions = 0;
+        gc_retire_sole_pins();
         return;
     }
+    eigs_current->gc_passes[include_captured_envs ? GC_PASS_ALL : GC_PASS_CANDIDATES]++;
     /* Drain the buffer: clear the buffered flags, then drop each pin. The
      * collection has already broken any garbage cycle's internal edges, so the
      * final pin drop frees the garbage; live candidates keep their other refs.
@@ -7646,12 +7666,15 @@ void gc_collect_cycles(void) {
  * may append new candidates. Only the owning thread can scan its pins.
  * Retiring a parent can leave an already visited child as a sole pin, so
  * rescan while a pass retires something. Each further pass peels one
- * level of such a chain; the amortized full scan covers deeper ones. */
-void gc_retire_sole_pins(void) {
+ * level of such a chain; the amortized full scan covers deeper ones.
+ * Returns whether the last pass retired something. */
+int gc_retire_sole_pins(void) {
     int mt = g_vm_multithreaded;
     GcValueRoots *roots = mt ? &eigs_current->mt_roots : &eigs_current->state->gc_roots;
-    if (roots->culling) return;
-    for (int pass = 0, retired = 1; retired && pass < 8; pass++) {
+    if (roots->culling) return 0;
+    eigs_current->gc_passes[GC_PASS_PINS]++;
+    int retired = 1;
+    for (int pass = 0; retired && pass < 8; pass++) {
         retired = 0;
         for (int i = roots->count - 1; i >= 0; i--) {
             if (i >= roots->count) continue;
@@ -7660,6 +7683,7 @@ void gc_retire_sole_pins(void) {
             if (i >= roots->count || roots->items[i] != v) retired = 1;
         }
     }
+    return retired;
 }
 
 void gc_collect_value_candidates(void) {
@@ -7857,7 +7881,7 @@ void gc_collect_at_exit(Env *global) {
     /* #3145: a program that caught `limit` and kept its values ends past
      * the bound; teardown's collections must complete, not decline (which
      * would leave the candidates buffered) or exit 71. */
-    if (eigs_current) eigs_current->heap_teardown++;
+    if (eigs_current) eigs_current->heap_lifted++;
     gc_collect_cycles();
     Value **seeds = NULL;
     int seed_count = 0, seed_cap = 0;
@@ -7879,7 +7903,7 @@ void gc_collect_at_exit(Env *global) {
     /* Not fallible: a declined snapshot would leave the dropped globals to
      * recursive release, and teardown has no program left to protect. */
     gc_collect_impl(seeds, seed_count, 1, 0);
-    if (eigs_current) eigs_current->heap_teardown--;
+    if (eigs_current) eigs_current->heap_lifted--;
     for (int i = 0; i < seed_count; i++)
         val_decref(seeds[i]);
     free(seeds);

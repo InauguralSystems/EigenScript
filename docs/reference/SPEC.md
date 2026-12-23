@@ -181,7 +181,8 @@ uses the first recorded key even when a valid override is present. Never set a f
   retained values in the handler. Before refusing growth, the runtime drops
   sole pins on released values and rechecks the charge. In single-threaded
   execution the first refusal also scans for cycles. Further refusal-driven
-  scans require another 4 MiB of process allocation outside collection.
+  scans require another 4 MiB of process allocation. Collection does not
+  count, nor does what an import reads besides the module's text.
   The first `spawn` collects before workers start, while a full scan is safe.
   After a cap error the raising thread checks against the limit plus
   128 KiB. Each further raise during unwinding adds 64 KiB up to a total
@@ -190,31 +191,74 @@ uses the first recorded key even when a valid override is present. Never set a f
   All ceilings apply to **process** live bytes. Workers share the room
   in allocation order. A handler has no private reservation and can itself
   raise if other workers have used the room.
+  One kind of storage counts only for the thread that holds it: what a
+  thread allocates while it prepares source (text read from a file,
+  tokens, tree and bytecode). This covers `eval`, `try_parse`,
+  `load_file`, `import`, `sandbox_run`, REPL input, an embedding
+  evaluation, and an HTTP code route or auth source. Other threads leave it
+  out at dispatch, at a charged growth request, when they restore the
+  ordinary limit, at the hard bound and at the second 8 MiB. Once the source
+  has compiled, the file text, tokens and tree are released. The bytecode,
+  which keeps a copy of the source text, must then fit within the limit, or
+  within the room of a handler, beside all that counts for every thread. If
+  it does, it counts for every thread as well, as does all that the code
+  allocates. If it does not, `limit` is raised in the thread that compiled
+  it, and none of the code runs. The REPL reports that instead, and its next
+  input has the room of a handler: refused lines that together leave more
+  than 512 KiB behind end that too. An HTTP route answers 500. Code that is
+  rejected for another reason keeps that error. Names and string constants
+  stay, also after a refusal, until the thread has ended and no function,
+  module or dictionary from there is left. Only `sandbox_run` drops its own
+  when it returns. While a worker from `spawn` has not been joined, a name
+  that code assigns stays for the life of the process, also from
+  `sandbox_run`, and so does a dictionary key added outside `sandbox_run`.
+  The keys of a dictionary that code assigns to a name can stay as long
+  without a worker. A source string that the program passes always counts.
+  Two checks do measure the whole process, so what other threads are
+  compiling can refuse either. A source that has taken more than 512 KiB
+  stops at the stop level below. Growth that is checked before it is made
+  (a request of 4 KiB or more) must leave the process within limit + 16 MiB.
+  Between a cap error and the thread's next `try`, or its host's next
+  evaluation, only a single request above 512 KiB must, so that a handler
+  does not raise again because of what others are compiling.
+  Compiling takes many times the size of the text: library code
+  reaches 512 KiB at about 10 KB, and a dense list of numbers at 4 to 8 KB.
+  Smaller sources, the statement each thread is compiling, smaller values
+  and a handler's growth can still take the process past the bounds below
+  until the threads that compile finish or stop.
   Native work, compilation and collection can overshoot before dispatch.
-  Compiling a script or `load_file`, `import`, `eval` or `sandbox_run`
-  source stops once live bytes would pass the limit by 4 MiB and raises
-  `limit` instead (uncaught, the script exits 1). Each copy whose size
-  follows the source (a token's text, a growing literal, a string literal
-  in the tree or the constant pool) is checked against that stop level
-  before it is made. The source text itself (the script file, or the
-  string given to `eval`, `load_file`, `import` or `sandbox_run`) is
-  already live and counts too. One thread's front end therefore peaks at
-  the larger of the stop level and the source size, plus the nodes of the
-  statement in progress: an 8.2 MB string literal at a 4 MiB limit peaks
-  at 8.4 MB, where its three copies used to reach 24.9 MB. One statement's
-  bytecode is checked only between statements and can pass the hard bound
-  before the stop. The check reads the process total without reserving
-  it, so N threads compiling at once can each make one request that fit
-  only alone: at most N − 1 requests beyond the stop level, each no larger
-  than the room left under it when checked.
+  Compiling a script or `load_file`, `import`, `eval`, `try_parse` or
+  `sandbox_run` source stops once live bytes would pass the limit by 4 MiB
+  and raises `limit` instead (uncaught, the script exits 1). The text of a
+  file that `load_file`, `import` or a host's `eigs_eval_file` names is
+  checked against this stop level before it is read. If it would take the
+  program past the limit, released values are reclaimed first. A package's
+  `eigs.json` is held to the same level while it is read and decoded. One
+  that passes it is read once more after released values are reclaimed, and
+  nothing of it stays. Each copy
+  whose size follows the source (a token's text, a growing literal, a string
+  literal in the tree or the constant pool, the copy that the bytecode
+  keeps) is checked against that stop level before it is made. In source that
+  a program loads or evaluates, a copy of 4 KiB or more of a string literal
+  must fit within the limit, beside the text, tokens and tree. The source
+  text itself (the script file, a file that was read, or the string given
+  to `eval` or `sandbox_run`) is already live and counts too. One thread's
+  front end therefore peaks at the larger of the stop level and the source
+  size, plus the nodes of the statement in progress: an 8.2 MB string
+  literal at a 4 MiB limit peaks at 8.4 MB, where its three copies used to
+  reach 24.9 MB. One statement's bytecode is checked only between
+  statements and can pass the hard bound before the stop. A copy that fits
+  is reserved until it is made, so threads that compile at once cannot each
+  take the last room under the stop level.
   The hard bound on live requested bytes is **limit + 8 MiB**, including
   all recovery space and in-flight growth. A checked allocation that
   cannot fit there still completes while a bytecode frame is active (or
   while the HTTP server renders a route's result), provided live bytes
   stay within **limit + 16 MiB**: the operation finishes, its later
   charges refuse, and the error is raised as catchable `limit` at the
-  next dispatch. That second bound is process-wide and holds however many
-  requests cross before the raise. A request past it, or one made outside
+  next dispatch. That second bound is process-wide, apart from source that
+  other threads are preparing, and holds however many requests cross before
+  the raise. A request past it, or one made outside
   any frame (startup, a host outside evaluation), takes the out-of-memory
   path (status 71), because the allocator cannot unwind native code
   there. Optional storage declines rather than use the second 8 MiB. Operations whose result grows with their input charge it before
@@ -224,13 +268,16 @@ uses the first recorded key even when a valid override is present. Never set a f
   `spawn`, `task_spawn`, `task_send` and a worker's or task's result.
   A worker or task reports its own uncaught heap error once on stderr.
   Its joiner can still catch `limit`.
-  Collection declines tables that do not fit and leaves the graph
-  unchanged; the HTTP server's request buffer declines too (503), and
-  other optional storage can decline. Teardown after a caught `limit`
+  Collection declines tables that do not fit: it then frees released
+  values that need no scan, and leaves dead cycles for a later one. The
+  HTTP server's request buffer declines too (503), and other optional
+  storage can decline. Teardown after a caught `limit`
   completes past both bounds: its collection's tables grow with the
-  graph the finished program kept. Compilation may finish the token or
-  statement in progress past the bound, then stops and raises `limit` as
-  above.
+  graph the finished program kept. So does what an embedding host's source
+  provider requests while the importer compiles, on the thread and in the
+  state that compile it: only what it keeps then counts. When the import runs,
+  the bounds apply to the provider as well. Compilation may finish the token or
+  statement in progress past the bound, then stops and raises `limit` as above.
   Capped execution disables JIT compilation. Tape bookkeeping, including N-record
   encoding and continuation buffers, is excluded from the budget. Values returned to the program by replay still count.
   Recording can use memory above the cap. A string of n bytes can expand to
@@ -245,7 +292,12 @@ uses the first recorded key even when a valid override is present. Never set a f
   Replay recomputes the check without a new tape event. With the same build,
   heap setting, starting state and sequence of program allocations and
   releases, replay refuses at the same allocation as recording. Concurrent
-  allocation order can change which thread crosses first.
+  allocation order can change which thread crosses first. A recorded run and
+  its replay can reach the limit a little before a run without a tape. They
+  also keep an environment (about 900 bytes) for each function whose body
+  only returns a sum, difference or product of numbers, its parameters and
+  their fields or elements, or one of these alone. In a program that loads
+  modules, they keep observer state that nothing reads.
   Actual checked allocator failure prints “out of memory” and exits with
   status 71 without unwinding.
 

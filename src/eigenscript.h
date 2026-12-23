@@ -938,6 +938,22 @@ typedef struct {
 #define NUM_FREELIST_CAP          4096
 #define INT_FREELIST_CAP          4096
 #define ENV_NAME_INTERN_BUCKETS   4096
+/* How many dead number boxes a thread's freelists hold for reuse. */
+typedef struct { int floats, ints; } EigsNumberPools;
+/* What a collector pass does: release values that only the collector's own pins
+ * hold, also break the cycles that its candidates reach, or break all cycles.
+ * Only the first can leave something for its like, the rest of a long chain. */
+enum { GC_PASS_PINS, GC_PASS_CANDIDATES, GC_PASS_ALL };
+/* #3182: what a thread has done to the collector so far: passes by kind, scans
+ * for a refused request, and the bytes requested since the last scan. */
+typedef struct { int64_t passes[GC_PASS_ALL + 1], scans; uint64_t traffic; } EigsGcWork;
+/* What reading a module did to it, as the tape says it: that thread's scans and
+ * bytes, its passes over pins, its most thorough other pass, if any, and after
+ * them the counts that bring the next collection (0 while workers run: none
+ * starts by itself then). */
+typedef struct {
+    int64_t scans, traffic, pins, pass, admissions, val_threshold, env_threshold;
+} EigsHeapRead;
 
 typedef struct EnvNameIntern {
     char                 *name;
@@ -952,6 +968,7 @@ typedef struct EnvInternValueOwner EnvInternValueOwner;
 /* #1065: see EigsThread.intern_tbl. */
 struct EnvInternTable {
     int            refcount;                       /* atomic */
+    int            temporary;   /* its names' users stay on this thread and go first */
     EnvNameIntern *buckets[ENV_NAME_INTERN_BUCKETS];
 };
 /* Table refs are leaf ownership, not cycle-collector graph nodes. */
@@ -1416,8 +1433,7 @@ struct EigsThread {
      * Lives here rather than inside TaskScheduler so the CASE(CALL) poll stays
      * one load off the already-hot eigs_current, with no NULL check. */
     int                  task_suspend_request;
-    /* Absolute process ceiling this thread may use until its next try. */
-    uint64_t             heap_recovery;
+    uint64_t             heap_recovery; /* ceiling after a cap error; 0 until one, or a new try */
     /* #739: sandbox_run's caps and budget. Per-OS-thread: the save/restore in
      * builtin_sandbox_run is correct for one thread's nesting, but the
      * premise it documented — "sandbox_run is synchronous / single-threaded" —
@@ -1473,12 +1489,28 @@ struct EigsThread {
      * no bytecode frame (ext_http's route result). Charges and the hard
      * bound then raise as under a frame; the host checks the error after. */
     int                  heap_host_render;
-    /* #3145: teardown is running; a request past the hard bound completes
-     * (no program is left to protect, and no frame to raise in). */
-    int                  heap_teardown;
+    /* Nonzero while a request past the hard bound completes that could only
+     * end the process. #3145: teardown is running, and no program is left to
+     * protect. #3182: a front end waits for its source provider, and checks
+     * what the host has kept when that returns. */
+    int                  heap_lifted;
+    /* #3182: a cap error was raised since this thread's last `try` and last
+     * outermost run (eigs_heap_exceeds_ex). */
+    int                  heap_caught;
+    int64_t              gc_passes[GC_PASS_ALL + 1];    /* on this thread, by kind */
+    EigsGcWork           heap_read_start;   /* #3182: before the read in progress */
     /* Nonzero inside tokenize/parse/compile_ast. There a request past the
      * hard heap bound stops the front end instead of exiting (alloc.c). */
     int                  front_end_depth;
+    /* #3182: this thread's open source unit (EIGS_HEAP_SOURCE_UNIT) and the
+     * net live and in-flight bytes that its units have requested. Zero while
+     * none is open or paused. */
+    int                  heap_unit_open;    /* HEAP_UNIT_* */
+    uint64_t             heap_unit_live;
+    uint64_t             heap_unit_base;    /* of those, what paused units hold */
+    uint64_t             heap_unit_reserved;
+    uint64_t             heap_promised;     /* of those, admitted but not yet requested */
+    EigsNumberPools      heap_unit_pools;   /* when it opened */
     size_t               sandbox_byte_max;   /* 0 = no budget */
     /* #965 (fix5): sticky run-level sandbox POLICY refusal, distinct from the
      * catch-clearable g_has_error flag and from sandbox_error_latched (which
@@ -1540,7 +1572,9 @@ int value_require_owner(const Value *v);
 void value_adopt_copy(Value *v);
 Value *val_clone_for_send_checked(Value *v);
 Value *value_copy_for_thread(Value *v);
+int eigs_heap_past_stop(size_t growth);
 int eigs_heap_compile_stop(size_t growth);
+void eigs_heap_compile_latch(int say);
 int eigs_front_end_copy_refused(size_t bytes);
 size_t eigs_heap_hard_bound(void);
 int eigs_heap_past_hard_bound(void);
@@ -1930,8 +1964,9 @@ void* xmalloc(size_t size);
 void* xcalloc(size_t nmemb, size_t size);
 void* xrealloc(void *p, size_t size);
 char* xstrdup(const char *s);
-/* Fatal on failure like xrealloc, but only for tape-owned storage.
- * Never pass a tracked allocation or use this for program values. */
+/* Fatal on failure like xrealloc, but not counted by the heap cap: for tape-owned
+ * storage, and for what only a live run or only its replay keeps. Never pass a
+ * tracked allocation or use this for program values. */
 void *eigs_tape_resize(void *p, size_t size);
 /* Fallible resize for optional storage. A nonzero request that returns
  * NULL leaves the previous allocation owned by the caller. */
@@ -1941,18 +1976,62 @@ int eigs_heap_exceeds_ex(size_t growth, int use_room);
 #define EIGS_HEAP_RECOVERY_ROOM 65536u
 #define EIGS_HEAP_MAX_RECOVERY (8u * EIGS_HEAP_RECOVERY_ROOM)
 void eigs_heap_arm_recovery(void);
+/* #3182: a source unit being prepared: its text, tokens, tree and bytecode.
+ * EIGS_HEAP_SOURCE_UNIT(unit) opens one for the rest of the scope, or until
+ * vm_heap_unit_publish. Until then, what this thread allocates is left out of
+ * the live bytes that other threads are measured against (alloc.c
+ * heap_measured_locked). Open one at every front end that can run beside
+ * another thread. Before running the chunk, release the text, tokens and tree
+ * and publish the unit: whatever is still live then counts for every thread. */
+enum { HEAP_UNIT_CLOSED, HEAP_UNIT_OPEN, HEAP_UNIT_READING };
+int eigs_heap_unit_begin(void);
+void eigs_heap_unit_end(int *unit);
+int eigs_heap_unit_publish(int *unit);
+void vm_heap_unit_publish(int *unit, int caller_raises);
+#define EIGS_HEAP_SOURCE_UNIT(unit) \
+    int unit __attribute__((cleanup(eigs_heap_unit_end))) = eigs_heap_unit_begin()
+/* A module's text comes from a file, or on replay from the tape, each with
+ * temporaries of its own. Between these two, no request brings the next scan
+ * for cycles closer or withdraws a handler's room, so a recording and its
+ * replay still refuse and reclaim at the same points. The end counts the text
+ * itself. What a host's source provider runs or keeps in between is ordinary
+ * storage, which a replay does not have: the tape says only what that did to
+ * the collector (eigs_heap_read_state). */
+void eigs_heap_unit_read_begin(int unit);
+void eigs_heap_unit_read_end(int unit, size_t text_bytes);
+/* Within that, a package's manifest is read and decoded as front-end work. */
+static inline int eigs_reads_manifest(void) {
+    return eigs_current->front_end_depth && eigs_current->heap_unit_open == HEAP_UNIT_READING;
+}
+EigsHeapRead eigs_heap_read_state(void);
+/* From pause to resume, what the thread requests and releases is ordinary
+ * storage, and it can open another unit. What the paused unit holds is still
+ * left out on other threads. */
+typedef struct {
+    int open;
+    uint64_t base;
+    uint64_t promised;
+    EigsNumberPools pools;
+    EigsGcWork read_start;
+} EigsHeapPause;
+EigsHeapPause eigs_heap_unit_pause(void);
+void eigs_heap_unit_resume(const EigsHeapPause *was);
 int64_t eigs_heap_recovery_bytes(void);
 void eigs_heap_restore_recovery(uint64_t room);
 #define EIGS_HEAP_SCAN_INTERVAL (4u * 1024 * 1024)
 int eigs_heap_collection_due(void);
 void eigs_heap_scan_state(int64_t *scans, int64_t *traffic);
 int eigs_heap_restore_scans(int64_t scans, int64_t traffic);
+void eigs_heap_replay_scans(int64_t scans, int64_t traffic);
 void vm_replay_heap_refusal(int64_t scans, int64_t traffic);
-void gc_retire_sole_pins(void);
+void vm_replay_heap_read(EigsHeapRead read);
+int gc_retire_sole_pins(void);
 int eigs_heap_capped(void);
 int vm_heap_exceeds_after_collect(size_t bytes, int use_room);
 int vm_heap_pending_raises(void);
 void vm_heap_compile_refused(void);
+int vm_heap_text_past_stop(size_t bytes);
+void vm_heap_refuse_text(const char *record);
 /* Optional live-byte accounting for diagnostics and the process budget.  Defining free this way
  * lets the candidate checked-allocation chokepoint observe matching releases;
  * untracked pointers are passed through unchanged.  Keep the overwhelmingly
@@ -2019,6 +2098,13 @@ static inline int has_handle_tag(const Value *v, HandleType type) {
     return v && v->handle_kind == type + 1;
 }
 void recycle_intermediate(Value *v);
+/* Dead number boxes count as in use. Trim the pools back after work that only
+ * a recording or only its replay does, and when a source unit is dropped
+ * (#3182). */
+static inline EigsNumberPools eigs_number_pools(void) {
+    return (EigsNumberPools){g_num_freelist_count, g_int_freelist_count};
+}
+void eigs_number_pools_trim(EigsNumberPools was);
 Value* make_str(const char *s);
 Value *make_bytes(int count, const void *source);
 Value* make_str_len(const char *s, size_t n);   /* #1183: explicit payload length */

@@ -552,7 +552,8 @@ otherwise it does not, and nothing else does.
    token-scanned by rules 1-3 transitively. The unit arms if any module
    it reaches would, or if a target cannot be resolved, cannot be read, is
    not a regular file, exceeds the speculative budget, or nests past the
-   depth cap. Until v0.43.0 the *presence* of an `import` armed the unit
+   depth cap. A unit that does not compile never runs, so its targets are not
+   looked up. Until v0.43.0 the *presence* of an `import` armed the unit
    unconditionally (`+49..84%` for one unused `import linalg`); the import
    half of #915 is closed by #1046.
 4. **A non-literal load** — `load_file of (computed)`, an alias of

@@ -32,7 +32,7 @@ typedef union { double d_; uint64_t u; } EigsSlot;   /* d_: read via SLOT_F64_RA
  * Older readers must refuse the capped format before serving a listing
  * in construction order (docs/reference/TRACE.md). */
 #define TRACE_FORMAT_VERSION 16  /* mandatory dictionary key in the session header */
-#define TRACE_CAPPED_FORMAT_VERSION 17  /* construction order and refusal schedule */
+#define TRACE_CAPPED_FORMAT_VERSION 18  /* construction order and refusal schedule */
 #define TRACE_STREAM_KEY_MAX 1024
 
 /* Parse one v10 float token (finite decimal, inf, -inf, nan). Advances only
@@ -105,9 +105,10 @@ extern int g_trace_enabled_storage;
 #define g_trace_enabled __atomic_load_n(&g_trace_enabled_storage, __ATOMIC_ACQUIRE)
 #define trace_enabled_store(v) __atomic_store_n(&g_trace_enabled_storage, (v), __ATOMIC_RELEASE)
 
-/* Stores enter the shared hooks when a live observer, tape or temporal
- * query needs them. A tape emits every assignment and a live dump can
- * inspect the store, but neither should keep unqueried weak targets alive.
+/* Stores enter the shared hooks when a live observer, tape, temporal query
+ * or replay under a heap cap needs them. A tape emits every assignment and a
+ * live dump can inspect the store, but neither should keep unqueried weak
+ * targets alive.
  * The compiler separately arms history for names reached by temporal
  * queries, or all names for a query such as state_at. */
 /* ATOMIC, relaxed — same idiom and same reason as the per-state obs flags in
@@ -158,8 +159,9 @@ void trace_arm_suppress_begin(void);
 void trace_arm_suppress_end(void);
 void trace_arm_observer_history(void);
 
-/* Enter the interpreter and native store hooks for tape output or live diagnostics
- * without selecting any additional names for temporal history. */
+/* Enter the interpreter and native store hooks for tape output, live diagnostics
+ * or a replay under a heap cap, without selecting any additional names for
+ * temporal history. */
 void trace_arm_assignment_hooks(void);
 void trace_arm_history_all(void);
 void trace_arm_history_all_mt(void);
@@ -328,8 +330,9 @@ struct Value;
  * etc.). The order of these records on the tape is the replay-determinism
  * substrate: on Phase 3 replay, each nondet call returns the recorded
  * value instead of re-invoking the underlying source. */
-/* A taped callback is one input. Its synchronous nested calls execute
- * live during capture and cannot consume or emit independent inputs. */
+/* A taped callback is one input, and so is a source provider's text. Their
+ * synchronous nested calls execute live during capture and cannot consume
+ * or emit independent inputs. */
 extern __thread unsigned trace_host_depth;
 /* Host takes accept callback raises. Ordinary builtin takes accept only
  * a heap refusal from a producer that records container construction. */

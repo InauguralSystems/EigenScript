@@ -742,6 +742,10 @@ int main(int argc, char **argv) {
         return finish_cli_run(eigs_st, 1);
     }
     if (eigs_env_flag("EIGS_DUMP_BC")) chunk_disassemble(script_chunk, "<module>");
+    /* As in eval: the chunk owns all it needs. */
+    free_ast(ast);
+    free_tokenlist(&tl);
+    free(source);
     Value *result = vm_execute(script_chunk, global);
     if (result) val_decref(result);
     /* #493: capture whether any worker died of an uncaught error without ever
@@ -770,9 +774,6 @@ int main(int argc, char **argv) {
      * env_destroy_final below). */
     chunk_free(script_chunk);
 
-    free_ast(ast);
-    free_tokenlist(&tl);
-    free(source);
     /* Teardown order matters: the trace prev-table holds refs to values
      * whose death can touch their closure env, so it must drain before
      * the global env is destroyed. The atexit-registered trace_shutdown

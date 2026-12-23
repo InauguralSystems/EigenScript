@@ -403,6 +403,17 @@ $(SANDBOX_WORK_TEST): tests/test_sandbox_work_budget.c $(SANDBOX_WORK_OBJ) $(wil
 sandbox-work-test: $(SANDBOX_WORK_TEST)
 	@echo "Sandbox work budget test built: $(SANDBOX_WORK_TEST)"
 
+# #3182: the heap checks on one thread leave out what another thread's open
+# source unit holds.
+HEAP_UNITS_VARIANT ?= release
+HEAP_UNITS_TEST := build/$(HEAP_UNITS_VARIANT)/test_heap_units
+HEAP_UNITS_OBJ := $(filter-out build/$(HEAP_UNITS_VARIANT)/main.o,$(OBJ_$(HEAP_UNITS_VARIANT)))
+$(HEAP_UNITS_TEST): tests/test_heap_units.c $(HEAP_UNITS_OBJ) $(wildcard $(SRC_DIR)/*.h) Makefile VERSION tools/werror_flags.txt
+	$(CC) $(FLAGS_$(HEAP_UNITS_VARIANT)) -I$(SRC_DIR) -o $@ $< $(HEAP_UNITS_OBJ) $(LIBS_$(HEAP_UNITS_VARIANT))
+.PHONY: heap-units-test
+heap-units-test: $(HEAP_UNITS_TEST)
+	@echo "Heap source unit test built: $(HEAP_UNITS_TEST)"
+
 # #1082: a builtin's line-0 raise with no live VM frame reports the trace stamp
 ERRLINE_TEST := build/release/test_error_line_fallback
 ERRLINE_TEST_OBJ := build/release/test_error_line_fallback.o

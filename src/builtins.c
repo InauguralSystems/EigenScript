@@ -1690,6 +1690,12 @@ static Value* eigs_json_parse_object(const char *s, int *pos) {
 Value* eigs_json_parse_value(const char *s, int *pos) {
     eigs_json_skip_ws(s, pos);
     if (!s[*pos]) { g_json_parse_err = 1; return make_null(); }  /* #495: value expected, hit EOF */
+    /* #3182: a package's manifest is decoded as front-end work, which polls
+     * the heap cap between values as a parser does between tokens. */
+    if (eigs_reads_manifest() && eigs_compile_exhausted()) {
+        g_json_parse_err = 1;
+        return make_null();
+    }
     if (s[*pos] == '"') return eigs_json_parse_string(s, pos);
     /* Refuse to descend past the nesting limit (stack-exhaustion guard).
      * The enclosing array/object loop breaks on the unconsumed bracket, so
@@ -3101,6 +3107,7 @@ Value* builtin_try_parse(Value *arg) {
     int saved_errors = g_parse_errors;
     g_parse_errors = 0;
 
+    EIGS_HEAP_SOURCE_UNIT(unit);
     TokenList tl = tokenize(src);
     ASTNode *ast = parse(&tl);
 
@@ -3135,8 +3142,8 @@ Value* builtin_eval(Value *arg) {
     const char *src = arg->data.str;
     if (!src || !src[0]) return make_null();
 
-    /* The compiled chunk retains a copy of the source. Refuse it
-     * before concurrent parsers spend the shared recovery allowance. */
+    /* The compiled chunk retains a copy of the source. Charge it before the
+     * front end makes it, so a source that cannot stay is refused here. */
     if (eigs_heap_capped() && !vm_heap_charge(strlen(src) + 1)) return make_null();
 
     int saved_errors = g_parse_errors;
@@ -3145,6 +3152,7 @@ Value* builtin_eval(Value *arg) {
     EigsStderrSilence parse_guard;
     eigs_json_parse_silence_begin(&parse_guard);
     eigs_current->compile_heap_stop = 0;
+    EIGS_HEAP_SOURCE_UNIT(unit);
     TokenList tl = tokenize(src);
     ASTNode *ast = parse(&tl);
     eigs_json_parse_silence_end(&parse_guard);
@@ -3165,11 +3173,15 @@ Value* builtin_eval(Value *arg) {
      * fail the eval instead of executing a placeholder chunk. */
     Env *target = g_builtin_call_env ? g_builtin_call_env : g_global_env;
     EigsChunk *ev_chunk = compile_ast(ast, target, src, "<eval>");
+    /* Fn bodies are compiled into chunks, so the chunk borrows nothing from
+     * the tokens or the tree. Kept, they would count against the heap budget
+     * for as long as the code runs (#3182). */
+    free_tokenlist(&tl);
+    free_ast(ast);
+    vm_heap_unit_publish(&unit, 1);
     if (g_parse_errors > 0) {
         g_parse_errors = saved_errors;
         chunk_free(ev_chunk);
-        free_tokenlist(&tl);
-        free_ast(ast);
         if (eigs_current->compile_heap_stop) vm_heap_compile_refused();
         else rt_error(EK_PARSE, 0, "eval: compile error in code string");
         return make_null();
@@ -3179,9 +3191,6 @@ Value* builtin_eval(Value *arg) {
     /* Chunks are refcounted: drop the creator ref; fn values keep their
      * nested chunks alive. */
     chunk_free(ev_chunk);
-    free_tokenlist(&tl);
-    /* Fn bodies are cloned or compiled into chunks — AST is safe to free. */
-    free_ast(ast);
     return result ? result : make_null();
 }
 
@@ -4182,20 +4191,27 @@ Value* builtin_sandbox_run(Value *arg) {
             trace_arm_suppress_begin();
             eigs_current->compile_remaining = max_bytes;
             eigs_current->compile_exhausted = 0;
+            EIGS_HEAP_SOURCE_UNIT(unit);
             TokenList tl = tokenize(source ? source : "");
             ASTNode *ast = eigs_compile_exhausted() ? NULL : parse(&tl);
             if (!eigs_compile_exhausted() && g_parse_errors == 0 && ast)
                 chunk = compile_ast(ast, sbox, source ? source : "", "<sandbox>");
-            int heap_stop = eigs_current->compile_heap_stop;
-            int exhausted = !heap_stop && eigs_compile_exhausted();
-            eigs_current->compile_heap_stop = 0;
+            free_tokenlist(&tl);
+            free_ast(ast);
+            /* Only accepted code can be scanned: in a chunk with errors, a
+             * name's index can be a placeholder (check_const_index). */
+            int temporal = chunk && !g_parse_errors && chunk_reads_shared_temporal(chunk);
+            /* The source has used what it did of its budget: publishing can
+             * collect, and a poll after it would measure other threads. */
             eigs_current->compile_remaining = 0;
+            if (!temporal) vm_heap_unit_publish(&unit, 1);
+            int heap_stop = eigs_current->compile_heap_stop;
+            int exhausted = !heap_stop && eigs_current->compile_exhausted;
+            eigs_current->compile_heap_stop = 0;
             eigs_current->compile_exhausted = 0;
             trace_arm_suppress_end();
             int front_errors = g_parse_errors;
             eigs_diag_suppress_end();
-            free_tokenlist(&tl);
-            free_ast(ast);
             g_parse_errors = saved_errors;
             if (heap_stop || exhausted || front_errors || !chunk) {
                 if (chunk) chunk_free(chunk);
@@ -4233,7 +4249,7 @@ Value* builtin_sandbox_run(Value *arg) {
                          g_first_error_msg[0] ? g_first_error_msg : "compile error", line, col);
                 rt_error(EK_PARSE, line, "%s", diagnostic);
                 snprintf(g_error_file, sizeof g_error_file, "%s", "<sandbox>");
-            } else if (chunk_reads_shared_temporal(chunk)) {
+            } else if (temporal) {
                 /* The descriptor path rejects this before building; source
                  * only has a chunk now, so the same rule applies here.
                  * Temporal history belongs to the host thread, not the sealed

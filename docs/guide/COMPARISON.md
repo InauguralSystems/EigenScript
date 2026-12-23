@@ -15,7 +15,10 @@ run on the first refusal and then at most once per 4 MiB of allocation.
 The handler gets 128 KiB of room past the limit, up to 512 KiB across
 nested raises. Live requests stay within the limit plus 8 MiB; a native
 operation that passes it finishes within the limit plus 16 MiB and then
-raises `limit`. The runtime checks the combined
+raises `limit`. What a thread holds while it compiles source can refuse
+another thread only when that thread compiles a source that needs more than
+512 KiB (about 10 KB of code), or when its growth would take the process
+past the limit plus 16 MiB. The runtime checks the combined
 size of `regex_match` captures and the input and output of `read_bytes_buf`
 before copying them. Compilation and teardown are the exceptions.
 Tape bookkeeping, including the buffer for large recorded values, does not count toward the cap.

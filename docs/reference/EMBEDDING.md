@@ -328,12 +328,19 @@ reproducer, planted-fault output and measurement setup.
 Set `EIGS_MAX_HEAP` to a decimal byte count before the first runtime
 allocation. The setting is process-wide and defaults to zero (off).
 All states share this soft limit on tracked live requests. A crossing
-surfaces as a catchable `limit` error. Use `sandbox_run` for a separate
-per-call cumulative allowance. Account separately for host memory, stacks
-and untracked allocations. A real checked allocation failure terminates
+surfaces as a catchable `limit` error. What one evaluation holds while it
+compiles can refuse another host thread only when that thread evaluates a
+source that needs more than 512 KiB (about 10 KB of code), or when its growth
+would take the process past the limit plus 16 MiB. An evaluation refused at
+the cap, while it compiles or while it runs, returns `NULL` with a `limit`
+error. Use `sandbox_run` for a separate per-call cumulative allowance.
+Account separately for host memory, stacks and untracked allocations. A real checked allocation failure terminates
 the process with status 71, and so does a request past limit + 8 MiB
 made outside evaluation; during evaluation it raises `limit` unless it
-would pass limit + 16 MiB. See [Core limits](SPEC.md#core-limits).
+would pass limit + 16 MiB. A source provider that is asked while the importer
+compiles is exempt from both bounds, on that thread and in the importer's
+state: only what it keeps counts. When the import runs, the bounds apply to
+it as well. See [Core limits](SPEC.md#core-limits).
 
 ```c
 const char *eigs_last_error_message(void);  /* NULL when no error */

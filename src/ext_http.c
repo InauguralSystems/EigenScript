@@ -3217,6 +3217,22 @@ static int door_read(int fd, Door *d, char *rbuf) {
     }
 }
 
+/* Compile one auth or route unit. NULL when the front end rejected it (a
+ * parse or compile error, or a heap-cap stop): the request answers 500 and
+ * the unit never runs. As in builtin_eval, the chunk owns all it needs. */
+static EigsChunk *compile_server_unit(const char *src, Env *env) {
+    EIGS_HEAP_SOURCE_UNIT(unit);
+    TokenList tl = tokenize(src);
+    ASTNode *ast = parse(&tl);
+    EigsChunk *chunk = g_parse_errors ? NULL : compile_ast(ast, env, src, "<embed>");
+    free_tokenlist(&tl);
+    free_ast(ast);
+    vm_heap_unit_publish(&unit, 0);
+    if (!g_parse_errors) return chunk;
+    chunk_free(chunk);
+    return NULL;
+}
+
 /* Authenticate a matched route before selecting any response handler. The
  * auth source is either a string stashed at shared_get("require_auth") -- the
  * cross-worker config path startup scripts use -- or, as a legacy fallback,
@@ -3259,22 +3275,14 @@ static int route_authenticate(int fd, RouteResponse *response) {
         val_decref(auth_fn);
         auth_src = xstrdup("require_auth of null");
     }
-    TokenList auth_tl = tokenize(auth_src);
-    ASTNode *auth_ast = parse(&auth_tl);
     Env *auth_env = env_new(g_global_env);
-    /* Never run a unit the front end rejected (a parse or compile error,
-     * or a heap-cap stop, for which compile_ast returns NULL). */
-    EigsChunk *auth_chunk = g_parse_errors ? NULL
-        : compile_ast(auth_ast, auth_env, auth_src, "<embed>");
-    Value *auth_result = auth_chunk && !g_parse_errors
-        ? vm_execute(auth_chunk, auth_env) : NULL;
+    EigsChunk *auth_chunk = compile_server_unit(auth_src, auth_env);
+    Value *auth_result = auth_chunk ? vm_execute(auth_chunk, auth_env) : NULL;
     int auth_failed = g_has_error || g_parse_errors;
     route_response_clear(response);
     chunk_free(auth_chunk);
     env_decref(auth_env);
-    free_tokenlist(&auth_tl);
     free(auth_src);
-    free_ast(auth_ast);  /* compile_ast does not own it */
     if (auth_failed) {
         static const char body500[] = "{\"error\": \"internal error\"}";
         if (auth_result) val_decref(auth_result);
@@ -3423,14 +3431,9 @@ static void handle_request(int fd) {
              * startup-defined globals — concurrent requests don't race
              * on script state and mutations don't leak across requests. */
             route_response_clear(&response);
-            TokenList tl = tokenize(r->payload);
-            ASTNode *ast = parse(&tl);
             Env *req_env = env_new(g_global_env);
-            /* As for the auth unit: a rejected unit is a 500, never run. */
-            EigsChunk *req_chunk = g_parse_errors ? NULL
-                : compile_ast(ast, req_env, r->payload, "<embed>");
-            Value *result = req_chunk && !g_parse_errors
-                ? vm_execute(req_chunk, req_env) : NULL;
+            EigsChunk *req_chunk = compile_server_unit(r->payload, req_env);
+            Value *result = req_chunk ? vm_execute(req_chunk, req_env) : NULL;
             /* #2622: a code-route evaluation is the request worker's
              * whole run. Drain spawn workers before choosing or sending
              * its response, just as main.c does before choosing the
@@ -3458,8 +3461,6 @@ static void handle_request(int fd) {
                 send_response(fd, 500, "Internal Server Error", "application/json",
                               body500, EIGS_NARROW(long, sizeof body500 - 1));
                 env_decref(req_env);
-                free_tokenlist(&tl);
-                free_ast(ast);
                 if (result) val_decref(result);
                 goto done;
             }
@@ -3494,8 +3495,6 @@ static void handle_request(int fd) {
                 send_response(fd, 500, "Internal Server Error", "application/json",
                               body500, EIGS_NARROW(long, sizeof body500 - 1));
                 free(result_str);
-                free_tokenlist(&tl);
-                free_ast(ast);
                 if (result) val_decref(result);
                 goto done;
             }
@@ -3508,8 +3507,6 @@ static void handle_request(int fd) {
             send_response_with(fd, status, route_status_phrase(status), ct,
                                body, result_len, 1, "", &response, NULL);
             free(result_str);
-            free_tokenlist(&tl);
-            free_ast(ast);  /* compile_ast does not own it */
             if (result) val_decref(result);  /* vm_execute returns an owned ref */
         } else {
             const char *ct = "application/json";

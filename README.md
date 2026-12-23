@@ -313,9 +313,15 @@ allocations, excluding tape bookkeeping such as N-record encoding. See [Core lim
 coverage and how to catch a `limit` error. A handler gets 128 KiB of
 recovery room, up to 512 KiB across nested raises. Live requests stay
 within the limit plus 8 MiB; a native operation that passes it finishes
-within the limit plus 16 MiB and then raises `limit`. The runtime checks the combined
-size of `regex_match` captures and the input and output of `read_bytes_buf`
-before copying them.
+within the limit plus 16 MiB and then raises `limit`. Compilation and
+teardown are the exceptions: one very large statement, many threads that
+each compile a small source, or the final cleanup of a large graph can take
+the process past both. What a thread holds while it compiles source can
+refuse another thread only when that thread compiles a source that needs
+more than 512 KiB (about 10 KB of code), or when its growth would take the
+process past the limit plus 16 MiB.
+The runtime checks the combined size of `regex_match` captures and the
+input and output of `read_bytes_buf` before copying them.
 
 With `EIGS_REPLAY_STRICT=1`, file replay exits 3 and identifies the first
 unread stream declaration (`B`), result (`N`) or continuation (`C`) when
@@ -1253,7 +1259,7 @@ spawn occurrences to match workers. Tape associations carry state grouping;
 event order does not choose replay identity. Hosts explicitly advance replay
 sessions between evaluations; unread sibling outcomes prevent advance. See [docs/reference/TRACE.md](docs/reference/TRACE.md)
 and [docs/reference/EMBEDDING.md](docs/reference/EMBEDDING.md) for the binding and version contract.
-The writer uses v16 by default and v17 with a heap cap. Both formats end
+The writer uses v16 by default and v18 with a heap cap. Both formats end
 each file session with `E` and preserve integer/float kinds, chunked module
 sources and length-framed oversized builtin answers. Protect tapes because
 they contain the dictionary hash key. Re-record older tapes with this binary.

@@ -4,17 +4,17 @@
 ## bool tape capture
 ## bool tape replay
 ## tape format v5 refusal
-trace: tape format v5, this binary reads v16 or v17 — refusing to replay; re-record on this version (docs/reference/TRACE.md)
+trace: tape format v5, this binary reads v16 or v18 — refusing to replay; re-record on this version (docs/reference/TRACE.md)
 ## tape format v6 refusal
-trace: tape format v6, this binary reads v16 or v17 — refusing to replay; re-record on this version (docs/reference/TRACE.md)
+trace: tape format v6, this binary reads v16 or v18 — refusing to replay; re-record on this version (docs/reference/TRACE.md)
 ## tape format v7 refusal
-trace: tape format v7, this binary reads v16 or v17 — refusing to replay; re-record on this version (docs/reference/TRACE.md)
+trace: tape format v7, this binary reads v16 or v18 — refusing to replay; re-record on this version (docs/reference/TRACE.md)
 ## tape format v8 refusal
-trace: tape format v8, this binary reads v16 or v17 — refusing to replay; re-record on this version (docs/reference/TRACE.md)
+trace: tape format v8, this binary reads v16 or v18 — refusing to replay; re-record on this version (docs/reference/TRACE.md)
 ## tape format v9 refusal
-trace: tape format v9, this binary reads v16 or v17 — refusing to replay; re-record on this version (docs/reference/TRACE.md)
+trace: tape format v9, this binary reads v16 or v18 — refusing to replay; re-record on this version (docs/reference/TRACE.md)
 ## tape format v10 refusal
-trace: tape format v10, this binary reads v16 or v17 — refusing to replay; re-record on this version (docs/reference/TRACE.md)
+trace: tape format v10, this binary reads v16 or v18 — refusing to replay; re-record on this version (docs/reference/TRACE.md)
 ## tampered t1 tape refusal
 trace: tape format v16 record 'N 0 file_exists=1': file_exists returns a bool, the tape holds a num; refusing to replay
 ## tampered t2 tape refusal

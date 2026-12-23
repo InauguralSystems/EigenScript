@@ -522,6 +522,62 @@ if [ "$rc" -ne 0 ] || [ "$out" != $'limit\nafter' ]; then
     fail=1
 fi
 
+# #3182: sandbox_run copies the shared lists of this descriptor out to more
+# than 8 MiB past the limit, then refuses it. A collection can start there and
+# decline its first table, which used to end the process with status 71. The
+# dropped copies need no scan: left in the candidate buffer, they raised the
+# handler again.
+cat > "$d/gcfirst.eigs" <<'EIGS'
+part is [1]
+for i in range of 4:
+    part is [part, part, part, part, part, part, part, part, part, part]
+child is [[0, 0, 0, 40], [part]]
+children is []
+for i in range of 8:
+    append of [children, child]
+try:
+    r is sandbox_run of [[1, [0, 0, 0, 40], [0], children], 100000, 1000000]
+    print of r
+catch e:
+    print of e.kind
+print of "after"
+EIGS
+for cap in 2097152 2621440 3145728; do
+    out=$(EIGS_MAX_HEAP=$cap "$bin" "$d/gcfirst.eigs" 2>&1)
+    rc=$?
+    sanitizer_check "$out" "collection past the hard bound, cap $cap"
+    if [ "$rc" -ne 0 ] || [ "$out" != $'limit\nafter' ]; then
+        printf 'FAIL: collection past the hard bound, cap %d (rc=%d)\n%s\n' "$cap" "$rc" "$out"
+        fail=1
+    fi
+done
+
+# #3182: the same in a plain loop. The collector's tables for the 150,000 lists
+# that stay do not fit, and the temporary lists that the loop releases were
+# kept with them: it ran at a cap of 42 MB and was refused at these two.
+cat > "$d/temporaries.eigs" <<'EIGS'
+table is []
+for i in range of 150:
+    append of [table, [[j] for j in range of 1000]]
+total is 0
+k is 0
+loop while k < 200000:
+    pair is [k, [k]]
+    first is pair[1]
+    total is total + first[0]
+    k is k + 1
+print of total
+EIGS
+for cap in 44000000 56000000; do
+    out=$(EIGS_MAX_HEAP=$cap "$bin" "$d/temporaries.eigs" 2>&1)
+    rc=$?
+    sanitizer_check "$out" "temporary lists beside many that stay, cap $cap"
+    if [ "$rc" -ne 0 ] || [ "$out" != 19999900000 ]; then
+        printf 'FAIL: temporary lists beside many that stay, cap %d (rc=%d)\n%s\n' "$cap" "$rc" "$out"
+        fail=1
+    fi
+done
+
 # #3145: native ops whose allocations pass the hard bound but stay within
 # limit + 16 MiB. Each made its copy without charging it first and exited
 # with status 71 inside the try; each finishes now and the try catches
@@ -566,17 +622,21 @@ done
 # level (limit + 4 MiB) before making it. A 6 MB string literal at a 4 MiB
 # limit is refused while compiling, and its token, tree and constant copies
 # no longer carry the peak to about three times the literal (SPEC "Heap
-# budget": the source text plus the stop level).
-{ printf 's is "'; head -c 6000000 /dev/zero | tr '\0' a; printf '"\nprint of "ran"\n'; } > "$d/lit.eigs"
-out=$(EIGS_MAX_HEAP=4194304 EIGS_ALLOC_STATS=1 "$bin" "$d/lit.eigs" 2>&1)
-rc=$?
-sanitizer_check "$out" "long literal at the stop level"
-peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
-if [ "$rc" -ne 1 ] || ! grep -q 'heap cap exceeded while compiling' <<< "$out" ||
-   grep -qx ran <<< "$out" || [ -z "$peak" ] || [ "$peak" -gt $((8388608 + 262144)) ]; then
-    printf 'FAIL: long literal at the stop level (rc=%d peak=%s)\n%s\n' "$rc" "$peak" "$out"
-    fail=1
-fi
+# budget": the source text plus the stop level). #3182: the same holds for the
+# copy of the source that the bytecode keeps, here of a 6 MB comment.
+{ printf 's is "'; head -c 6000000 /dev/zero | tr '\0' a; printf '"\nprint of "ran"\n'; } > "$d/literal.eigs"
+{ printf '# '; head -c 6000000 /dev/zero | tr '\0' a; printf '\nprint of "ran"\n'; } > "$d/comment.eigs"
+for long in literal comment; do
+    out=$(EIGS_MAX_HEAP=4194304 EIGS_ALLOC_STATS=1 "$bin" "$d/$long.eigs" 2>&1)
+    rc=$?
+    sanitizer_check "$out" "long $long at the stop level"
+    peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
+    if [ "$rc" -ne 1 ] || ! grep -q 'heap cap exceeded while compiling' <<< "$out" ||
+       grep -qx ran <<< "$out" || [ -z "$peak" ] || [ "$peak" -gt $((8388608 + 262144)) ]; then
+        printf 'FAIL: long %s at the stop level (rc=%d peak=%s)\n%s\n' "$long" "$rc" "$peak" "$out"
+        fail=1
+    fi
+done
 
 # #3145: the deferred raise is bounded at limit + 16 MiB, however many
 # requests cross before it is delivered. (a) A handler that catches a
@@ -689,6 +749,57 @@ if [ "$rc" -ne 0 ] || [ "$(grep -v '^eigs-alloc-stats' <<< "$out")" != "$(printf
     printf 'FAIL: concurrent eval handlers (rc=%d peak=%s)\n%s\n' "$rc" "$peak" "$out"
     fail=1
 fi
+
+# #3182: the row above is refused at the eval charge, before any worker
+# allocates. Here the source (300 KB) passes the charge and compiling it
+# crosses the limit, so N front ends hold the process several MiB past
+# it at once. Workers that are not compiling, their handlers and main's
+# join must not be raised for that storage: every try catches once, no
+# error escapes, and main finishes. Two runs at 4 and at 8 workers. Before
+# the fix, 4 workers passed 1 or 2 runs in 20 and 8 workers none. The other
+# front ends are in tests/test_heap_cap_threads.sh.
+python3 -c "open('$d/src_tok.txt','w').write('x is [' + ','.join(['1']*150000) + ']\n')"
+for n in 4 8; do
+    cat > "$d/compile$n.eigs" <<EIGS
+source_text is read_text of "$d/src_tok.txt"
+gate is channel of $n
+started is channel of $n
+define probe(arg) as:
+    try:
+        send of [started, 1]
+        recv of gate
+        eval of source_text
+    catch e:
+        return e.kind
+    return "unexpected success"
+jobs is []
+loop while (len of jobs) < $n:
+    append of [jobs, spawn of [probe, 0]]
+    recv of started
+for job in jobs:
+    send of [gate, 1]
+for job in jobs:
+    try:
+        print of (thread_join of job)
+    catch e:
+        print of "join error"
+print of "done"
+EIGS
+    for run in 1 2; do
+        out=$(EIGS_MAX_HEAP=4194304 EIGS_ALLOC_STATS=1 "$bin" "$d/compile$n.eigs" 2>&1)
+        rc=$?
+        sanitizer_check "$out" "concurrent compile $n"
+        peak=$(sed -n 's/^eigs-alloc-stats: .* peak=\([0-9]*\) .*/\1/p' <<< "$out")
+        got=$(grep -v -e '^eigs-alloc-stats' -e '^heap cap exceeded while compiling' <<< "$out")
+        echo "concurrent compile: workers=$n run=$run rc=$rc peak=${peak:-none} limit=4194304"
+        if [ "$rc" -ne 0 ] || [ "$got" != "$(printf 'limit\n%.0s' $(seq "$n"); echo done)" ] ||
+           [ -z "$peak" ] || [ "$peak" -le 4194304 ] || [ "$peak" -gt $((4194304 + 16777216)) ]; then
+            printf 'FAIL: concurrent compile past the limit, %d workers (rc=%d peak=%s)\n%s\n' \
+                "$n" "$rc" "$peak" "$out"
+            fail=1
+        fi
+    done
+done
 
 # #3145 (review): main's result copy refused at the cap fails main like an
 # uncaught throw, so a task it queued never runs.

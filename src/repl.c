@@ -51,6 +51,7 @@ static int repl_eval_buffer(Env *env, strbuf *input, int *failed) {
     if (*check == '\0') return 0;
 
     g_parse_errors = 0;
+    EIGS_HEAP_SOURCE_UNIT(unit);
     TokenList tl = tokenize(input->data);
     if (g_parse_errors > 0) {
         *failed = 1;
@@ -78,12 +79,14 @@ static int repl_eval_buffer(Env *env, strbuf *input, int *failed) {
      * observes unconditionally. */
     eigs_obs_enable_runtime();   /* #915: via the helper, so a mid-run flip records the gap */
     EigsChunk *repl_chunk = compile_ast(ast, env, input->data, "<stdin>");
+    /* As in builtin_eval: the chunk owns all it needs. */
+    free_tokenlist(&tl);
+    free_ast(ast);
+    vm_heap_unit_publish(&unit, 0);
     if (g_parse_errors > 0) {   /* e.g. an un-encodable jump/loop offset */
         *failed = 1;
         fprintf(stderr, "%d compile error(s) — line not run\n", g_parse_errors);
         chunk_free(repl_chunk);
-        free_tokenlist(&tl);
-        free_ast(ast);
         return 0;
     }
     Value *result = vm_execute(repl_chunk, env);
@@ -91,8 +94,6 @@ static int repl_eval_buffer(Env *env, strbuf *input, int *failed) {
         g_has_error = 0;
         chunk_free(repl_chunk);
         if (result) val_decref(result);
-        free_tokenlist(&tl);
-        free_ast(ast);
         return 1;
     }
     /* Chunks are refcounted: drop the creator ref. Functions defined
@@ -108,11 +109,6 @@ static int repl_eval_buffer(Env *env, strbuf *input, int *failed) {
         free(s);
     }
     if (result) val_decref(result);
-
-    free_tokenlist(&tl);
-    /* Function bodies are cloned (AST fns) or compiled into chunks
-     * (bytecode fns), so the per-line AST is safe to free. */
-    free_ast(ast);
     return 0;
 }
 

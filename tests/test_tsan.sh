@@ -262,6 +262,27 @@ dict_readers_row() {
     fi
 }
 
+taped_loads_row() {
+    echo "=== #3182 loads taped under a heap cap must be race-free ==="
+    # Each load tapes what it did to the collector. While workers run it must
+    # not read how many values wait for one, which a worker that ends changes.
+    local tape="$TESTS_DIR/../build/tsan_taped_loads.tape" mode
+    for mode in EIGS_TRACE EIGS_REPLAY; do
+        RUN_OUTPUT=$(timeout "$TSAN_RUN_TIMEOUT" setarch -R env EIGS_MAX_HEAP=33554432 \
+            "$mode=$tape" "$EIGS" "$TESTS_DIR/tsan_taped_loads.eigs" 2>&1)
+        LAST_RC=$?
+        WARNINGS=$(grep -c "WARNING: ThreadSanitizer" <<< "$RUN_OUTPUT" || true)
+        if [ "$LAST_RC" -eq 0 ] && [ "$WARNINGS" -eq 0 ] && [ "$RUN_OUTPUT" = 204 ]; then
+            echo "  PASS: tsan_taped_loads with $mode is TSan-clean"; PASS=$((PASS + 1))
+        else
+            echo "  FAIL: tsan_taped_loads with $mode warnings=$WARNINGS rc=$LAST_RC"; FAIL=$((FAIL + 1))
+            if [ "$WARNINGS" -ne 0 ]; then tsan_report <<< "$RUN_OUTPUT"
+            else tail -5 <<< "$RUN_OUTPUT"; fi
+        fi
+    done
+    rm -f "$tape"
+}
+
 # --seeded-only (#1139): just the self-validation row, for a lane whose binary
 # is not the stock tsan build (tsan-http). The rest of this script links
 # build/tsan/*.o and is the stock lane's.
@@ -286,7 +307,8 @@ if [ "${1:-}" = "--row" ]; then
         misordered-publish) misordered_publish_row ;;
         compiler-env-count) compiler_env_count_hold_row ;;
         observer-fold) ROW_EXPECTED=5; observer_shared_fold_rows ;;
-        *) echo "usage: test_tsan.sh --row seeded|rebind-call|captured-rebind|scope-boundary|loop-iterations|dict-readers|misordered-publish|compiler-env-count|observer-fold"; exit 2 ;;
+        taped-loads)    ROW_EXPECTED=2; taped_loads_row ;;
+        *) echo "usage: test_tsan.sh --row seeded|rebind-call|captured-rebind|scope-boundary|loop-iterations|dict-readers|misordered-publish|compiler-env-count|observer-fold|taped-loads"; exit 2 ;;
     esac
     echo ""
     echo "Results: $PASS passed, $FAIL failed"
@@ -701,6 +723,8 @@ observer_shared_fold_rows
 scope_boundary_row
 
 loop_iterations_row
+
+taped_loads_row
 
 echo "=== observer arming sets must be race-free (#1145) ==="
 # (a) the spawn shape, occurrence tier + the #827 history control.

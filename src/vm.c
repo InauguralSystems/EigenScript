@@ -1222,6 +1222,9 @@ int vm_heap_charge(size_t bytes) {
     int raisable = eigs_current->heap_host_render ||
                    (eigs_current->vm && g_vm.frame_count);
     if (!raisable) return 1;
+    /* #3182: a package's manifest is decoded as front-end work, for its import
+     * to refuse (eigs_import_module). */
+    if (eigs_reads_manifest()) return bytes < 4096 || !eigs_heap_compile_stop(bytes);
     /* #3145: past the hard bound (heap_hard_crossed) every charge refuses
      * without a recheck; otherwise large growth is checked as before. */
     int refuse = eigs_current->heap_hard_crossed;
@@ -1238,10 +1241,10 @@ int vm_heap_charge(size_t bytes) {
     return 1;
 }
 
-/* #3145: recording the error (vm_capture_error) allocates while the
- * failed operation's storage is still live, which marks the bound crossed
- * again. The catch has released that storage by now: when the process is
- * back under the hard bound, the handler starts without a pending raise. */
+/* #3145: recording the error (vm_capture_error) allocates while the frames
+ * that the catch unwinds are still live, which marks the bound crossed
+ * again. They are gone by now: when what this thread measures is back under
+ * the hard bound, the handler starts without a pending raise. */
 void vm_heap_settle_catch(void) {
     if (!eigs_heap_past_hard_bound()) {
         eigs_current->heap_hard_crossed = 0;
@@ -1249,16 +1252,26 @@ void vm_heap_settle_catch(void) {
     }
 }
 
+/* What the collector frees is the program's: an open source unit did not
+ * request it, and other threads must see it go (#3182). Returns whether the
+ * same pass can release more. */
+static int heap_reclaim(int pass) {
+    int more = 0;
+    EigsHeapPause unit = eigs_heap_unit_pause();
+    if (g_vm_multithreaded || pass == GC_PASS_PINS) more = gc_retire_sole_pins();
+    else if (pass == GC_PASS_CANDIDATES) gc_collect_value_candidates();
+    else gc_collect_cycles();
+    eigs_heap_unit_resume(&unit);
+    return more;
+}
+
 /* Release sole buffer pins on each refusal. A full graph walk also
  * recovers cycles, but a catch loop can repeatedly present the same
  * retained graph. Always scan before the first spawn (the last chance
  * before MT), otherwise amortize those walks over allocation traffic. */
 int vm_heap_exceeds_after_collect(size_t bytes, int use_room) {
-    if (g_gc_enabled && !g_in_gc) {
-        if (g_vm_multithreaded) gc_collect_value_candidates();
-        else if (eigs_heap_collection_due()) gc_collect_cycles();
-        else gc_retire_sole_pins();
-    }
+    if (g_gc_enabled && !g_in_gc)
+        heap_reclaim(!g_vm_multithreaded && eigs_heap_collection_due() ? GC_PASS_ALL : GC_PASS_PINS);
     return eigs_heap_exceeds_ex(bytes, use_room);
 }
 
@@ -1266,10 +1279,21 @@ int vm_heap_exceeds_after_collect(size_t bytes, int use_room) {
  * tell us whether the skipped growth collected cycles. */
 void vm_replay_heap_refusal(int64_t scans, int64_t traffic) {
     int ran = eigs_heap_restore_scans(scans, traffic);
-    if (!g_gc_enabled || g_in_gc) return;
-    if (g_vm_multithreaded) gc_collect_value_candidates();
-    else if (ran) gc_collect_cycles();
-    else gc_retire_sole_pins();
+    if (g_gc_enabled && !g_in_gc) heap_reclaim(ran ? GC_PASS_ALL : GC_PASS_PINS);
+}
+
+/* Replay also skips what an import or load_file read besides the text, and
+ * the source provider. The tape says what they did to the collector. A pass
+ * over cycles leaves nothing for the passes around it. */
+void vm_replay_heap_read(EigsHeapRead read) {
+    int collects = g_gc_enabled && !g_in_gc;
+    while (collects && read.pins-- > 0 && heap_reclaim(GC_PASS_PINS)) {}
+    if (collects && read.pass > GC_PASS_PINS) heap_reclaim(EIGS_NARROW(int, read.pass));
+    eigs_heap_replay_scans(read.scans, read.traffic);
+    if (!collects || g_vm_multithreaded || !read.env_threshold) return;
+    g_gc_val_admissions = EIGS_NARROW(int, read.admissions);
+    g_gc_val_threshold = EIGS_NARROW(int, read.val_threshold);
+    g_gc_threshold = EIGS_NARROW(int, read.env_threshold);
 }
 
 /* A front end stopped at the heap cap (eigs_heap_compile_stop). The
@@ -1281,6 +1305,48 @@ void vm_heap_compile_refused(void) {
     eigs_current->heap_hard_crossed = 0;
     eigs_heap_arm_recovery();
     if (!g_has_error) rt_error(EK_LIMIT, 0, "heap cap exceeded");
+}
+
+/* #3182: end a source unit before its code runs. What it still holds (the
+ * bytecode, with its copy of the source) then counts for every thread, so it
+ * has to fit beside the rest of the program, like a charged request. If it
+ * does not, stop the front end here, as at the stop level: the caller rejects
+ * the unit and frees it while no other thread counts it. Run instead, it would
+ * raise whichever thread dispatched next, also one in a handler. Code that is
+ * rejected for another reason must not be published: it never runs, and the
+ * caller reports that reason. For a caller that raises no `limit` (the REPL,
+ * an HTTP route), say why, and give its next unit the room that a raise gives:
+ * a REPL line that releases storage has to fit too. */
+void vm_heap_unit_publish(int *unit, int caller_raises) {
+    if (!*unit || g_parse_errors > 0 || eigs_current->compile_exhausted ||
+        eigs_heap_unit_publish(unit)) return;
+    vm_heap_exceeds_after_collect(0, 1);
+    if (eigs_heap_unit_publish(unit)) return;
+    eigs_heap_compile_latch(!caller_raises);
+    if (!caller_raises) eigs_heap_arm_recovery();
+}
+
+/* Whether a module's text (load_file, import) would take the process past
+ * the front-end stop level. #3182: asked before the text is read, because
+ * other threads' checks leave out what a source unit holds: N threads could
+ * each read a file of any size. A front end cannot reclaim, so when the text
+ * would cross the limit, reclaim here, as eval's charge for its copy does. */
+int vm_heap_text_past_stop(size_t bytes) {
+    if (eigs_heap_exceeds_ex(bytes, 1)) vm_heap_exceeds_after_collect(bytes, 1);
+    return eigs_heap_past_stop(bytes);
+}
+
+/* Raise `limit` for a module whose text does not fit, and tape the raise as
+ * the outcome of `record`: replay has no text to refuse. */
+void vm_heap_refuse_text(const char *record) {
+    /* A source provider can have left an error. The import still has this one
+     * outcome, and a tape can hold it only as the `limit` that it raises. */
+    if (g_has_error) {
+        g_has_error = 0;
+        eigs_clear_error_value();
+    }
+    vm_heap_compile_refused();
+    if (__builtin_expect(g_trace_enabled, 0)) trace_nondet_value(record, NULL);
 }
 
 /* A crossing is delivered at the next dispatch. Raise only if live is
@@ -2115,6 +2181,15 @@ static Value *vm_take_error_value(void) {
  * after rt_error returns. Snapshot at dispatch, before any frame is lost,
  * including failures a cooperative task will deliver to its joiner. */
 static void vm_capture_error(void) {
+    /* The failed operation's operands and its result are garbage from here
+     * on. Release them first: a native refused at the heap cap can return most
+     * of a large list, which a replay of the recorded error never builds. If
+     * that were live while the diagnostic is made, only the replay could find
+     * the heap low enough to withdraw the handler's recovery room. */
+    CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
+    int keep = frame->try_count > 0
+        ? frame->try_handlers[frame->try_count - 1].catch_bp : frame->bp;
+    while (g_vm.sp > keep) slot_decref(g_vm.stack[--g_vm.sp]);
     if (g_has_error && !g_exit_requested && !g_error_value &&
         (g_task_sched || vm_error_has_handler()))
         g_error_value = vm_take_error_value();
@@ -2535,12 +2610,10 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
                 g_try_depth--; \
                 frame->try_count--; \
                 uint8_t *_catch_ip = frame->try_handlers[frame->try_count].catch_ip; \
-                int _catch_bp = frame->try_handlers[frame->try_count].catch_bp; \
                 Env *_catch_env = frame->try_handlers[frame->try_count].env; \
                 g_unobserved_depth = \
                     frame->try_handlers[frame->try_count].unobs_depth;  /* #871 */ \
                 frame->is_try = (frame->try_count > 0); \
-                while (g_vm.sp > _catch_bp) val_decref(vm_pop()); \
                 /* An exception can cross a comprehension, catch, or loop \
                  * lexical environment. Restore the handler's environment \
                  * before its body runs; captured children remain alive. */ \
@@ -4144,6 +4217,7 @@ vm_budget_dispatch:
         /* Retry under the normal cap, with a handler installed before
          * the first allocation can deliver another crossing. */
         eigs_current->heap_recovery = 0;
+        eigs_current->heap_caught = 0;
         DISPATCH();
     }
 
@@ -5455,6 +5529,10 @@ static Value *vm_execute_common(EigsChunk *chunk, Env *env, int call_argc) {
      * callback used to re-enter the scheduler and deadlock its own task
      * (#1437). execute_depth follows the native vm_execute boundary itself. */
     int outermost = (g_vm.execute_depth == 0);
+    /* #3182: a new run starts in no handler. An embedding host may never enter
+     * a `try`, which ends an earlier cap error's exemption otherwise. The
+     * recovery room stays: the process can still be at the limit. */
+    if (outermost) eigs_current->heap_caught = 0;
 #if VM_FRAMES_MAX > VM_DEFAULT_FRAMES
     if (!outermost && !vm_callback_stack_available()) {
         rt_error(EK_LIMIT, g_vm.current_line, "call stack overflow");
