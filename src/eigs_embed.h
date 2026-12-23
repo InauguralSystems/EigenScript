@@ -412,8 +412,10 @@ int eigs_register_function_live(const char *name, EigsHostFn fn);
  * returned pointer must stay valid for the duration of the import call
  * (the runtime copies it immediately); static or caller-backed strings are
  * ideal. Provider-served modules are cached like file modules — a
- * second `import name` binds the same module dict. Pass fn=NULL to
- * unregister. */
+ * second `import name` binds the same module dict. The provider is
+ * asked by every import that runs, and in an isolated evaluation also
+ * while the importer compiles. It may evaluate source itself. Pass
+ * fn=NULL to unregister. */
 typedef const char *(*EigsSourceProvider)(const char *name, void *userdata);
 void eigs_set_source_provider(EigsSourceProvider fn, void *userdata);
 

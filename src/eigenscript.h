@@ -1980,7 +1980,8 @@ void vm_heap_unit_publish(int *unit);
  * temporaries of its own. Between these two, no request brings the next scan
  * for cycles closer or withdraws a handler's room, so a recording and its
  * replay still refuse and reclaim at the same points. The end counts the text
- * itself. */
+ * itself. What a host's source provider runs or keeps in between is ordinary
+ * storage that a replay does not have. */
 void eigs_heap_unit_read_begin(int unit);
 void eigs_heap_unit_read_end(int unit, size_t text_bytes);
 /* Within that, a package's manifest is read and decoded as front-end work. */
@@ -2007,6 +2008,7 @@ int64_t eigs_heap_recovery_bytes(void);
 void eigs_heap_restore_recovery(uint64_t room);
 #define EIGS_HEAP_SCAN_INTERVAL (4u * 1024 * 1024)
 int eigs_heap_collection_due(void);
+uint64_t eigs_heap_live(void);
 void eigs_heap_scan_state(int64_t *scans, int64_t *traffic);
 int eigs_heap_restore_scans(int64_t scans, int64_t traffic);
 void vm_replay_heap_refusal(int64_t scans, int64_t traffic);

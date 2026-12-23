@@ -867,18 +867,30 @@ const char *eigs_source_lookup(const char *name) {
     /* #3182: the callers hold a source unit open, and may be compiling. The
      * provider is host code that can run programs. What those keep is ordinary
      * storage, and their front-end errors are not the importer's: left behind,
-     * they rejected a good source. While a front end waits, no request ends
-     * the process, as in the front end itself. */
+     * they rejected a good source. While a front end waits, a request past the
+     * hard bound in this state neither ends the process nor refuses the source:
+     * only what the provider keeps counts. When an import runs, the provider is
+     * bound like any native operation. */
     EigsThread *t = eigs_current;
     EigsHeapPause unit = eigs_heap_unit_pause();
-    int depth = t->front_end_depth, errors = g_parse_errors;
+    int depth = t->front_end_depth, errors = g_parse_errors, crossed = t->heap_hard_crossed;
+    int64_t scans, traffic;
+    uint64_t live = eigs_heap_live();
+    eigs_heap_scan_state(&scans, &traffic);
     t->front_end_depth = 0;
     t->heap_lifted += depth;
     const char *text = g_source_provider(name, g_source_provider_ud);
     t->heap_lifted -= depth;
     t->front_end_depth = depth;
+    if (depth) t->heap_hard_crossed = crossed;
     g_parse_errors = errors;
     eigs_heap_unit_resume(unit);
-    if (eigs_read_reclaimed()) vm_heap_rescan();
+    /* A replay does not ask the provider, so what ran here must not bring the
+     * next scan for cycles closer. If it has left or reclaimed anything, scan
+     * now instead: that is on the tape. */
+    if (unit.open == HEAP_UNIT_READING) {
+        if (eigs_heap_live() != live) vm_heap_rescan();
+        else eigs_heap_restore_scans(scans, traffic);
+    }
     return text;
 }

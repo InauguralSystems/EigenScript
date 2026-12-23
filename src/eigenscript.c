@@ -7443,10 +7443,8 @@ static int gc_collect_impl(Value **seeds, int seed_count,
     g_in_gc = 1;
 
     GcU u = {0};
-    u.table = xmalloc_array(512, sizeof(int));
-    for (int i = 0; i < 512; i++) u.table[i] = -1;
-    u.mask = 511;
     u.fallible = fallible;
+    gcu_rehash(&u, 512);
 
     /* 1-2. Build U and count internal refs in the same edge walk. u.count
      * grows during the scan — the node array is the worklist. Each owned

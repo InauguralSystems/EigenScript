@@ -205,8 +205,11 @@ uses the first recorded key even when a valid override is present. Never set a f
   it, and none of the code runs. Code that is rejected for another reason
   keeps that error. Names and string constants stay, also after a refusal,
   until the thread has ended and no function, module or dictionary from
-  there is left. Only `sandbox_run` drops its own when it returns. A source
-  string that the program passes always counts.
+  there is left. Only `sandbox_run` drops its own when it returns. A name
+  that code assigns while another thread is running stays for the life of
+  the process, also from `sandbox_run`, and so does a dictionary key added
+  then outside `sandbox_run`. A source string that the program passes
+  always counts.
   Two checks do measure the whole process, so what other threads are
   compiling can refuse either. A source that has taken more than 512 KiB
   stops at the stop level below. Growth that is checked before it is made
@@ -263,9 +266,11 @@ uses the first recorded key even when a valid override is present. Never set a f
   unchanged; the HTTP server's request buffer declines too (503), and
   other optional storage can decline. Teardown after a caught `limit`
   completes past both bounds: its collection's tables grow with the
-  graph the finished program kept. Compilation may finish the token or
-  statement in progress past the bound, then stops and raises `limit` as
-  above.
+  graph the finished program kept. So does what an embedding host's source
+  provider requests while the importer compiles: only what it keeps then
+  counts. When the import runs, the provider is asked again and the bounds
+  apply. Compilation may finish the token or statement in progress past the
+  bound, then stops and raises `limit` as above.
   Capped execution disables JIT compilation. Tape bookkeeping, including N-record
   encoding and continuation buffers, is excluded from the budget. Values returned to the program by replay still count.
   Recording can use memory above the cap. A string of n bytes can expand to

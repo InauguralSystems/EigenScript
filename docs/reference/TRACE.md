@@ -444,6 +444,9 @@ Notes on the families:
   A run under `EIGS_MAX_HEAP` that reclaimed released values before it read
   the text or the package's `eigs.json` adds the last two integers of a
   [heap refusal](#format-versioning-411), and replay reclaims at that point.
+  So does an import whose source provider ran code that kept or reclaimed
+  storage. Replay does not ask the provider, so what such code keeps is not
+  there, and near the cap a replay can refuse later than the recorded run.
 - **Observer gate sources:** the observer gate reads the modules a program
   loads by literal path before it runs, to decide whether the observer can
   stay off (docs/explanation/OBSERVER.md). Each module source it reads is recorded as

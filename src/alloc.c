@@ -456,6 +456,13 @@ int eigs_heap_collection_due(void) {
     return due;
 }
 
+uint64_t eigs_heap_live(void) {
+    pthread_mutex_lock(&g_alloc_stats_lock);
+    uint64_t live = g_alloc_stats_live;
+    pthread_mutex_unlock(&g_alloc_stats_lock);
+    return live;
+}
+
 /* A failed native build can try growth repeatedly, even after setting
  * the error. Remember whether any attempt scanned, and the distance
  * from the last scan to the end of the build. Absolute traffic includes

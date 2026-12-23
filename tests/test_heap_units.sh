@@ -30,4 +30,4 @@ source "$ROOT/tests/lsan_classify.sh"
 classification=0
 lsan_classify "$(cat "$out")" || classification=$?
 [[ "$rc" -eq 0 && "$classification" -eq 2 ]] || exit 1
-[[ $(grep -Fxc 'PASS: heap source units (102 checks)' "$out") -eq 1 ]]
+[[ $(grep -Fxc 'PASS: heap source units (121 checks)' "$out") -eq 1 ]]
