@@ -299,7 +299,7 @@ EigsThread *eigs_thread_attach(EigsState *st) {
     pthread_mutex_unlock(&g_attached_lock);
     /* #915: xcalloc zeroes, and 0 here would mean "never scan", silently
      * disabling the observer gate's eager pass on every thread. Default ON;
-     * only --lint and the LSP clear it. */
+     * only --lint, the LSP and sandbox_run clear it, while they compile. */
     th->obs_gate_scan_enabled = 1;
     /* #1674 round 2 test seam: start the process-wide env-version counter near
      * a chosen value (e.g. just below the old uint32 boundary 4294967296) so a

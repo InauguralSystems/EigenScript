@@ -174,8 +174,8 @@ define frame_vi() as:
     return (x - (prev of x))
 assert_eq of [frame_vi of null, 0, "...while an interrogating callee's writes are visible (pre-existing, name-keyed)"]
 
-# ---- (7) a worker thread: the key must be the chunk's own interned name, not a
-# per-thread re-interning (the worker's intern table is not the compiler's)
+# ---- (7) a worker thread: its history has the worker's own copy of a name, and
+# finds the chunk's by its text (the worker's intern table is not the compiler's)
 ch is channel of null
 define w_param(t) as:
     t is t + 1

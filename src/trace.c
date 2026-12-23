@@ -87,7 +87,8 @@ int *trace_current_line_addr(void) {
  * The table runs unconditionally — `prev of x` must work whether or
  * not EIGS_TRACE is set, because it's a language-level interrogative,
  * not a debug-tape feature. Per-assign cost is ~one cache line read +
- * a pointer-equality compare. */
+ * a pointer-equality compare, for the thread's own copy of a name; another
+ * copy is first looked up by its text. */
 
 /* ----- #827: the history is REACHABILITY-PRUNED, not append-only.
  *

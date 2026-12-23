@@ -1408,10 +1408,9 @@ struct EigsThread {
     int                  obs_gate_depth;
     /* #915: 1 while a compile is allowed to reach the FILESYSTEM on the
      * observer gate's behalf. The eager pass informs a runtime decision, so
-     * entry points that compile without ever executing — `--lint`, and the LSP
-     * which recompiles on every didChange — clear it for their whole run.
-     * sandbox_run clears it while it compiles, as its text can load nothing.
-     * Default 1. */
+     * `--lint` and the LSP, which recompiles on every didChange, clear it
+     * while they compile: what they compile never runs. So does sandbox_run,
+     * whose text can load nothing. Default 1. */
     int                  obs_gate_scan_enabled;
     int                  tokenize_depth;
     int                  vts_depth;
