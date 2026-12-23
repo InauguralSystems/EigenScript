@@ -15,6 +15,16 @@
 #include <sys/stat.h>  /* stat/S_ISREG — reject a non-regular speculative target */
 #endif
 
+#include "recurrence.h"
+
+static __attribute__((noinline)) void attach_recurrence(const ASTNode *def,
+                                                         EigsChunk *chunk) {
+    RecurrencePlan plan = {0};
+    if (!recurrence_analyze(def, chunk, &plan)) return;
+    chunk->recurrence = xmalloc(sizeof(plan));
+    *chunk->recurrence = plan;
+}
+
 /* ---- Compiler state ---- */
 
 #define MAX_LOCALS 512
@@ -2410,7 +2420,16 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
 
     case AST_PROGRAM: {
         for (int i = 0; i < node->data.program.count; i++) {
-            compile_node(c, node->data.program.stmts[i]);
+            ASTNode *stmt = node->data.program.stmts[i];
+            int old_count = c->chunk->fn_count;
+            compile_node(c, stmt);
+            /* Restrict to direct definitions in the CLI entry unit, after
+             * slot allocation. Never attach a plan to a partial chunk. */
+            if (stmt && stmt->type == AST_FUNC && node == c->root_ast &&
+                eigs_current && eigs_current->compile_recurrences &&
+                c->chunk->fn_count == old_count + 1 && !g_parse_errors &&
+                !eigs_compile_exhausted())
+                attach_recurrence(stmt, c->chunk->functions[old_count]);
             /* A complete statement leaves one value on the stack. End
              * here so the discarded chunk still has a valid return. */
             if (eigs_compile_exhausted()) break;
