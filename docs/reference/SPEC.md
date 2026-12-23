@@ -204,7 +204,8 @@ uses the first recorded key even when a valid override is present. Never set a f
   it does, it counts for every thread as well, as does all that the code
   allocates. If it does not, `limit` is raised in the thread that compiled
   it, and none of the code runs. The REPL reports that instead, and its next
-  input has the room of a handler. An HTTP route answers 500. Code that is
+  input has the room of a handler: refused lines that together leave more
+  than 512 KiB behind end that too. An HTTP route answers 500. Code that is
   rejected for another reason keeps that error. Names and string constants
   stay, also after a refusal, until the thread has ended and no function,
   module or dictionary from there is left. Only `sandbox_run` drops its own

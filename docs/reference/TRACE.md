@@ -448,7 +448,8 @@ Notes on the families:
   that only the collector still held, its most thorough collection (0 none,
   1 broke the cycles that its candidates reach, 2 broke all cycles), and the
   counts that start the next one: the candidates since the last collection,
-  how many of them start one, and how many captured environments do. A run
+  how many of them start one, and how many captured environments do (all three
+  0 while workers run, since no collection starts by itself then). A run
   reclaims there when the text or the package's `eigs.json` would not fit. The
   code of a source provider can do any of this. Replay does not ask the
   provider, so what its code reads before it returns is not recorded: the text

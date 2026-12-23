@@ -216,11 +216,15 @@ EigsHeapRead eigs_heap_read_state(void) {
     while (pass > GC_PASS_PINS && now[pass] == was->passes[pass]) pass--;
     uint64_t traffic = own_traffic - (own_scans == was->scans ? was->traffic : 0);
     if (traffic > EIGS_HEAP_SCAN_INTERVAL) traffic = EIGS_HEAP_SCAN_INTERVAL;
-    return (EigsHeapRead){
+    EigsHeapRead read = {
         .scans = own_scans - was->scans, .traffic = EIGS_NARROW(int64_t, traffic),
-        .pins = now[GC_PASS_PINS] - was->passes[GC_PASS_PINS], .pass = pass,
-        .admissions = g_gc_val_admissions, .val_threshold = g_gc_val_threshold,
-        .env_threshold = g_gc_threshold};
+        .pins = now[GC_PASS_PINS] - was->passes[GC_PASS_PINS], .pass = pass};
+    if (!g_vm_multithreaded) {      /* else a worker that ends writes the first */
+        read.admissions = g_gc_val_admissions;
+        read.val_threshold = g_gc_val_threshold;
+        read.env_threshold = g_gc_threshold;
+    }
+    return read;
 }
 
 void eigs_heap_unit_read_end(int unit, size_t text_bytes) {
@@ -246,14 +250,14 @@ EigsHeapPause eigs_heap_unit_pause(void) {
     return was;
 }
 
-void eigs_heap_unit_resume(EigsHeapPause was) {
+void eigs_heap_unit_resume(const EigsHeapPause *was) {
     EigsThread *t = eigs_current;
-    t->heap_unit_open = was.open;
-    t->heap_unit_base = was.base;
-    t->heap_promised = was.promised;
-    t->heap_unit_pools = was.pools;
-    t->heap_read_start = was.read_start;
-    t->heap_unit_reserved += was.promised;
+    t->heap_unit_open = was->open;
+    t->heap_unit_base = was->base;
+    t->heap_promised = was->promised;
+    t->heap_unit_pools = was->pools;
+    t->heap_read_start = was->read_start;
+    t->heap_unit_reserved += was->promised;
 }
 
 /* The scope ends and the unit was not published, so its code never runs and

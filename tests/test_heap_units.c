@@ -109,7 +109,7 @@ static void *unit_thread(void *state) {
     inner = eigs_heap_unit_begin();
     free(xmalloc(1000));
     eigs_heap_unit_end(&inner);
-    eigs_heap_unit_resume(paused);
+    eigs_heap_unit_resume(&paused);
     eigs_current->front_end_depth--;
     own_exceeds = eigs_heap_exceeds_ex(0, 1);
     own_past = eigs_heap_past_hard_bound();
@@ -132,7 +132,7 @@ static void *unit_thread(void *state) {
     paused = eigs_heap_unit_pause();        /* to reclaim, say */
     free(xmalloc(MIB));
     reach(7); wait_for(8);
-    eigs_heap_unit_resume(paused);
+    eigs_heap_unit_resume(&paused);
     held = xmalloc(5 * MIB);
     reach(9); wait_for(10);
     free(held);
@@ -598,7 +598,7 @@ static void test_accounting(void) {
     int nested = eigs_heap_unit_begin();
     check(!eigs_heap_past_stop(8192), "a paused unit does not stop a small source that its provider evaluates");
     eigs_heap_unit_end(&nested);
-    eigs_heap_unit_resume(paused);
+    eigs_heap_unit_resume(&paused);
     free(native);
     reach(10); wait_for(11);
     check(!eigs_heap_past_stop(5 * MIB), "a copy that was not made is given back when its unit ends");
@@ -652,7 +652,7 @@ static void test_accounting(void) {
     val_decref(whole_number);
     nested = eigs_heap_unit_begin();
     eigs_heap_unit_end(&nested);
-    eigs_heap_unit_resume(paused);
+    eigs_heap_unit_resume(&paused);
     eigs_heap_unit_end(&unit);
     EigsNumberPools pools = eigs_number_pools();
     check(!pools.floats && !pools.ints, "a dropped unit leaves no number boxes in the pools");
@@ -741,10 +741,13 @@ static void *embed_thread(void *arg) {
      * not hide the reason. */
     if (eigs_eval_string("throw of \"older\"")) abort();
     file_refused = refused(eigs_eval_file("large.eigs"));
-    /* This source passes the stop level while it is parsed. */
-    char *list = long_list("", "1", 150000);
-    source_refused = refused(eigs_eval_string(list));
-    free(list);
+    /* The first passes the stop level while it is parsed, the second before. */
+    source_refused = 1;
+    for (size_t count = 50000; count <= 150000; count += 100000) {
+        char *list = long_list("", "1", count);
+        source_refused &= refused(eigs_eval_string(list));
+        free(list);
+    }
 
     /* As a loader does: reclaim before the text is read, then read it. */
     leave_cycles();
@@ -844,7 +847,7 @@ static void test_embedding(void) {
     check(file_makes_room, "released values are reclaimed before a file is refused");
     check(code_makes_room, "released values are reclaimed before compiled code is refused");
     check(file_refused, "a file past the stop level is refused before it is read");
-    check(source_refused, "an evaluation that is refused while it is parsed sets the error");
+    check(source_refused, "an evaluation refused by the tokenizer or the parser sets the error");
     check(keeps_error, "an evaluation that is rejected for another reason keeps that error");
     check(large_imports, "a module from a provider is compiled");
     check(vast_refused, "a provider's text past the stop level is refused before it is copied");

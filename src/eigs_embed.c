@@ -892,6 +892,6 @@ const char *eigs_source_lookup(const char *name) {
         t->heap_recovery = room;
     }
     g_parse_errors = errors;
-    eigs_heap_unit_resume(unit);
+    eigs_heap_unit_resume(&unit);
     return text;
 }

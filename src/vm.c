@@ -1261,7 +1261,7 @@ static int heap_reclaim(int pass) {
     if (g_vm_multithreaded || pass == GC_PASS_PINS) more = gc_retire_sole_pins();
     else if (pass == GC_PASS_CANDIDATES) gc_collect_value_candidates();
     else gc_collect_cycles();
-    eigs_heap_unit_resume(unit);
+    eigs_heap_unit_resume(&unit);
     return more;
 }
 
@@ -1290,7 +1290,7 @@ void vm_replay_heap_read(EigsHeapRead read) {
     while (collects && read.pins-- > 0 && heap_reclaim(GC_PASS_PINS)) {}
     if (collects && read.pass > GC_PASS_PINS) heap_reclaim(EIGS_NARROW(int, read.pass));
     eigs_heap_replay_scans(read.scans, read.traffic);
-    if (!collects || g_vm_multithreaded) return;    /* no collection starts by itself */
+    if (!collects || g_vm_multithreaded || !read.env_threshold) return;
     g_gc_val_admissions = EIGS_NARROW(int, read.admissions);
     g_gc_val_threshold = EIGS_NARROW(int, read.val_threshold);
     g_gc_threshold = EIGS_NARROW(int, read.env_threshold);

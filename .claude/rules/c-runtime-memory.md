@@ -39,7 +39,8 @@ iteration, or a collector that quietly stops working).
 - **Trace gating**: `g_trace_hist` (assignment history) and
   `g_trace_obs_hist` (observer snapshots) are compiler-set flags —
   recording is off unless the program contains a temporal query
-  (`prev of`, `at`, `state_at`) or `EIGS_TRACE` is set. Don't add always-on
+  (`prev of`, `at`, `state_at`). `EIGS_TRACE`, and a replay under
+  `EIGS_MAX_HEAP`, turn on the hook but keep no history. Don't add always-on
   per-assign work; it cost ~1/3 of dispatch-heavy runtime once before.
 - **No big by-value arrays/structs in recursive functions.** The C stack is
   a resource axis no hosted gate bounds (8 MiB + guard page hides it); the

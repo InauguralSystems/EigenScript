@@ -949,7 +949,8 @@ enum { GC_PASS_PINS, GC_PASS_CANDIDATES, GC_PASS_ALL };
 typedef struct { int64_t passes[GC_PASS_ALL + 1], scans; uint64_t traffic; } EigsGcWork;
 /* What reading a module did to it, as the tape says it: that thread's scans and
  * bytes, its passes over pins, its most thorough other pass, if any, and after
- * them the counts that bring the next collection. */
+ * them the counts that bring the next collection (0 while workers run: none
+ * starts by itself then). */
 typedef struct {
     int64_t scans, traffic, pins, pass, admissions, val_threshold, env_threshold;
 } EigsHeapRead;
@@ -2014,7 +2015,7 @@ typedef struct {
     EigsGcWork read_start;
 } EigsHeapPause;
 EigsHeapPause eigs_heap_unit_pause(void);
-void eigs_heap_unit_resume(EigsHeapPause was);
+void eigs_heap_unit_resume(const EigsHeapPause *was);
 int64_t eigs_heap_recovery_bytes(void);
 void eigs_heap_restore_recovery(uint64_t room);
 #define EIGS_HEAP_SCAN_INTERVAL (4u * 1024 * 1024)

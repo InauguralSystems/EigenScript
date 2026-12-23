@@ -453,9 +453,9 @@ import roomy
     note = re.search(rb'^N 0 import_source=.*roomy\.eigs", 7, (1, 0, 0, 2, \d+, \d+, \d+)\]$', whole, re.M)
     if not note:
         raise AssertionError(("this import must scan", whole[-2000:]))
-    good, count = note[1].decode().split(", "), (1 << 31) - 1
+    good, int_max = note[1].decode().split(", "), (1 << 31) - 1
     damaged = [good[:1], good[:6], good + ["0"], ["1.5"] + good[1:], ['"1"'] + good[1:]]
-    for at, most in enumerate(((1 << 63) - 2, 4 * MIB, None, 2, count, count, count)):
+    for at, most in enumerate(((1 << 63) - 2, 4 * MIB, None, 2, int_max, int_max, int_max)):
         for bad in ("-1", "null") + ((str(most + 1),) if most else ()):
             damaged.append(good[:at] + [bad] + good[at + 1:])
     for bad in map(", ".join, damaged):
