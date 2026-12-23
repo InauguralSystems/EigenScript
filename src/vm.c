@@ -1268,7 +1268,7 @@ static void heap_reclaim(int scan) {
  * retained graph. Always scan before the first spawn (the last chance
  * before MT), otherwise amortize those walks over allocation traffic. */
 int vm_heap_exceeds_after_collect(size_t bytes, int use_room) {
-    if (g_gc_enabled && !g_in_gc)
+    if (g_gc_enabled && !g_in_gc && !eigs_read_reclaimed())
         heap_reclaim(!g_vm_multithreaded && eigs_heap_collection_due());
     return eigs_heap_exceeds_ex(bytes, use_room);
 }

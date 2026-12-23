@@ -3641,8 +3641,7 @@ int trace_source_record(const char *kind, const char *source, size_t size,
                  kind, size, TRACE_SOURCE_MAX);
         error = message;
     }
-    int reclaimed = eigs_current && eigs_current->heap_unit_open == HEAP_UNIT_READING &&
-                    eigs_current->heap_read_reclaimed;
+    int reclaimed = eigs_current && eigs_read_reclaimed();
     int64_t scans = 0, traffic = 0;
     if (reclaimed) eigs_heap_scan_state(&scans, &traffic);
     TapeField fields[] = {

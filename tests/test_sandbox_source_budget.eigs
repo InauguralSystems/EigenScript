@@ -63,4 +63,10 @@ assert_eq of [shadow.result, [9, 5], "local shadowing"]
 fib is sandbox_run of ["define fib(n) as:\n    if n < 2:\n        return n\n    return (fib of [n - 1]) + (fib of [n - 2])\nreturn fib of 10"]
 assert_eq of [fib.result, 55, "single argument lists"]
 
+# With too many constants, the index of `last` is a placeholder that points at a
+# number. The source must be reported, not searched for temporal reads.
+numbers is join of [[str of (i + 0.5) for i in range of 65540], "\n"]
+crowded is sandbox_run of [numbers + "\nlast\n", 1000, 100000000, 10000]
+assert_eq of [crowded.error.kind, "parse", "too many constants are a parse error"]
+
 test_summary of null

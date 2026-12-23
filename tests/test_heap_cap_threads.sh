@@ -572,9 +572,9 @@ EIGS
 check "growth beside a large compile ends at limit + 16 MiB" $((32 * MIB)) $((32 * MIB)) $((56 * MIB)) \
     done bound.eigs
 
-# A manifest that fits is decoded in proportion to its size, on a worker too:
-# this takes a fraction of a second, and minutes if each name is looked up in a
-# list of the objects before it.
+# The objects in a manifest are decoded in proportion to their number, on a
+# worker too: this takes a fraction of a second, and minutes if each name is
+# looked up in a list of the objects before it.
 cat > "$d/package.eigs" <<'EIGS'
 define load(arg) as:
     import wide

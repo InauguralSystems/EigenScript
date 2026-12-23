@@ -4198,7 +4198,9 @@ Value* builtin_sandbox_run(Value *arg) {
                 chunk = compile_ast(ast, sbox, source ? source : "", "<sandbox>");
             free_tokenlist(&tl);
             free_ast(ast);
-            int temporal = chunk && chunk_reads_shared_temporal(chunk);
+            /* Only accepted code can be scanned: in a chunk with errors, a
+             * name's index can be a placeholder (check_const_index). */
+            int temporal = chunk && !g_parse_errors && chunk_reads_shared_temporal(chunk);
             /* The source has used what it did of its budget: publishing can
              * collect, and a poll after it would measure other threads. */
             eigs_current->compile_remaining = 0;

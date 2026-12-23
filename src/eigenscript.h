@@ -1985,6 +1985,11 @@ void eigs_heap_unit_read_end(int unit, size_t text_bytes);
 static inline int eigs_reads_manifest(void) {
     return eigs_current->front_end_depth && eigs_current->heap_unit_open == HEAP_UNIT_READING;
 }
+/* Whether the read in progress has reclaimed released values: once at most,
+ * since its record on the tape says only whether to reclaim. */
+static inline int eigs_read_reclaimed(void) {
+    return eigs_current->heap_unit_open == HEAP_UNIT_READING && eigs_current->heap_read_reclaimed;
+}
 /* From pause to resume, what the thread requests and releases is ordinary
  * storage, and it can open another unit. What the paused unit holds is still
  * left out on other threads. */

@@ -398,8 +398,9 @@ static char *assignments(int count) {
 
 static int run_exceeds = -1, provided, evaluations, file_runs, file_makes_room, file_refused;
 static int code_makes_room, source_refused, keeps_error, large_imports, vast_refused, threaded_calls;
-static const char *large_text;
+static const char *large_text, *nested;
 static char *vast_text;
+static int nested_refusals, nested_grows = 1;
 
 /* Called by the evaluated code, so while it runs. */
 static EigsValue *hold(EigsValue *arg) {
@@ -437,6 +438,11 @@ static const char *provide(const char *name, void *state) {
         if (threaded_calls++ == 0 &&
             (pthread_create(&thread, NULL, asking_thread, state) != 0 ||
              pthread_join(thread, NULL) != 0)) abort();
+        return "answer is 42\n";
+    }
+    if (strcmp(name, "nested") == 0) {
+        nested_refusals += refused(eigs_eval_string(nested));
+        nested_grows &= !eigs_front_end_copy_refused(4 * LIMIT);
         return "answer is 42\n";
     }
     if (strcmp(name, "large") == 0) return large_text;
@@ -578,6 +584,20 @@ static void *embed_thread(void *arg) {
     return NULL;
 }
 
+/* A source that imports a module, for which its provider evaluates `code`:
+ * 1 if it runs, -1 if it is refused with `limit`, 0 if it is rejected. */
+static int importer_runs(const char *before, const char *code, const char *after) {
+    size_t size = strlen(before) + strlen(after) + 32;
+    char *importer = malloc(size);
+    if (!importer) abort();
+    snprintf(importer, size, "%simport nested\n%s", before, after);
+    nested = code;
+    EigsValue *value = eigs_eval_string(importer);
+    free(importer);
+    nested_grows &= !eigs_front_end_copy_refused(4 * LIMIT);
+    return value ? 1 - refused(value) : -refused(value);
+}
+
 static void test_embedding(void) {
     char *source = assignments(6000);       /* peaks at about 5.7 MB to compile */
     EigsState *state = eigs_open();
@@ -628,9 +648,22 @@ static void test_embedding(void) {
     if (value) eigs_value_release(value);
     check(value && threaded_calls == 2, "a provider is asked while its importer compiles, and when it runs");
     check(asked == 0, "a source whose provider is asked does not refuse a thread that attaches");
+    free(importing);
+
+    /* Neither code decides whether the other runs. */
+    check(importer_runs("", "x is (", "nested.answer\n") == 1,
+          "a source runs whose provider evaluates one with a syntax error");
+    check(importer_runs("", "1 + 1", "break\n") == 0,
+          "a source with an error does not run after its provider evaluates a good one");
+    check(importer_runs(source, "1 + 1", "") == 1 && nested_refusals == 1,
+          "a source runs that leaves no room for what its provider evaluates");
+    char *refused_source = assignments(12000);  /* stops while it is compiled */
+    check(importer_runs("", "1 + 1", refused_source) == -1,
+          "a source that does not fit raises `limit` after its provider evaluates another");
+    check(nested_grows, "what a provider runs, and what follows, is not front-end work");
+    free(refused_source);
     eigs_set_source_provider(NULL, NULL);
     eigs_close(state);
-    free(importing);
     free(source);
 }
 

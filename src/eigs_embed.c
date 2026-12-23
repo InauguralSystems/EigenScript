@@ -864,10 +864,18 @@ void eigs_set_source_provider(EigsSourceProvider fn, void *userdata) {
  * (freestanding) the filesystem resolution chain. */
 const char *eigs_source_lookup(const char *name) {
     if (!g_source_provider || !name) return 0;
-    /* #3182: the callers hold a source unit open, and the provider is host
-     * code that can run programs. What those keep is ordinary storage. */
+    /* #3182: the callers hold a source unit open, and may be compiling. The
+     * provider is host code that can run programs. What those keep is ordinary
+     * storage, and their front-end errors and stops are not the importer's:
+     * left behind, they rejected a good source, or ran a rejected one. */
+    EigsThread *t = eigs_current;
     EigsHeapPause unit = eigs_heap_unit_pause();
+    int depth = t->front_end_depth, stop = t->compile_heap_stop, errors = g_parse_errors;
+    t->front_end_depth = t->compile_heap_stop = 0;
     const char *text = g_source_provider(name, g_source_provider_ud);
+    t->front_end_depth = depth;
+    t->compile_heap_stop = stop;
+    g_parse_errors = errors;
     eigs_heap_unit_resume(unit);
     return text;
 }

@@ -3,6 +3,7 @@ import json
 import os
 from collections import Counter
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -411,6 +412,53 @@ try:
 catch e:
     print of e.kind
 ''', (site, size), cap), (cap - held) // 2, cap - held, ends)
+    # The program lets go of a long chain, and one reclaim frees only a part of it.
+    # This import could reclaim twice, for its manifest and then for its text, but
+    # the record says only that it did. The replay would keep more than that.
+    (packages / "asks").mkdir()
+    (packages / "asks" / "eigs.json").write_text(json.dumps(
+        {"name": "asks", "a": "d" * 1000000, "b": "d" * 1000000, "c": "d" * 400000}))
+    (packages / "asks" / "asks.eigs").write_text("#" * 2900000 + "\nx is 1\n")
+    turning_point(lambda pad: recorded(f'''chain is null
+i is 0
+loop while i < 72:
+    chain is [chain, byte_buffer of 100000]
+    i is i + 1
+try:
+    big is buffer of 4000000
+catch e:
+    big is null
+node is chain
+loop while node != null:
+    node is node[0]
+chain is null
+pad is byte_buffer of {pad}
+try:
+    import asks
+    print of "loaded"
+catch e:
+    print of e.kind
+''', ("import asks", pad), 8 * MIB), 0, 600000, (b"loaded\n", b"limit\n"))
+    # The two integers of such a record are checked before they are used.
+    recorded('''define leave(n) as:
+    loop while n > 0:
+        local ring is {"pad": buffer of 32768}
+        ring.self is ring
+        n is n - 1
+leave of 14
+import roomy
+''', "a record to damage")
+    whole = tape.read_bytes()
+    note = re.search(rb'^N 0 import_source=.*roomy\.eigs", 7(, \d+, \d+)\]$', whole, re.M)
+    if not note:
+        raise AssertionError(("this import must reclaim", whole[-2000:]))
+    for bad in (", 1", ", 1, 0, 0", ", -1, 0", ", 1, -1", f", {(1 << 63) - 1}, 0", f", 1, {4 * MIB + 1}",
+                ", 1.5, 0", ", 1, null"):
+        tape.write_bytes(whole[:note.start(1)] + bad.encode() + whole[note.end(1):])
+        run = subprocess.run([binary, "test.eigs"], cwd=bare, timeout=60, capture_output=True,
+                             env={**env, "EIGS_MAX_HEAP": str(4 * MIB), "EIGS_REPLAY": str(tape)})
+        if run.returncode == 0 or b"import_source: malformed source record" not in run.stderr:
+            raise AssertionError(("a damaged record must be refused", bad, run.returncode, run.stderr[-500:]))
     # What was reclaimed before is not a matter of the module's record.
     recorded("try:\n    big is buffer of 4000000\ncatch e:\n    import m3000\n", "reclaimed before")
     records = [line for line in tape.read_bytes().splitlines() if line.startswith(b"N 0 import_source=")]
