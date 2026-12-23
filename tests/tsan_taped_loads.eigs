@@ -1,0 +1,24 @@
+# #3182: loads that are recorded under a heap cap, beside workers that end.
+# Such a worker hands its state the values that wait for the collector, and
+# each load says on the tape what it did to the collector. tests/test_tsan.sh
+# sets the cap and the tape, and replays the tape.
+define ends(n) as:
+    local made is [n]
+    local also is made
+    also is null
+    return n
+define loads(n) as:
+    loop while n > 0:
+        import modlive_constant
+        load_file of "modlive_constant.eigs"
+        n is n - 1
+    return 0
+loaders is [spawn of [loads, 500], spawn of [loads, 500]]
+sum is 0
+loop while sum < 200:
+    local jobs is [spawn of [ends, i] for i in range of 4]
+    for job in jobs:
+        sum is sum + (thread_join of job)
+for loader in loaders:
+    sum is sum + (thread_join of loader)
+print of sum

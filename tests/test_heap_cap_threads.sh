@@ -682,38 +682,6 @@ check "code rejected for another reason near the limit" $((4 * MIB)) $((4 * MIB)
     "$(printf '%s\n' io io 'sandbox source cannot access temporal history' \
         'source compile budget exceeded (max_bytes=8216576)')" rejected.eigs
 
-# The tape says what an import did to the collector, to which a worker that ends
-# hands what it leaves. The import must not read counts that the worker is
-# writing: a TSan build reports it.
-echo 'x is 1' > "$d/tiny.eigs"
-cat > "$d/ends.eigs" <<'EIGS'
-define ends(n) as:
-    local made is [n]
-    local also is made
-    also is null
-    return n
-define imports(n) as:
-    loop while n > 0:
-        import tiny
-        n is n - 1
-    return 0
-readers is [spawn of [imports, 500], spawn of [imports, 500]]
-sum is 0
-loop while sum < 200:
-    local jobs is [spawn of [ends, i] for i in range of 4]
-    for job in jobs:
-        sum is sum + (thread_join of job)
-for reader in readers:
-    sum is sum + (thread_join of reader)
-print of sum
-EIGS
-export EIGS_TRACE="$d/ends.tape"
-check "recorded imports beside workers that end" $((32 * MIB)) 0 $((32 * MIB)) 204 ends.eigs
-unset EIGS_TRACE
-export EIGS_REPLAY="$d/ends.tape" EIGS_REPLAY_STRICT=1
-check "the same imports from the tape" $((32 * MIB)) 0 $((32 * MIB)) 204 ends.eigs
-unset EIGS_REPLAY EIGS_REPLAY_STRICT
-
 # None of this exempts a thread's own growth. A list grown inside a try is
 # refused at the limit, and sixteen workers keeping small evals open must not
 # let it grow further than it could alone (within 2%). Everything held then is
