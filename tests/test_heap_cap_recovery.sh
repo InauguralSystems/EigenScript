@@ -522,6 +522,36 @@ if [ "$rc" -ne 0 ] || [ "$out" != $'limit\nafter' ]; then
     fail=1
 fi
 
+# #3182: sandbox_run copies the shared lists of this descriptor out to more
+# than 8 MiB past the limit, then refuses it. A collection can start there and
+# decline its first table, which used to end the process with status 71. The
+# dropped copies need no scan: left in the candidate buffer, they raised the
+# handler again.
+cat > "$d/gcfirst.eigs" <<'EIGS'
+part is [1]
+for i in range of 4:
+    part is [part, part, part, part, part, part, part, part, part, part]
+child is [[0, 0, 0, 40], [part]]
+children is []
+for i in range of 8:
+    append of [children, child]
+try:
+    r is sandbox_run of [[1, [0, 0, 0, 40], [0], children], 100000, 1000000]
+    print of r
+catch e:
+    print of e.kind
+print of "after"
+EIGS
+for cap in 2097152 2621440 3145728; do
+    out=$(EIGS_MAX_HEAP=$cap "$bin" "$d/gcfirst.eigs" 2>&1)
+    rc=$?
+    sanitizer_check "$out" "collection past the hard bound, cap $cap"
+    if [ "$rc" -ne 0 ] || [ "$out" != $'limit\nafter' ]; then
+        printf 'FAIL: collection past the hard bound, cap %d (rc=%d)\n%s\n' "$cap" "$rc" "$out"
+        fail=1
+    fi
+done
+
 # #3145: native ops whose allocations pass the hard bound but stay within
 # limit + 16 MiB. Each made its copy without charging it first and exited
 # with status 71 inside the try; each finishes now and the try catches

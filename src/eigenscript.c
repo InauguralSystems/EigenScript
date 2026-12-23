@@ -7625,11 +7625,14 @@ static void gc_drain_value_candidates(int include_captured_envs) {
      * alongside the captured-env registry. */
     int completed = gc_collect_impl(g_gc_val_buf, g_gc_val_count, include_captured_envs, 1);
     /* #3145: a collection that declined its tables at the heap cap broke no
-     * cycle. Keep every candidate buffered (flag and pin) so a later pass,
+     * cycle. Keep the candidates buffered (flag and pin) so a later pass,
      * after the program releases memory, can still reclaim them; start a
-     * new admission epoch so the next attempt waits for a threshold. */
+     * new admission epoch so the next attempt waits for a threshold. #3182:
+     * those that only their pin holds need no pass. Kept as well, they could
+     * leave a handler past the hard bound, where it is raised again. */
     if (!completed && g_gc_declined) {
         g_gc_val_admissions = 0;
+        gc_retire_sole_pins();
         return;
     }
     /* Drain the buffer: clear the buffered flags, then drop each pin. The
