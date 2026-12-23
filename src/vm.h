@@ -235,6 +235,15 @@ typedef struct {
     char *name;
 } EigsMemberCall;
 
+/* A compiler-verified recurrence. No AST, Value or environment is retained.
+ * weight[0] multiplies the immediately preceding result. */
+typedef struct {
+    int order;
+    int seed[4], weight[4];
+    int bias, slope;
+    uint64_t calls, steps;
+} RecurrencePlan;
+
 typedef struct EigsChunk {
     /* Lifetime: 1 creator ref (compile_ast caller, or the parent chunk's
      * functions[] slot for nested chunks) + 1 per live VAL_FN pointing at
@@ -277,6 +286,10 @@ typedef struct EigsChunk {
                                  * chunk. */
     int      const_dedup_cap;   /* power of two; 0 until first NUM/STR add */
 
+    int      cur_col;           /* compile-time cursor: column stamped into
+                                 * cols[] by chunk_emit; maintained by
+                                 * compile_node's save/set/restore. */
+
     int     *lines;             /* line number per bytecode offset */
     int      lines_len;
     int      lines_cap;
@@ -289,9 +302,7 @@ typedef struct EigsChunk {
      * field produced it once the arguments have been evaluated. */
     EigsMemberCall *member_calls;
     int member_call_count, member_call_cap;
-    int      cur_col;           /* compile-time cursor: column stamped into
-                                 * cols[] by chunk_emit; maintained by
-                                 * compile_node's save/set/restore. */
+    RecurrencePlan *recurrence; /* owned, null unless verified (#3240) */
     EigsSrcBuf *src;            /* #407: source text for caret excerpts;
                                  * shared across the unit's chunks. May be
                                  * NULL (no caret printed then). */

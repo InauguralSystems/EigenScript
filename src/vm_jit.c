@@ -568,6 +568,8 @@ int jit_helper_call(EigsChunk *caller_chunk, int argc, int resume_off) {
         if (fn_val->type != VAL_FN || fn_val->data.fn.body_count != -1)
             return 1;
         EigsChunk *fn_chunk = (EigsChunk *)fn_val->data.fn.body;
+        if (__builtin_expect(fn_chunk->recurrence != NULL, 0) &&
+            vm_try_recurrence(fn_chunk, fn_val, argc)) return 0;
         /* #366: frameless leaf-accessor fast path — same contract as
          * return 0 (args+fn consumed, result pushed). Bail falls through
          * to the thunk path / interpreter re-execution. */
