@@ -413,13 +413,13 @@ catch e:
     print of e.kind
 ''', (site, size), cap), (cap - held) // 2, cap - held, ends)
     # The program lets go of a long chain, and one reclaim frees only a part of it.
-    # This import could reclaim twice, for its manifest and then for its text, but
-    # the record says only that it did. The replay would keep more than that.
+    # This import reclaims twice, for its manifest and then for its text. Had the
+    # replay done so once, its module would not fit.
     (packages / "asks").mkdir()
     (packages / "asks" / "eigs.json").write_text(json.dumps(
         {"name": "asks", "a": "d" * 1000000, "b": "d" * 1000000, "c": "d" * 400000}))
     (packages / "asks" / "asks.eigs").write_text("#" * 2900000 + "\nx is 1\n")
-    turning_point(lambda pad: recorded(f'''chain is null
+    turning_point(lambda size: recorded(f'''chain is null
 i is 0
 loop while i < 72:
     chain is [chain, byte_buffer of 100000]
@@ -432,14 +432,15 @@ node is chain
 loop while node != null:
     node is node[0]
 chain is null
-pad is byte_buffer of {pad}
+pad is byte_buffer of 600000
+import asks
 try:
-    import asks
-    print of "loaded"
+    last is byte_buffer of {size}
+    print of "fits"
 catch e:
     print of e.kind
-''', ("import asks", pad), 8 * MIB), 0, 600000, (b"loaded\n", b"limit\n"))
-    # The two integers of such a record are checked before they are used.
+''', ("import asks", size), 8 * MIB), MIB, 8 * MIB, (b"fits\n", b"limit\n"))
+    # The last four integers of such a record are checked before they are used.
     recorded('''define leave(n) as:
     loop while n > 0:
         local ring is {"pad": buffer of 32768}
@@ -449,11 +450,13 @@ leave of 14
 import roomy
 ''', "a record to damage")
     whole = tape.read_bytes()
-    note = re.search(rb'^N 0 import_source=.*roomy\.eigs", 7(, \d+, \d+)\]$', whole, re.M)
+    note = re.search(rb'^N 0 import_source=.*roomy\.eigs", 7(, 1, \d+, 3, 1)\]$', whole, re.M)
     if not note:
-        raise AssertionError(("this import must reclaim", whole[-2000:]))
-    for bad in (", 1", ", 1, 0, 0", ", -1, 0", ", 1, -1", f", {(1 << 63) - 1}, 0", f", 1, {4 * MIB + 1}",
-                ", 1.5, 0", ", 1, null"):
+        raise AssertionError(("this import must scan", whole[-2000:]))
+    for bad in (", 1", ", 1, 0", ", 1, 0, 3", ", 1, 0, 3, 1, 0", ", -1, 0, 3, 1", ", 1, -1, 3, 1",
+                f", {(1 << 63) - 1}, 0, 3, 1", f", 1, {4 * MIB + 1}, 3, 1", ", 1, 0, 4, 1", ", 1, 0, -1, 1",
+                ", 1, 0, 3, 0", ", 1, 0, 3, -1", ", 1, 0, 0, 1", ", 1.5, 0, 3, 1", ", 1, null, 3, 1",
+                ", 1, 0, null, 1", ', 1, 0, 3, "1"'):
         tape.write_bytes(whole[:note.start(1)] + bad.encode() + whole[note.end(1):])
         run = subprocess.run([binary, "test.eigs"], cwd=bare, timeout=60, capture_output=True,
                              env={**env, "EIGS_MAX_HEAP": str(4 * MIB), "EIGS_REPLAY": str(tape)})
@@ -462,7 +465,7 @@ import roomy
     # What was reclaimed before is not a matter of the module's record.
     recorded("try:\n    big is buffer of 4000000\ncatch e:\n    import m3000\n", "reclaimed before")
     records = [line for line in tape.read_bytes().splitlines() if line.startswith(b"N 0 import_source=")]
-    if len(records) != 1 or not records[0].endswith(b'm3000.eigs", 28890]'):
+    if len(records) != 1 or not re.search(rb'm3000\.eigs", 28890, 1, \d+, 0, 0\]$', records[0]):
         raise AssertionError(("a record must have only its own reclaim", records))
     # The size of a file that cannot be opened is asked about too, which
     # reclaims. Root can open it, and loads one more module.

@@ -62,7 +62,6 @@ static uint64_t heap_reserved;
 static uint64_t heap_units_live;
 static uint64_t heap_units_reserved;
 static uint64_t heap_traffic;
-static __thread uint64_t heap_requested;    /* on this thread, in any state */
 static uint64_t last_collection;
 static int64_t heap_scans;
 
@@ -192,7 +191,18 @@ static void heap_unit_close_locked(int *unit) {
 void eigs_heap_unit_read_begin(int unit) {
     if (!unit) return;
     eigs_current->heap_unit_open = HEAP_UNIT_READING;
-    eigs_current->heap_read_reclaimed = 0;
+    eigs_current->heap_read_passes = eigs_current->gc_passes;
+}
+
+/* What the read in progress did to the collector so far. A source provider's
+ * programs in this state count too. */
+EigsHeapRead eigs_heap_read_state(void) {
+    const int64_t *now = eigs_current->gc_passes.of, *was = eigs_current->heap_read_passes.of;
+    int pass = GC_PASS_ALL;
+    while (pass && now[pass] == was[pass]) pass--;
+    EigsHeapRead read = {.pass = pass, .times = now[pass] - was[pass]};
+    eigs_heap_scan_state(&read.scans, &read.traffic);
+    return read;
 }
 
 void eigs_heap_unit_read_end(int unit, size_t text_bytes) {
@@ -206,7 +216,7 @@ void eigs_heap_unit_read_end(int unit, size_t text_bytes) {
 EigsHeapPause eigs_heap_unit_pause(void) {
     EigsThread *t = eigs_current;
     EigsHeapPause was = {t->heap_unit_open, t->heap_unit_base, t->heap_promised,
-                         t->heap_unit_pools};
+                         t->heap_unit_pools, t->heap_read_passes};
     if (was.open) {
         /* A promised copy stays in flight in the sums, so other threads see it,
          * but nothing requested during the pause takes it. */
@@ -224,6 +234,7 @@ void eigs_heap_unit_resume(EigsHeapPause was) {
     t->heap_unit_base = was.base;
     t->heap_promised = was.promised;
     t->heap_unit_pools = was.pools;
+    t->heap_read_passes = was.read_passes;
     t->heap_unit_reserved += was.promised;
 }
 
@@ -457,11 +468,6 @@ int eigs_heap_collection_due(void) {
     return due;
 }
 
-/* Bytes that this OS thread has requested so far; 0 when uncapped. */
-uint64_t eigs_heap_requested(void) {
-    return heap_requested;
-}
-
 /* A failed native build can try growth repeatedly, even after setting
  * the error. Remember whether any attempt scanned, and the distance
  * from the last scan to the end of the build. Absolute traffic includes
@@ -554,7 +560,6 @@ static void alloc_stats_add_enabled(void *ptr, size_t size, size_t cumulative,
     int reading = eigs_current && eigs_current->heap_unit_open == HEAP_UNIT_READING;
     if (heap_limit) {
         heap_reserved_add_locked(-(uint64_t)reserved);
-        heap_requested += cumulative;
         if (!eigs_current || (!g_in_gc && !reading)) heap_traffic += cumulative;
     }
     if (!ptr) {

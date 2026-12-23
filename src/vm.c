@@ -1253,14 +1253,16 @@ void vm_heap_settle_catch(void) {
 }
 
 /* What the collector frees is the program's: an open source unit did not
- * request it, and other threads must see it go (#3182). */
-static void heap_reclaim(int scan) {
-    eigs_current->heap_read_reclaimed = 1;
+ * request it, and other threads must see it go (#3182). Returns whether the
+ * same pass can release more. */
+static int heap_reclaim(int pass) {
+    int more = 0;
     EigsHeapPause unit = eigs_heap_unit_pause();
-    if (g_vm_multithreaded) gc_collect_value_candidates();
-    else if (scan) gc_collect_cycles();
-    else gc_retire_sole_pins();
+    if (g_vm_multithreaded || pass == GC_PASS_PINS) more = gc_retire_sole_pins();
+    else if (pass == GC_PASS_CANDIDATES) gc_collect_value_candidates();
+    else gc_collect_cycles();
     eigs_heap_unit_resume(unit);
+    return more;
 }
 
 /* Release sole buffer pins on each refusal. A full graph walk also
@@ -1268,18 +1270,24 @@ static void heap_reclaim(int scan) {
  * retained graph. Always scan before the first spawn (the last chance
  * before MT), otherwise amortize those walks over allocation traffic. */
 int vm_heap_exceeds_after_collect(size_t bytes, int use_room) {
-    if (g_gc_enabled && !g_in_gc && !eigs_read_reclaimed())
-        heap_reclaim(!g_vm_multithreaded && eigs_heap_collection_due());
+    if (g_gc_enabled && !g_in_gc)
+        heap_reclaim(!g_vm_multithreaded && eigs_heap_collection_due() ? GC_PASS_ALL : GC_PASS_PINS);
     return eigs_heap_exceeds_ex(bytes, use_room);
 }
 
-/* Replay skips the partial result, and what an import or load_file read
- * besides the text. Its diagnostic allocations cannot tell us whether the
- * skipped growth collected cycles. A recording calls this too, for what a
- * source provider ran (eigs_source_lookup). */
+/* Replay skips the partial result. Its diagnostic allocations cannot
+ * tell us whether the skipped growth collected cycles. */
 void vm_replay_heap_refusal(int64_t scans, int64_t traffic) {
     int ran = eigs_heap_restore_scans(scans, traffic);
-    if (g_gc_enabled && !g_in_gc) heap_reclaim(ran);
+    if (g_gc_enabled && !g_in_gc) heap_reclaim(ran ? GC_PASS_ALL : GC_PASS_PINS);
+}
+
+/* Replay also skips what an import or load_file read besides the text, and
+ * the source provider. The tape says what they did to the collector. */
+void vm_replay_heap_read(EigsHeapRead read) {
+    eigs_heap_restore_scans(read.scans, read.traffic);
+    if (!g_gc_enabled || g_in_gc) return;
+    while (read.times-- > 0 && heap_reclaim(EIGS_NARROW(int, read.pass))) {}
 }
 
 /* A front end stopped at the heap cap (eigs_heap_compile_stop). The
@@ -1321,6 +1329,12 @@ int vm_heap_text_past_stop(size_t bytes) {
 /* Raise `limit` for a module whose text does not fit, and tape the raise as
  * the outcome of `record`: replay has no text to refuse. */
 void vm_heap_refuse_text(const char *record) {
+    /* A source provider can have left an error. The import still has this one
+     * outcome, and a tape can hold it only as the `limit` that it raises. */
+    if (g_has_error) {
+        g_has_error = 0;
+        eigs_clear_error_value();
+    }
     vm_heap_compile_refused();
     if (__builtin_expect(g_trace_enabled, 0)) trace_nondet_value(record, NULL);
 }

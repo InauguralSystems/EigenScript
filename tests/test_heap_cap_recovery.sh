@@ -552,6 +552,32 @@ for cap in 2097152 2621440 3145728; do
     fi
 done
 
+# #3182: the same in a plain loop. The collector's tables for the 150,000 lists
+# that stay do not fit, and the temporary lists that the loop releases were
+# kept with them: it ran at a cap of 42 MB and was refused at these two.
+cat > "$d/temporaries.eigs" <<'EIGS'
+table is []
+for i in range of 150:
+    append of [table, [[j] for j in range of 1000]]
+total is 0
+k is 0
+loop while k < 200000:
+    pair is [k, [k]]
+    first is pair[1]
+    total is total + first[0]
+    k is k + 1
+print of total
+EIGS
+for cap in 44000000 56000000; do
+    out=$(EIGS_MAX_HEAP=$cap "$bin" "$d/temporaries.eigs" 2>&1)
+    rc=$?
+    sanitizer_check "$out" "temporary lists beside many that stay, cap $cap"
+    if [ "$rc" -ne 0 ] || [ "$out" != 19999900000 ]; then
+        printf 'FAIL: temporary lists beside many that stay, cap %d (rc=%d)\n%s\n' "$cap" "$rc" "$out"
+        fail=1
+    fi
+done
+
 # #3145: native ops whose allocations pass the hard bound but stay within
 # limit + 16 MiB. Each made its copy without charging it first and exited
 # with status 71 inside the try; each finishes now and the try catches

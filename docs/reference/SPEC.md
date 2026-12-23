@@ -181,8 +181,7 @@ uses the first recorded key even when a valid override is present. Never set a f
   retained values in the handler. Before refusing growth, the runtime drops
   sole pins on released values and rechecks the charge. In single-threaded
   execution the first refusal also scans for cycles. Further refusal-driven
-  scans require another 4 MiB of process allocation outside collection, or
-  an import whose source provider (an embedding host's) ran code.
+  scans require another 4 MiB of process allocation outside collection.
   The first `spawn` collects before workers start, while a full scan is safe.
   After a cap error the raising thread checks against the limit plus
   128 KiB. Each further raise during unwinding adds 64 KiB up to a total

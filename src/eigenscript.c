@@ -7635,6 +7635,7 @@ static void gc_drain_value_candidates(int include_captured_envs) {
         gc_retire_sole_pins();
         return;
     }
+    eigs_current->gc_passes.of[include_captured_envs ? GC_PASS_ALL : GC_PASS_CANDIDATES]++;
     /* Drain the buffer: clear the buffered flags, then drop each pin. The
      * collection has already broken any garbage cycle's internal edges, so the
      * final pin drop frees the garbage; live candidates keep their other refs.
@@ -7665,12 +7666,15 @@ void gc_collect_cycles(void) {
  * may append new candidates. Only the owning thread can scan its pins.
  * Retiring a parent can leave an already visited child as a sole pin, so
  * rescan while a pass retires something. Each further pass peels one
- * level of such a chain; the amortized full scan covers deeper ones. */
-void gc_retire_sole_pins(void) {
+ * level of such a chain; the amortized full scan covers deeper ones.
+ * Returns whether the last pass retired something. */
+int gc_retire_sole_pins(void) {
     int mt = g_vm_multithreaded;
     GcValueRoots *roots = mt ? &eigs_current->mt_roots : &eigs_current->state->gc_roots;
-    if (roots->culling) return;
-    for (int pass = 0, retired = 1; retired && pass < 8; pass++) {
+    if (roots->culling) return 0;
+    eigs_current->gc_passes.of[GC_PASS_PINS]++;
+    int retired = 1;
+    for (int pass = 0; retired && pass < 8; pass++) {
         retired = 0;
         for (int i = roots->count - 1; i >= 0; i--) {
             if (i >= roots->count) continue;
@@ -7679,6 +7683,7 @@ void gc_retire_sole_pins(void) {
             if (i >= roots->count || roots->items[i] != v) retired = 1;
         }
     }
+    return retired;
 }
 
 void gc_collect_value_candidates(void) {

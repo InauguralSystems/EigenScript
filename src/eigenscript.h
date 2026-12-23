@@ -940,6 +940,14 @@ typedef struct {
 #define ENV_NAME_INTERN_BUCKETS   4096
 /* How many dead number boxes a thread's freelists hold for reuse. */
 typedef struct { int floats, ints; } EigsNumberPools;
+/* What a collector pass does: release values that only the collector's own pins
+ * hold, also break the cycles that its candidates reach, or break all cycles.
+ * Only the first can leave something for its like, the rest of a long chain. */
+enum { GC_PASS_PINS = 1, GC_PASS_CANDIDATES, GC_PASS_ALL };
+typedef struct { int64_t of[GC_PASS_ALL + 1]; } EigsGcPasses;
+/* #3182: what reading a module did to the collector: the scan state after it
+ * (eigs_heap_scan_state), the most thorough pass, if any, and how often. */
+typedef struct { int64_t scans, traffic, pass, times; } EigsHeapRead;
 
 typedef struct EnvNameIntern {
     char                 *name;
@@ -1483,8 +1491,8 @@ struct EigsThread {
     /* #3182: a cap error was raised since this thread's last `try` and last
      * outermost run (eigs_heap_exceeds_ex). */
     int                  heap_caught;
-    /* #3182: released values were reclaimed since eigs_heap_unit_read_begin. */
-    int                  heap_read_reclaimed;
+    EigsGcPasses         gc_passes;         /* on this thread, by kind */
+    EigsGcPasses         heap_read_passes;  /* #3182: before the read in progress */
     /* Nonzero inside tokenize/parse/compile_ast. There a request past the
      * hard heap bound stops the front end instead of exiting (alloc.c). */
     int                  front_end_depth;
@@ -1981,18 +1989,15 @@ void vm_heap_unit_publish(int *unit);
  * for cycles closer or withdraws a handler's room, so a recording and its
  * replay still refuse and reclaim at the same points. The end counts the text
  * itself. What a host's source provider runs or keeps in between is ordinary
- * storage that a replay does not have. */
+ * storage, which a replay does not have: the tape says only what that did to
+ * the collector (eigs_heap_read_state). */
 void eigs_heap_unit_read_begin(int unit);
 void eigs_heap_unit_read_end(int unit, size_t text_bytes);
 /* Within that, a package's manifest is read and decoded as front-end work. */
 static inline int eigs_reads_manifest(void) {
     return eigs_current->front_end_depth && eigs_current->heap_unit_open == HEAP_UNIT_READING;
 }
-/* Whether the read in progress has reclaimed released values: once at most,
- * since its record on the tape says only whether to reclaim. */
-static inline int eigs_read_reclaimed(void) {
-    return eigs_current->heap_unit_open == HEAP_UNIT_READING && eigs_current->heap_read_reclaimed;
-}
+EigsHeapRead eigs_heap_read_state(void);
 /* From pause to resume, what the thread requests and releases is ordinary
  * storage, and it can open another unit. What the paused unit holds is still
  * left out on other threads. */
@@ -2001,6 +2006,7 @@ typedef struct {
     uint64_t base;
     uint64_t promised;
     EigsNumberPools pools;
+    EigsGcPasses read_passes;
 } EigsHeapPause;
 EigsHeapPause eigs_heap_unit_pause(void);
 void eigs_heap_unit_resume(EigsHeapPause was);
@@ -2008,11 +2014,11 @@ int64_t eigs_heap_recovery_bytes(void);
 void eigs_heap_restore_recovery(uint64_t room);
 #define EIGS_HEAP_SCAN_INTERVAL (4u * 1024 * 1024)
 int eigs_heap_collection_due(void);
-uint64_t eigs_heap_requested(void);
 void eigs_heap_scan_state(int64_t *scans, int64_t *traffic);
 int eigs_heap_restore_scans(int64_t scans, int64_t traffic);
 void vm_replay_heap_refusal(int64_t scans, int64_t traffic);
-void gc_retire_sole_pins(void);
+void vm_replay_heap_read(EigsHeapRead read);
+int gc_retire_sole_pins(void);
 int eigs_heap_capped(void);
 int vm_heap_exceeds_after_collect(size_t bytes, int use_room);
 int vm_heap_pending_raises(void);

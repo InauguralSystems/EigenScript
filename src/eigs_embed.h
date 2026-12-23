@@ -416,9 +416,12 @@ int eigs_register_function_live(const char *name, EigsHostFn fn);
  * asked when an import runs, except in a replay. An isolated evaluation
  * can also ask it earlier, while the importer compiles, so do not count
  * the calls. It may evaluate source itself. Clear an error that this
- * leaves (eigs_clear_error), or the import fails with it. After such code
- * has run in an isolated evaluation, only a source that reads the observer
- * can import a module that does. Pass fn=NULL to unregister. */
+ * leaves (eigs_clear_error): it fails the import or, while the importer
+ * compiles, the whole evaluation. If evaluations are isolated, call
+ * eigs_obs_enable before each one here, or observer recording can end for
+ * the importer (#3259). In a recorded run, start no task or worker here: a
+ * replay gives what those read to the program (#3260). Pass fn=NULL to
+ * unregister. */
 typedef const char *(*EigsSourceProvider)(const char *name, void *userdata);
 void eigs_set_source_provider(EigsSourceProvider fn, void *userdata);
 
