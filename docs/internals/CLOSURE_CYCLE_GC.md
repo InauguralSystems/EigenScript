@@ -174,11 +174,12 @@ as a force-destroy escape hatch (no current callers in main).
   that count to the state when it flushes its buffer.
 
   One inspection and constant-size array edits do **not** bound destruction
-  time, C-stack use, or pending heap: a pin release may recursively destroy
-  a large ownership subtree, and a candidate can become pin-only after its
-  cursor visit. Without new admissions, existing explicit/lifecycle/exit
-  collection remains the reclamation endpoint. No per-Value index or new
-  owning edge is added; the full collector's edge accounting is unchanged.
+  time or pending heap: a pin release may destroy a large ownership subtree
+  (`free_value` bounds the C stack for nested containers), and a candidate
+  can become pin-only after its cursor visit. Without new admissions,
+  existing explicit/lifecycle/exit collection remains the reclamation
+  endpoint. No per-Value index or new owning edge is added; the full
+  collector's edge accounting is unchanged.
 - **Exit.** `gc_collect_at_exit(global)` (main.c, both REPL and script
   paths): flush the value-candidate buffer first (`gc_collect_cycles`), then
   snapshot the global scope's container values with one pinning ref apiece,

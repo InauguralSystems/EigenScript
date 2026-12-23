@@ -4248,7 +4248,8 @@ static void obs_gate_resolve_static_loads(EigsChunk *chunk) {
      * src/lint_host.c documents "import and load_file are executed by the VM,
      * not resolved here, so lint still touches nothing but the file in front of
      * it"; a blind critic caught this pass making that false, and an editor
-     * stat/read/compiling a file's load targets on every keystroke with it. */
+     * stat/read/compiling a file's load targets on every keystroke with it.
+     * Nor must sandbox_run, whose text can load nothing. */
     if (!g_obs_gate_scan_enabled) return;
 
     if (g_obs_gate_depth >= OBS_GATE_MAX_DEPTH) { eigs_obs_enable_runtime(); return; }

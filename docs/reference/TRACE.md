@@ -1236,14 +1236,18 @@ in-run time travel.
   too would put a ring on every binding in the program — the whole-program
   over-arming #827 was filed about, reintroduced by the back door. Those
   forms are all line-keyed and answer fine from the pruned history.
-- Per-assign cost of the history: one cache line + a pointer compare,
+- Per-assign cost of the history: one cache line + a pointer compare
+  (for the thread's own copy of a name; others are looked up by text),
   plus the pop-while that retires the entries the new assignment kills
   (amortized O(1) — an entry is pushed once and popped once).
 - **The history is per-thread; the tape is per-process** (#739). The
   history table is keyed by *interned name pointer*, and the intern
   table lives on `EigsThread`, so two threads' `x` were never the same
   key — per-thread is the only scope on which the table is coherent,
-  and it needs no lock because only its owning thread touches it. It is
+  and it needs no lock because only its owning thread touches it. The
+  key is the thread's own copy of a name. A function from another thread,
+  or from a finished `sandbox_run`, has other copies, so its names are
+  found by their text. The table is
   released by `eigs_thread_detach` (and by `trace_shutdown` for the
   process owner's own thread, which must run before the global env dies
   — the slots it drops can reach the env).

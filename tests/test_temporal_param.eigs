@@ -2,8 +2,8 @@
 #
 # An interrogated PARAMETER was half slot, half name. Its writes went to the
 # frame slot (SET_LOCAL) like any slotted name, but (1) SET_LOCAL recorded
-# history under the chunk's strdup'd slot name -- a pointer the pointer-keyed
-# prev table never matches against a query's interned constant -- so the
+# history under the chunk's strdup'd slot name -- a pointer that the prev table,
+# then keyed by pointer, never matched to a query's interned constant -- so the
 # history was orphaned and `prev of t` after two rebinds answered null; and
 # (2) a `for` binder over the parameter was sent to a loop env because the
 # name was interrogated, while the body's reads stayed GET_LOCAL of the

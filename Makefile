@@ -414,6 +414,16 @@ $(HEAP_UNITS_TEST): tests/test_heap_units.c $(HEAP_UNITS_OBJ) $(wildcard $(SRC_D
 heap-units-test: $(HEAP_UNITS_TEST)
 	@echo "Heap source unit test built: $(HEAP_UNITS_TEST)"
 
+# What a sandbox run shares with the host functions that it calls.
+SANDBOX_HOST_VARIANT ?= release
+SANDBOX_HOST_TEST := build/$(SANDBOX_HOST_VARIANT)/test_sandbox_host
+SANDBOX_HOST_OBJ := $(filter-out build/$(SANDBOX_HOST_VARIANT)/main.o,$(OBJ_$(SANDBOX_HOST_VARIANT)))
+$(SANDBOX_HOST_TEST): tests/test_sandbox_host.c $(SANDBOX_HOST_OBJ) $(wildcard $(SRC_DIR)/*.h) Makefile VERSION tools/werror_flags.txt
+	$(CC) $(FLAGS_$(SANDBOX_HOST_VARIANT)) -I$(SRC_DIR) -o $@ $< $(SANDBOX_HOST_OBJ) $(LIBS_$(SANDBOX_HOST_VARIANT))
+.PHONY: sandbox-host-test
+sandbox-host-test: $(SANDBOX_HOST_TEST)
+	@echo "Sandbox host test built: $(SANDBOX_HOST_TEST)"
+
 # #1082: a builtin's line-0 raise with no live VM frame reports the trace stamp
 ERRLINE_TEST := build/release/test_error_line_fallback
 ERRLINE_TEST_OBJ := build/release/test_error_line_fallback.o

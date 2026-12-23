@@ -90,8 +90,8 @@ int main(void) {
     assert(state != NULL);
 
     /* A joined worker leaves this state in atomic-refcount mode. Reproduce
-     * that persistent condition directly: sandbox keys must still remain in
-     * their run-owned scope rather than entering the process-global table. */
+     * that persistent condition directly: sandbox keys must still belong to
+     * their dictionaries rather than entering the process-global table. */
     g_vm_multithreaded = 1;
     /* Warm the fixed allowlist and diagnostic-wrapper names that legitimately
      * acquire process lifetime in MT mode before measuring attacker keys. */
@@ -101,6 +101,7 @@ int main(void) {
     gc_collect_cycles();
     const size_t baseline = intern_count();
     const size_t sandbox_baseline = sandbox_only_intern_count();
+    const int table_users = eigs_current->intern_tbl->refcount;
     Value *escaped = NULL;
     char key[64];
 
@@ -140,10 +141,13 @@ int main(void) {
     fprintf(stderr,
             "sandbox intern growth: baseline=%zu retained=%zu sandbox_only=%zu\n",
             baseline, sandbox_retained, sandbox_prefix_retained);
-    /* `sandbox_retained` is the TOTAL table growth. The prefix count remains
-     * diagnostic-only so this gate cannot pass while another descriptor
-     * constant leaks under a different name. */
+    /* `sandbox_retained` is the TOTAL growth of this thread's names and of
+     * those that dictionaries own. The prefix count remains diagnostic-only so
+     * this gate cannot pass while another descriptor constant leaks under a
+     * different name. The names of a run are in a table of its own, which holds
+     * a reference to this thread's. */
     assert(sandbox_retained <= 8);
+    assert(eigs_current->intern_tbl->refcount <= table_users + 8);
 
     val_decref(escaped);
 

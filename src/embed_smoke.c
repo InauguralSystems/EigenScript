@@ -1161,9 +1161,8 @@ int main(void) {
      * Must stay ahead of the spawn tests below: `spawn` widens the armed set
      * to the wildcard (trace_arm_history_all_mt), which would mask the bug.
      *
-     * The name is one pointer used for both the record and the query — the
-     * prev-table is keyed by pointer identity, which is what "interned name"
-     * means at this seam, and what the AOT gets from C literal pooling. */
+     * The name is a C literal, as in AOT output, not the thread's own copy:
+     * the history finds it by its text. */
     {
         static const char *const NM = "aot_x";
         EigsSlot s, out;

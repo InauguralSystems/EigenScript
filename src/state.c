@@ -292,7 +292,7 @@ EigsThread *eigs_thread_attach(EigsState *st) {
     th->exit_scope = st->exit_scope;
     eigs_exit_scope_retain(th->exit_scope);
     pthread_mutex_unlock(&st->exit_mutex);
-    th->intern_tbl = env_intern_table_new();   /* #1065: thread's ref */
+    th->intern_tbl = env_intern_table_new(NULL);   /* #1065: thread's ref */
     pthread_mutex_lock(&g_attached_lock);
     while (g_single_thread_reserved) pthread_cond_wait(&g_attached_cond, &g_attached_lock);
     g_attached_threads_add(1);

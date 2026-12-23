@@ -474,6 +474,13 @@ static PrevEntry *prev_lookup_slot(PrevEntry *tab, int cap, const char *name) {
     return &tab[i];
 }
 
+/* The name can come from a table that goes before the history does: that of
+ * another thread or of a sandbox run. So the history has this thread's copy. */
+static PrevEntry *prev_entry(const char *name) {
+    PrevEntry *e = prev_lookup_slot(g_prev_tab, g_prev_cap, name);
+    return e->name ? e : prev_lookup_slot(g_prev_tab, g_prev_cap, env_interned(name));
+}
+
 static void prev_grow(void) {
     int new_cap = g_prev_cap ? g_prev_cap * 2 : PREV_INIT_CAP;
     PrevEntry *nt = calloc(EIGS_NARROW(size_t, new_cap), sizeof(PrevEntry));
@@ -569,21 +576,18 @@ static int occ_index_of(const PrevEntry *e, long long ordinal) {
 static void prev_record_assign(const char *name, EigsSlot value, int filtered,
                                int source_line) {
     /* #1575: sandbox execution cannot read shared temporal history and must
-     * not contribute to it. Stop before name promotion, table growth, slot
+     * not contribute to it. Stop before name interning, table growth, slot
      * retention or metadata updates, regardless of producer/arming mode.
      * trace_assign_ex still emits the ordinary tape A record afterwards. */
     if (!eigs_current || g_sandbox_active || !name) return;
-    /* The prev/history table keeps the descriptor's exact interned pointer
-     * beyond sandbox_run. Re-home that one name to the ordinary thread
-     * lifetime before the run scope is released; unused descriptor constants
-     * still remain temporary and are reclaimed at the boundary. */
-    env_intern_scope_retain(name);
     if (g_prev_count * PREV_LOAD_DEN >= g_prev_cap * PREV_LOAD_NUM) {
         prev_grow();
         if (!g_prev_tab) { return; }
     }
-    PrevEntry *e = prev_lookup_slot(g_prev_tab, g_prev_cap, name);
+    PrevEntry *e = prev_entry(name);
     if (!e->name) {
+        name = env_intern_name(name);
+        e = prev_lookup_slot(g_prev_tab, g_prev_cap, name);
         e->name = name;
         g_prev_count++;
     }
@@ -675,13 +679,13 @@ static void prev_record_assign(const char *name, EigsSlot value, int filtered,
  * the preceding prev_record_assign — the SET runs before OBSERVE_NAME_POST —
  * so this overwrites a just-written (and, pre-flip, identical value-sourced)
  * entry, or fills the valid=0 entry left once observed numbers become
- * immediates. `name` must be the interned constant (pointer-keyed lookup).
+ * immediates.
  * Gated by g_trace_obs_hist at the call site. */
 void trace_record_obs(const char *name, ObsSnapshot snapshot) {
     /* An ignored sandbox assignment must not overwrite an older host
      * assignment's observer snapshot, including its occurrence-ring twin. */
     if (!eigs_current || g_sandbox_active || !name || !g_prev_tab) return;
-    PrevEntry *e = prev_lookup_slot(g_prev_tab, g_prev_cap, name);
+    PrevEntry *e = prev_entry(name);
     if (!e->name) return;
     /* #868: patch the newest ring entry too, so `where/why/how is x when N`
      * reads the same slot-sourced trajectory the `at` forms do. Independent of
@@ -701,7 +705,7 @@ void trace_record_obs(const char *name, ObsSnapshot snapshot) {
 
 int trace_query_prev(const char *interned_name, EigsSlot *out) {
     if (!eigs_current || !interned_name || !out || !g_prev_tab) return 0;
-    PrevEntry *e = prev_lookup_slot(g_prev_tab, g_prev_cap, interned_name);
+    PrevEntry *e = prev_entry(interned_name);
     if (!e->name || !e->has_prev) return 0;
     *out = e->prev;
     slot_incref(*out);
@@ -727,7 +731,7 @@ static int find_hist_idx_at_or_before(PrevEntry *e, int line) {
 
 int trace_query_at(int kind, const char *interned_name, int line, EigsSlot *out) {
     if (!eigs_current || !interned_name || !out || !g_prev_tab) return 0;
-    PrevEntry *e = prev_lookup_slot(g_prev_tab, g_prev_cap, interned_name);
+    PrevEntry *e = prev_entry(interned_name);
     if (!e->name) return 0;
 
     if (kind == 1) {
@@ -785,7 +789,7 @@ int trace_query_when(int kind, const char *interned_name, long long ordinal,
     if (oldest) *oldest = 0;
     if (!eigs_current || !interned_name || !out || !g_prev_tab)
         return TRACE_WHEN_MISS;
-    PrevEntry *e = prev_lookup_slot(g_prev_tab, g_prev_cap, interned_name);
+    PrevEntry *e = prev_entry(interned_name);
     if (!e->name) return TRACE_WHEN_MISS;
 
     if (total) *total = e->occ_total;

@@ -488,6 +488,11 @@ int vm_park_call_env(EigsChunk *chunk, Env *env) {
     /* Bound the extra storage retained per chunk even for a callee
      * that creates an arbitrary number of names at runtime. */
     if (env->count - expected > ENV_INIT_CAP) return 0;
+    /* Nor keep the names of a sandbox run that calls this function of its host:
+     * each run brings a table of its own. */
+    if (env->count > expected)
+        for (EnvInternRef *r = env->intern_refs; r; r = r->next)
+            if (r->table->outer && r->table != chunk->intern_tbl) return 0;
     /* Every param must be name-bound, or the recycled env would
      * resolve params by slot but not by name. A single-arg OP_DISPATCH
      * to a multi-param fn used to bind only param 0 (slots 1+ came from

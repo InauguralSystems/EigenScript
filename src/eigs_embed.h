@@ -415,7 +415,8 @@ int eigs_register_function_live(const char *name, EigsHostFn fn);
  * second `import name` binds the same module dict. The provider is
  * asked when an import runs, except in a replay. An isolated evaluation
  * can also ask it earlier, while the importer compiles, so do not count
- * the calls. It may evaluate source itself. Clear an error that this
+ * the calls. sandbox_run never asks it, as an import there is refused.
+ * The provider may evaluate source itself. Clear an error that this
  * leaves (eigs_clear_error): it fails the import or, while the importer
  * compiles, the whole evaluation. If evaluations are isolated, call
  * eigs_obs_enable before each one here, or observer recording can end for

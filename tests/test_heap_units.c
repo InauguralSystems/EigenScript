@@ -923,35 +923,6 @@ static void test_embedding(void) {
     free(source);
 }
 
-/* Budgets that run out before and while a sandboxed source compiles, then one
- * that is enough. Each in a new state: a compiler asks for modules only until
- * something can read observer history, which a sandboxed source may do. */
-static void test_sandbox_budget(void) {
-    char *source = long_list("import roomy\n", "1", 5000);
-    int in_vain = 0, enough = 0, asked_then = 0;
-    for (int budget = 2400000; budget < 4000000 && !enough; budget += 10000) {
-        EigsState *state = eigs_open();
-        EigsValue *text = state ? eigs_value_new_string(source) : NULL;
-        if (!text || eigs_set_global("text", text) != 0) abort();
-        eigs_value_release(text);
-        eigs_set_eval_observer_isolated(1);
-        eigs_set_source_provider(provide, NULL);
-        char code[128];
-        snprintf(code, sizeof code, "contains of [(sandbox_run of [text, 1000, %d]).error.message, "
-                 "\"budget exceeded\"]\n", budget);
-        int calls = roomy_calls;
-        EigsValue *value = eigs_eval_string(code);
-        if (!value) abort();
-        enough = !eigs_value_as_bool(value);
-        *(enough ? &asked_then : &in_vain) += roomy_calls - calls;
-        eigs_value_release(value);
-        eigs_set_source_provider(NULL, NULL);
-        eigs_close(state);
-    }
-    check(asked_then && !in_vain, "a sandboxed source past its budget does not ask for its modules");
-    free(source);
-}
-
 /* ---- code that does not fit once compiled ---- */
 
 #define ROUNDS 20
@@ -1287,22 +1258,25 @@ static void test_import(int index) {
     }
 }
 
-/* The same for a source that is compiled in a handler, and names an import. */
+/* The same for a source that is compiled in a handler, and names an import. The
+ * provider of `nested` evaluates it: once while the importer compiles, and once
+ * in the handler. */
 static int handled_run(int runs_code) {
     EigsState *state = eigs_open();
     if (!state) return 2;
     eigs_set_eval_observer_isolated(1);
     eigs_set_source_provider(provide, NULL);
+    nested = "if 1 == 2:\n    import acting\n1\n";
     nearly_fill();
     action = runs_code ? run_a_try : NULL;
     EigsValue *value = eigs_eval_string("try:\n    made is byte_buffer of 5000000\ncatch e:\n"
-                                        "    made is sandbox_run of [\"import acting\"]\n"
+                                        "    import nested\n"
                                         "    made is byte_buffer of 100000\n1\n");
     int failed = !value;
     if (value) eigs_value_release(value);
     free(ballast);
     eigs_close(state);
-    return failed || acting_calls != 1;
+    return failed || nested_refusals || acting_calls != 2;
 }
 
 /* A request past limit + 16 MiB, while the importer compiles or when it runs. */
@@ -1367,7 +1341,6 @@ int main(void) {
     test_in_own_processes();        /* before any thread starts: it forks */
     test_accounting();
     test_embedding();
-    test_sandbox_budget();
     test_code_that_does_not_fit();
     test_resized_block();
     if (failures) return 1;

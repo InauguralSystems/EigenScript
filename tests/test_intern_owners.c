@@ -64,17 +64,48 @@ int main(void) {
     dict_set_owned(ordinary, "owner_fixture_dict", make_float_permanent(5));
     CHECK("ordinary dict retains its exact table", owns(ordinary->data.dict.intern_refs, old) == 1 && refs(old) == before + 3);
 
-    (void)env_intern_name("owner_fixture_scope_zero");
-    uint32_t previous = g_sandbox_intern_scope;
-    uint32_t scope = env_intern_scope_begin();
+    (void)env_intern_name("owner_fixture_outer_name");
+    /* A sandbox run has a table of its own, around which the caller's is. */
+    before = refs(old);
+    EnvInternTable *run = env_intern_table_new(old);
+    eigs_current->intern_tbl = run;
+    CHECK("run table owns the table around it", run->outer == old && refs(old) == before + 1);
     Value *zero = make_dict(1), *private = make_dict(1);
-    dict_set_owned(zero, "owner_fixture_scope_zero", make_float_permanent(6));
+    dict_set_owned(zero, "owner_fixture_outer_name", make_float_permanent(6));
+    (void)env_intern_name("owner_fixture_private_key");
     dict_set_owned(private, "owner_fixture_private_key", make_float_permanent(7));
-    CHECK("scope-zero reuse has exact table owner", owns(zero->data.dict.intern_refs, old) == 1);
-    CHECK("promoted private key has live Value owner", private_names(a, private) == 1);
+    CHECK("reuse of an outer name has exact table owner", owns(zero->data.dict.intern_refs, old) == 1);
+    CHECK("private key has live Value owner", private_names(a, private) == 1);
     CHECK("private copy does not retain whole table", private->data.dict.intern_refs == NULL);
-    env_intern_scope_end(scope, previous);
-    CHECK("private owner survives scope end", private_names(a, private) == 1);
+    Env *bound = env_new(NULL);
+    env_set_local_owned(bound, "owner_fixture_outer_name", make_float_permanent(8));
+    env_set_local_hashed_slot(bound, "owner_fixture_param", 0, slot_from_f64(8));
+    CHECK("bindings with outer names own only that table",
+          owns(bound->intern_refs, old) == 1 && owns(bound->intern_refs, run) == 0);
+    env_set_local_owned(bound, "owner_fixture_run_name", make_float_permanent(9));
+    CHECK("binding with a name of the run owns its table", owns(bound->intern_refs, run) == 1);
+    char *mixed[] = {"owner_fixture_outer_name", "owner_fixture_run_param", "owner_fixture_param"};
+    Value *outer_fn = make_fn("owner_fixture_outer", mixed, 1, a->global_env);
+    CHECK("params with outer names own only that table", outer_fn->data.fn.param_intern_tbl == old);
+    Value *run_fn = make_fn("owner_fixture_run", mixed, 3, a->global_env);
+    CHECK("one param of the run owns its table", run_fn->data.fn.param_intern_tbl == run);
+    uint32_t names = run->count;
+    for (int i = 0; i < 2000; i++) {
+        char name[32];
+        snprintf(name, sizeof name, "owner_fixture_%d", i % 1000);
+        (void)env_intern_name(name);
+    }
+    CHECK("run table grows with its names, and still finds them",
+          run->count == names + 1000 && run->count <= run->mask + 1 &&
+          env_intern_name("owner_fixture_run_param") == run_fn->data.fn.params[1]);
+    eigs_current->intern_tbl = old;
+    env_intern_table_unref(run);
+    CHECK("private owner survives the run", private_names(a, private) == 1);
+    CHECK("run table survives with what uses it", refs(run) == 2);
+    val_decref(outer_fn);
+    val_decref(run_fn);
+    env_decref(bound);
+    CHECK("run table goes with it, and releases the one around", refs(old) == before + 1); /* zero */
 
     eigs_thread_detach(); /* test refs protect ordinary names even on assertion failure */
     CHECK("state Env owner survives creator detach", owns(a->global_env->intern_refs, old) == 1);
@@ -117,7 +148,7 @@ int main(void) {
     CHECK("temporary dict releases table owner", refs(old) == before - 1);
     before = refs(old);
     val_decref(zero);
-    CHECK("scope-zero dictionary releases table owner", refs(old) == before - 1);
+    CHECK("dictionary with an outer name releases table owner", refs(old) == before - 1);
     /* No private key bytes are used after detach; only live registry membership. */
     CHECK("other attachment finds private owner", private_names(a, private) == 1);
     val_decref(private);
@@ -146,8 +177,8 @@ int main(void) {
     env_intern_table_unref(old);
     env_intern_table_unref(fresh);
     env_intern_table_unref(other); /* release test refs LAST; never read afterward */
-    printf("intern owner structural: %d passed, %d failed (%d declared)\n", passed, failed, 32);
-    if (examined != 32) { fprintf(stderr, "FAIL: examined %d expected 32\n", examined); return 1; }
+    printf("intern owner structural: %d passed, %d failed (%d declared)\n", passed, failed, 40);
+    if (examined != 40) { fprintf(stderr, "FAIL: examined %d expected 40\n", examined); return 1; }
     printf("layout: Value=%zu Env=%zu fn-param-owner=%zu dict-owner=%zu private-flag=%zu\n",
            sizeof(Value), sizeof(Env), offsetof(Value, data.fn.param_intern_tbl),
            offsetof(Value, data.dict.intern_refs), offsetof(Value, intern_private));

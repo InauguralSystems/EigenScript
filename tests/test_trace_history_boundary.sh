@@ -26,6 +26,6 @@ source "$ROOT/tests/lsan_classify.sh"
 classification=0
 lsan_classify "$(cat "$out")" || classification=$?
 [[ "$rc" -eq 0 && "$classification" -eq 2 ]] || exit 1
-[[ $(grep -Fxc 'history boundary: 32 passed, 0 failed (32 declared)' "$out") -eq 1 ]] || exit 1
-[[ $(grep -c '^PASS: ' "$out") -eq 32 ]] || exit 1
+[[ $(grep -Fxc 'history boundary: 34 passed, 0 failed (34 declared)' "$out") -eq 1 ]] || exit 1
+[[ $(grep -c '^PASS: ' "$out") -eq 34 ]] || exit 1
 if grep -q '^FAIL:' "$out"; then exit 1; fi

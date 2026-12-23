@@ -319,7 +319,7 @@ void trace_assign_tape_only(const char *name, EigsSlot value);
 /* The observer snapshot is a by-value numeric triple plus running
  * best/patience state, or the non-numeric entropy channel. No retained refs.
  * OBSERVE_NAME_POST patches the most recent assignment under g_trace_obs_hist.
- * `name` must be the interned constant. Full definition: eigenscript.h. */
+ * Full definition: eigenscript.h. */
 struct ObsSnapshot;
 void trace_record_obs(const char *name, struct ObsSnapshot snapshot);
 
@@ -373,8 +373,8 @@ int trace_source_replay(const char *kind, char **source, long *size,
  * independently of g_trace_enabled — `prev` is a language-level
  * interrogative, not a debug-tape feature.
  *
- * `name` must be the process-global interned pointer (matches what the
- * chunk's const_interns slot holds for the same identifier). */
+ * `name` can be any copy of the name, here and in the queries below. The
+ * thread's interned one is found by its address, others by their text. */
 int trace_query_prev(const char *interned_name, EigsSlot *out);
 
 /* Phase 3.1 — `<kw> is x at <line>` and `prev of x at <line>`.
