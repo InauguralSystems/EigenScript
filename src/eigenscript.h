@@ -2008,7 +2008,7 @@ int64_t eigs_heap_recovery_bytes(void);
 void eigs_heap_restore_recovery(uint64_t room);
 #define EIGS_HEAP_SCAN_INTERVAL (4u * 1024 * 1024)
 int eigs_heap_collection_due(void);
-uint64_t eigs_heap_live(void);
+uint64_t eigs_heap_requested(void);
 void eigs_heap_scan_state(int64_t *scans, int64_t *traffic);
 int eigs_heap_restore_scans(int64_t scans, int64_t traffic);
 void vm_replay_heap_refusal(int64_t scans, int64_t traffic);
@@ -2018,7 +2018,6 @@ int vm_heap_exceeds_after_collect(size_t bytes, int use_room);
 int vm_heap_pending_raises(void);
 void vm_heap_compile_refused(void);
 int vm_heap_text_past_stop(size_t bytes);
-void vm_heap_rescan(void);
 void vm_heap_refuse_text(const char *record);
 /* Optional live-byte accounting for diagnostics and the process budget.  Defining free this way
  * lets the candidate checked-allocation chokepoint observe matching releases;

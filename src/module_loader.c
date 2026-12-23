@@ -255,6 +255,15 @@ Value *eigs_import_module(const char *name, int current_line) {
     }
 
     const char *provided = source ? NULL : eigs_source_lookup(name);
+    if (!source && eigs_current->heap_hard_crossed) {
+        /* #3182: the provider passed the hard bound. Refuse the import here,
+         * where the tape has a record, and not at the next dispatch: a replay
+         * does not ask the provider. */
+        if (__builtin_expect(g_trace_enabled, 0))
+            trace_nondet_string("import_warning", "");
+        vm_heap_refuse_text("import_source");
+        return make_null();
+    }
     if (provided) {
         /* Copy immediately: downstream owns + frees `source`, and
          * the provider's pointer is only guaranteed for this call.

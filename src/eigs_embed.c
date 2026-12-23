@@ -866,31 +866,42 @@ const char *eigs_source_lookup(const char *name) {
     if (!g_source_provider || !name) return 0;
     /* #3182: the callers hold a source unit open, and may be compiling. The
      * provider is host code that can run programs. What those keep is ordinary
-     * storage, and their front-end errors are not the importer's: left behind,
-     * they rejected a good source. While a front end waits, a request past the
-     * hard bound in this state neither ends the process nor refuses the source:
-     * only what the provider keeps counts. When an import runs, the provider is
-     * bound like any native operation. */
+     * storage. Their front-end errors are not the importer's (left behind, they
+     * rejected a good source). Neither is the room of their handlers, unless the
+     * provider leaves an error: that is raised in the importer. While a front end
+     * waits, a request past the hard bound on this thread, in this state, neither
+     * ends the process nor refuses the source: only what the provider keeps
+     * counts. When an import runs, the provider is bound like any native
+     * operation (eigs_import_module). */
     EigsThread *t = eigs_current;
     EigsHeapPause unit = eigs_heap_unit_pause();
-    int depth = t->front_end_depth, errors = g_parse_errors, crossed = t->heap_hard_crossed;
-    int64_t scans, traffic;
-    uint64_t live = eigs_heap_live();
-    eigs_heap_scan_state(&scans, &traffic);
+    int depth = t->front_end_depth, errors = g_parse_errors;
+    int crossed = t->heap_hard_crossed, caught = t->heap_caught;
+    uint64_t room = t->heap_recovery, requested = eigs_heap_requested();
     t->front_end_depth = 0;
     t->heap_lifted += depth;
+    trace_host_depth++;                     /* the import records the text */
     const char *text = g_source_provider(name, g_source_provider_ud);
+    trace_host_depth--;
     t->heap_lifted -= depth;
     t->front_end_depth = depth;
     if (depth) t->heap_hard_crossed = crossed;
+    if (!g_has_error) {
+        t->heap_caught = caught;
+        t->heap_recovery = room;
+    }
     g_parse_errors = errors;
     eigs_heap_unit_resume(unit);
-    /* A replay does not ask the provider, so what ran here must not bring the
-     * next scan for cycles closer. If it has left or reclaimed anything, scan
-     * now instead: that is on the tape. */
-    if (unit.open == HEAP_UNIT_READING) {
-        if (eigs_heap_live() != live) vm_heap_rescan();
-        else eigs_heap_restore_scans(scans, traffic);
+    if (eigs_heap_requested() != requested) {
+        /* Something ran. It can have left cycles, or used up the scan that the
+         * importer's next refusal would make: that refusal scans. A replay does
+         * not ask the provider. So a recording also scans here, as its replay
+         * will when it reads the tape, and both go on alike. */
+        int64_t scans, traffic;
+        eigs_heap_scan_state(&scans, &traffic);
+        t->heap_read_reclaimed = 0;
+        if (g_trace_enabled) vm_replay_heap_refusal(scans + 1, EIGS_HEAP_SCAN_INTERVAL);
+        else eigs_heap_restore_scans(scans, EIGS_HEAP_SCAN_INTERVAL);
     }
     return text;
 }

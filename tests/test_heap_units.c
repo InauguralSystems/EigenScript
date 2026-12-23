@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -171,6 +172,195 @@ static int says(const char *expected, const char *source) {
     return same;
 }
 
+/* `count` assignments of distinct numbers. */
+static char *assignments(int count) {
+    size_t size = (size_t)count * 16 + 1, used = 0;
+    char *text = malloc(size);
+    if (!text) abort();
+    for (int i = 0; i < count; i++)
+        used += (size_t)snprintf(text + used, size - used, "x is %d\n", i);
+    return text;
+}
+
+/* `before`, then one statement: a list with `item` written `count` times. */
+static char *long_list(const char *before, const char *item, size_t count) {
+    size_t start = strlen(before) + 6, length = strlen(item) + 1;
+    char *text = malloc(start + count * length + 2);
+    if (!text) abort();
+    sprintf(text, "%sx is [", before);
+    for (size_t i = 0; i < count; i++) sprintf(text + start + i * length, "%s,", item);
+    strcpy(text + start + count * length - 1, "]\n");
+    return text;
+}
+
+/* ---- the embedding front end ---- */
+
+static int run_exceeds = -1, provided, evaluations, file_runs, file_makes_room, file_refused;
+static int code_makes_room, source_refused, keeps_error, large_imports, vast_refused, threaded_calls;
+static const char *large_text, *nested;
+static char *vast_text, *comment_text;
+static void *kept_room, *ballast;
+static int nested_calls, nested_refusals, nested_grows = 1, acting_calls;
+static int roomy_calls, roomy_at = 1;       /* the call that needs the room */
+static size_t roomy_size = 16 * MIB;
+static void (*action)(void);                /* what a provider does first */
+
+/* Called by the evaluated code, so while it runs. */
+static EigsValue *hold(EigsValue *arg) {
+    (void)arg;
+    run_exceeds = eigs_heap_exceeds_ex(0, 1);
+    reach(14); wait_for(15);
+    return eigs_value_new_num(1);
+}
+
+/* A source file: a comment of `size` bytes, then `code`. */
+static void write_source(const char *path, size_t size, const char *code) {
+    FILE *file = fopen(path, "w");
+    char *comment = malloc(size + 1);
+    if (!file || !comment) abort();
+    memset(comment, '#', size);
+    comment[size] = '\0';
+    fprintf(file, "%s\n%s\n", comment, code);
+    if (fclose(file) != 0) abort();
+    free(comment);
+}
+
+/* Attached by a provider: what does the compiler that asked it hold? */
+static int asked = -1;
+static void *asking_thread(void *state) {
+    if (!eigs_thread_attach(state)) abort();
+    asked = eigs_heap_exceeds_ex(8192, 1);
+    eigs_thread_detach();
+    return NULL;
+}
+
+/* A program that reclaims, since a buffer is refused. The first scans for
+ * cycles, and one that follows closely does not. */
+static void meet_limit(void) {
+    EigsValue *value = eigs_eval_string("try:\n    made is buffer of 4000000\ncatch e:\n    made is 1\n");
+    if (!value) abort();
+    eigs_value_release(value);
+}
+
+/* The host does not clear the error, so the import raises it. */
+static void leave_a_limit(void) {
+    if (eigs_eval_string("buffer of 4000000\n")) abort();
+}
+
+static void run_a_try(void) {
+    EigsValue *value = eigs_eval_string("try:\n    made is 2\ncatch e:\n    made is 1\n");
+    if (!value) abort();
+    eigs_value_release(value);
+}
+
+/* 2.5 MB of cycles that nothing refers to. */
+#define CYCLES "define leave(n) as:\n    loop while n > 0:\n" \
+    "        local ring is {\"pad\": buffer of 32768}\n        ring.self is ring\n" \
+    "        n is n - 1\n    return n\nleave of 10\n"
+static void leave_cycles(void) {
+    EigsValue *value = eigs_eval_string(CYCLES);
+    if (!value) abort();
+    eigs_value_release(value);
+}
+
+static void limit_and_cycles(void) {
+    meet_limit();
+    leave_cycles();
+}
+
+static void limit_and_import(void) {
+    meet_limit();
+    EigsValue *value = eigs_eval_string("import plain\nplain.answer\n");
+    if (!value) abort();
+    eigs_value_release(value);
+}
+
+static void limit_in_own_state(void) {
+    EigsState *home = eigs_current->state, *own = eigs_state_new();
+    if (!own || !eigs_thread_switch(own) || eigs_state_init_runtime(own) != 0) abort();
+    meet_limit();
+    eigs_close(own);
+    if (!eigs_thread_switch(home)) abort();
+}
+
+static void run_a_little(void) {
+    EigsValue *value = eigs_eval_string("1 + 1\n");
+    if (!value) abort();
+    eigs_value_release(value);
+}
+
+/* The records of these are not the importer's. */
+static void read_inputs(void) {
+    EigsValue *value = eigs_eval_string("load_file of \"file.eigs\"\nimport file\nmonotonic_ms of null\n"
+                                        "random_int of [1, 6]\n");
+    if (!value) abort();
+    eigs_value_release(value);
+}
+
+static void request_2_mib(void) { free(xmalloc(2 * MIB)); }
+
+static void *requesting_thread(void *unused) {
+    free(xmalloc(MIB));
+    return unused;
+}
+
+static void wait_for_a_thread(void) {
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, requesting_thread, NULL) != 0 ||
+        pthread_join(thread, NULL) != 0) abort();
+}
+
+/* 14 MiB are past the hard bound. */
+static void request_14_mib(void) { free(xmalloc(14 * MIB)); }
+
+/* Leaves 50 KB. So 100 KB more fit only in the room of a handler (128 KiB). */
+static void nearly_fill(void) { ballast = xmalloc(admitted() - 50000); }
+
+static void request_and_limit(void) {
+    request_2_mib();
+    meet_limit();
+}
+
+/* A provider may run code to make a module's text, or start a thread. */
+static const char *provide(const char *name, void *state) {
+    if (strcmp(name, "threaded") == 0) {
+        pthread_t thread;
+        if (threaded_calls++ == 0 &&
+            (pthread_create(&thread, NULL, asking_thread, state) != 0 ||
+             pthread_join(thread, NULL) != 0)) abort();
+        return "answer is 42\n";
+    }
+    if (strcmp(name, "nested") == 0) {
+        nested_calls++;
+        nested_refusals += refused(eigs_eval_string(nested));
+        nested_grows &= !eigs_front_end_copy_refused(4 * LIMIT);
+        return "answer is 42\n";
+    }
+    if (strcmp(name, "roomy") == 0) {
+        /* Past the hard bound. */
+        if (++roomy_calls == roomy_at) free(xmalloc(roomy_size));
+        return "answer is 42\n";
+    }
+    if (strcmp(name, "small") == 0) {
+        kept_room = xmalloc(12 * MIB);
+        return NULL;                        /* there is a file */
+    }
+    if (strcmp(name, "commented") == 0 || strcmp(name, "acting") == 0) {
+        acting_calls++;
+        if (action) action();
+        return *name == 'c' ? comment_text : "answer is 42\n";
+    }
+    if (strcmp(name, "cycles") == 0) return CYCLES;
+    if (strcmp(name, "plain") == 0) return "answer is 42\n";
+    if (strcmp(name, "large") == 0) return large_text;
+    if (strcmp(name, "vast") == 0) return vast_text;
+    if (strcmp(name, "served") != 0) return NULL;
+    EigsValue *made = eigs_eval_string("made is buffer of 393216\n1\n");
+    if (made) eigs_value_release(made);
+    reach(16); wait_for(17);
+    return "answer is 42\n";
+}
+
 static void test_accounting(void) {
     EigsState *state = eigs_open();
     if (!state) abort();
@@ -236,6 +426,19 @@ static void test_accounting(void) {
                         "try:\n    buffer of 1000000\ncatch e:\n    answer is \"once\"\n"
                         "try:\n    buffer of 1024\ncatch e:\n    answer is e.kind\n"
                         "answer\n"), "a new try ends that");
+    /* A provider's `try` and cap errors are not the importer's. */
+    eigs_set_source_provider(provide, NULL);
+    action = run_a_try;
+    check(says("kept", "answer is \"none\"\n"
+                       "try:\n    buffer of 1000000\n"
+                       "catch e:\n    import acting\n    buffer of 1024\n    answer is \"kept\"\n"
+                       "answer\n"), "a `try` that a source provider enters does not");
+    action = meet_limit;
+    check(says("limit", "answer is \"none\"\n"
+                        "try:\n    import acting\n    buffer of 1024\ncatch e:\n    answer is e.kind\n"
+                        "answer\n"), "nor does a cap error that it handles start it");
+    action = NULL;
+    eigs_set_source_provider(NULL, NULL);
     free(beside);
     enter_try();
     /* A host reports the error itself and may never enter a `try`. */
@@ -383,154 +586,6 @@ static void test_accounting(void) {
     free(problem);
     free(held);
     eigs_close(state);
-}
-
-/* `count` assignments of distinct numbers. */
-static char *assignments(int count) {
-    size_t size = (size_t)count * 16 + 1, used = 0;
-    char *text = malloc(size);
-    if (!text) abort();
-    for (int i = 0; i < count; i++)
-        used += (size_t)snprintf(text + used, size - used, "x is %d\n", i);
-    return text;
-}
-
-/* `before`, then one statement: a list with `item` written `count` times. */
-static char *long_list(const char *before, const char *item, size_t count) {
-    size_t start = strlen(before) + 6, length = strlen(item) + 1;
-    char *text = malloc(start + count * length + 2);
-    if (!text) abort();
-    sprintf(text, "%sx is [", before);
-    for (size_t i = 0; i < count; i++) sprintf(text + start + i * length, "%s,", item);
-    strcpy(text + start + count * length - 1, "]\n");
-    return text;
-}
-
-/* ---- the embedding front end ---- */
-
-static int run_exceeds = -1, provided, evaluations, file_runs, file_makes_room, file_refused;
-static int code_makes_room, source_refused, keeps_error, large_imports, vast_refused, threaded_calls;
-static const char *large_text, *nested;
-static char *vast_text, *comment_text;
-static void *kept_room;
-static int nested_calls, nested_refusals, nested_grows = 1;
-static int roomy_calls, roomy_at = 1;       /* the call that needs the room */
-static size_t roomy_size = 16 * MIB;
-static void (*action)(void);                /* what a provider does first */
-
-/* Called by the evaluated code, so while it runs. */
-static EigsValue *hold(EigsValue *arg) {
-    (void)arg;
-    run_exceeds = eigs_heap_exceeds_ex(0, 1);
-    reach(14); wait_for(15);
-    return eigs_value_new_num(1);
-}
-
-/* A source file: a comment of `size` bytes, then `code`. */
-static void write_source(const char *path, size_t size, const char *code) {
-    FILE *file = fopen(path, "w");
-    char *comment = malloc(size + 1);
-    if (!file || !comment) abort();
-    memset(comment, '#', size);
-    comment[size] = '\0';
-    fprintf(file, "%s\n%s\n", comment, code);
-    if (fclose(file) != 0) abort();
-    free(comment);
-}
-
-/* Attached by a provider: what does the compiler that asked it hold? */
-static int asked = -1;
-static void *asking_thread(void *state) {
-    if (!eigs_thread_attach(state)) abort();
-    asked = eigs_heap_exceeds_ex(8192, 1);
-    eigs_thread_detach();
-    return NULL;
-}
-
-/* A program that reclaims, since a buffer is refused. The first scans for
- * cycles, and one that follows closely does not. */
-static void meet_limit(void) {
-    EigsValue *value = eigs_eval_string("try:\n    made is buffer of 4000000\ncatch e:\n    made is 1\n");
-    if (!value) abort();
-    eigs_value_release(value);
-}
-
-/* 2.5 MB of cycles that nothing refers to. */
-static void leave_cycles(void) {
-    EigsValue *value = eigs_eval_string("define leave(n) as:\n"
-                                        "    loop while n > 0:\n"
-                                        "        local ring is {\"pad\": buffer of 32768}\n"
-                                        "        ring.self is ring\n"
-                                        "        n is n - 1\n"
-                                        "    return n\n"
-                                        "leave of 10\n");
-    if (!value) abort();
-    eigs_value_release(value);
-}
-
-static void limit_and_cycles(void) {
-    meet_limit();
-    leave_cycles();
-}
-
-static void limit_and_import(void) {
-    meet_limit();
-    EigsValue *value = eigs_eval_string("import plain\nplain.answer\n");
-    if (!value) abort();
-    eigs_value_release(value);
-}
-
-static void limit_in_own_state(void) {
-    EigsState *home = eigs_current->state, *own = eigs_state_new();
-    if (!own || !eigs_thread_switch(own) || eigs_state_init_runtime(own) != 0) abort();
-    meet_limit();
-    eigs_close(own);
-    if (!eigs_thread_switch(home)) abort();
-}
-
-static void request_2_mib(void) { free(xmalloc(2 * MIB)); }
-
-static void request_and_limit(void) {
-    request_2_mib();
-    meet_limit();
-}
-
-/* A provider may run code to make a module's text, or start a thread. */
-static const char *provide(const char *name, void *state) {
-    if (strcmp(name, "threaded") == 0) {
-        pthread_t thread;
-        if (threaded_calls++ == 0 &&
-            (pthread_create(&thread, NULL, asking_thread, state) != 0 ||
-             pthread_join(thread, NULL) != 0)) abort();
-        return "answer is 42\n";
-    }
-    if (strcmp(name, "nested") == 0) {
-        nested_calls++;
-        nested_refusals += refused(eigs_eval_string(nested));
-        nested_grows &= !eigs_front_end_copy_refused(4 * LIMIT);
-        return "answer is 42\n";
-    }
-    if (strcmp(name, "roomy") == 0) {
-        /* Past the hard bound. */
-        if (++roomy_calls == roomy_at) free(xmalloc(roomy_size));
-        return "answer is 42\n";
-    }
-    if (strcmp(name, "small") == 0) {
-        kept_room = xmalloc(12 * MIB);
-        return NULL;                        /* there is a file */
-    }
-    if (strcmp(name, "commented") == 0 || strcmp(name, "acting") == 0) {
-        if (action) action();
-        return *name == 'c' ? comment_text : "answer is 42\n";
-    }
-    if (strcmp(name, "plain") == 0) return "answer is 42\n";
-    if (strcmp(name, "large") == 0) return large_text;
-    if (strcmp(name, "vast") == 0) return vast_text;
-    if (strcmp(name, "served") != 0) return NULL;
-    EigsValue *made = eigs_eval_string("made is buffer of 393216\n1\n");
-    if (made) eigs_value_release(made);
-    reach(16); wait_for(17);
-    return "answer is 42\n";
 }
 
 static void *embed_thread(void *arg) {
@@ -723,16 +778,18 @@ static void test_embedding(void) {
     /* Neither code decides whether the other runs. */
     check(importer_runs("", "x is (", "nested.answer\n") == 1,
           "a source runs whose provider evaluates one with a syntax error");
-    check(importer_runs("", "1 + 1", "break\n") == 0,
-          "a source with an error does not run after its provider evaluates a good one");
+    int calls = nested_calls;
+    check(importer_runs("", "1 + 1", "break\n") == 0 && nested_calls == calls,
+          "a source with an error neither runs nor asks for its modules");
     check(importer_runs(source, "1 + 1", "") == 1 && nested_refusals == 1,
           "a source runs that leaves no room for what its provider evaluates");
     char *refused_source = assignments(12000);  /* stops while it is compiled */
-    check(importer_runs("", "1 + 1", refused_source) == -1,
-          "a source that does not fit raises `limit` after its provider evaluates another");
+    calls = nested_calls;
+    check(importer_runs("", "1 + 1", refused_source) == -1 && nested_calls == calls,
+          "a source that stops while it is compiled raises `limit` and asks for no module");
     free(refused_source);
     write_source("small.eigs", 8, "1 + 1");
-    int calls = nested_calls;
+    calls = nested_calls;
     check(importer_runs("import small\n", "1 + 1", "") == -1 && kept_room && nested_calls == calls,
           "a source does not ask for more modules when a provider has used up the room");
     free(kept_room);
@@ -939,8 +996,8 @@ static void test_resized_block(void) {
 
 /* Between two processes: a recording leaves the assignment hooks armed. */
 static struct {
-    double result[2];
-    int64_t scans[2], traffic[2];
+    double result[3];
+    int64_t scans[3], traffic[3];           /* requested since the last scan */
     size_t size;
     char tape[4 * MIB];
 } *shared;
@@ -980,53 +1037,94 @@ static int capped_run(int replays) {
     return failed;
 }
 
-/* A provider's program can reclaim, leave garbage or just allocate while the
- * importer waits. The replay does not ask the provider, and must refuse, and
- * scan for cycles, where its recording did. The text of `commented` fits once
- * all cycles are gone. A first refusal scans, and so does one that comes after
- * 4 MiB of requests since the last scan. */
+/* What a provider runs can reclaim, leave garbage, raise and handle errors, or
+ * just allocate while the importer waits. It must not refuse what the importer
+ * requests later, and a tape must not change the outcome. The first refusal of
+ * a process scans for cycles, and so does one that follows 4 MiB of requests
+ * since the last scan, or a provider that ran something. A replay does not ask
+ * the provider. So a recording scans when that has run something, and its
+ * replay with it. A run without a tape has no reason to. */
+enum { RECORDS, REPLAYS, UNTAPED, MODES };
+/* The text of this module fits once all cycles are gone. */
 #define COMMENTED "import commented\ncommented.answer\n"
+#define ACTING "import acting\nacting.answer\n"
+#define IN_A_TRY(code) "answer is 0\ntry:\n    import acting\n" code \
+    "    answer is acting.answer\ncatch e:\n    answer is -1\nanswer\n"
+#define IN_A_HANDLER(code) "answer is 0\ntry:\n    made is byte_buffer of 5000000\ncatch e:\n" \
+    "    import acting\n" code "    answer is acting.answer\nanswer\n"
+#define FILES "load_file of \"file.eigs\"\nimport file\nimport package\ntry:\n    import absent\n" \
+    "catch e:\n    load_file of \"file.eigs\"\n"
+/* Beside 2.5 MB of cycles, 3 MB fit only after a scan. */
+#define REQUEST(size) "    made is byte_buffer of " size "\n"
 static const struct {
     const char *provider;
     void (*before)(void), (*action)(void);
     const char *source;
     double result;
-    int64_t scans, traffic;                 /* since the last scan, at most */
+    int64_t scans, untaped_scans;
     int replays;
 } imports[] = {
-    {"runs nothing", meet_limit, NULL, "import acting\nacting.answer\n", 42, 1, MIB, 1},
-    {"reclaims without a scan", limit_and_cycles, meet_limit, COMMENTED, 42, 2, INT64_MAX, 1},
-    {"reclaims with a scan", limit_and_cycles, request_and_limit, COMMENTED, 42, 3, INT64_MAX, 1},
-    {"takes the first scan in a state of its own", leave_cycles, limit_in_own_state, COMMENTED, 42, 1, INT64_MAX, 1},
-    /* The replay would take the record of `plain` for that of `commented`. */
-    {"reclaims, then imports a module", limit_and_cycles, limit_and_import, COMMENTED, 42, 2, INT64_MAX, 0},
-    {"leaves cycles", meet_limit, leave_cycles, COMMENTED, 42, 2, INT64_MAX, 1},
-    {"reclaims, then leaves cycles", meet_limit, limit_and_cycles, COMMENTED, 42, 2, INT64_MAX, 1},
-    {"leaves cycles beside a small module", meet_limit, leave_cycles, "import acting\nacting.answer\n", 42, 2, MIB, 1},
-    /* The later request would fit after a scan, which is not due yet. */
-    {"requests 2 MiB", limit_and_cycles, request_2_mib, "import acting\n"
-     "try:\n    made is byte_buffer of 3000000\ncatch e:\n    acting is {\"answer\": -1}\nacting.answer\n", -1, 1, INT64_MAX, 1},
+    {"returns a text", limit_and_cycles, NULL, IN_A_TRY(REQUEST("3000000")), -1, 1, 1, 1},
+    {"returns a text beside files", NULL, NULL, FILES IN_A_TRY(""), 42, 0, 0, 1},
+    {"waits for another thread's request", limit_and_cycles, wait_for_a_thread, IN_A_TRY(REQUEST("3000000")), -1, 1, 1, 1},
+    {"reclaims without a scan", limit_and_cycles, meet_limit, COMMENTED, 42, 2, 2, 1},
+    {"reclaims with a scan", limit_and_cycles, request_and_limit, COMMENTED, 42, 3, 2, 1},
+    {"takes the first scan in a state of its own", leave_cycles, limit_in_own_state, COMMENTED, 42, 2, 2, 1},
+    {"reclaims, then imports a module", limit_and_cycles, limit_and_import, COMMENTED, 42, 2, 2, 1},
+    {"runs a program with recorded inputs", NULL, read_inputs, ACTING, 42, 1, 0, 1},
+    {"leaves cycles", meet_limit, leave_cycles, COMMENTED, 42, 2, 2, 1},
+    {"reclaims, then leaves cycles", meet_limit, limit_and_cycles, COMMENTED, 42, 2, 2, 1},
+    {"leaves cycles beside a small module", meet_limit, leave_cycles, ACTING, 42, 2, 1, 1},
+    {"requests 2 MiB", limit_and_cycles, request_2_mib, IN_A_TRY(REQUEST("3000000")), 42, 2, 2, 1},
+    {"runs before the first refusal", NULL, run_a_little,
+     IN_A_TRY("    import cycles\n" REQUEST("3000000")), 42, 2, 1, 1},
+    {"passes the hard bound", meet_limit, request_14_mib, IN_A_TRY(""), -1, 2, 1, 1},
+    /* A handler's room is for the program that raised. */
+    {"meets the limit near it", nearly_fill, meet_limit, IN_A_TRY(REQUEST("100000")), -1, 3, 2, 1},
+    {"enters a try while the importer handles an error", nearly_fill, run_a_try, IN_A_HANDLER(REQUEST("100000")), 42, 2, 1, 1},
+    /* The replay has no such error. */
+    {"leaves a `limit`", nearly_fill, leave_a_limit,
+     "answer is 0\ntry:\n    import acting\ncatch e:\n" REQUEST("100000") "    answer is 1\nanswer\n", 1, 2, 1, 0},
 };
 #define IMPORTS (int)(sizeof imports / sizeof *imports)
 static int import_index;
 
-static int importing_run(int replays) {
+static int importing_run(int mode) {
     EigsState *state = eigs_open();
     if (!state) return 2;
-    if (!replays) eigs_set_trace_sink(keep_tape, NULL);
-    else if (!eigs_set_replay_tape(shared->tape, shared->size, 1)) return 3;
+    if (mode == RECORDS) eigs_set_trace_sink(keep_tape, NULL);
+    if (mode == REPLAYS && !eigs_set_replay_tape(shared->tape, shared->size, 1)) return 3;
     comment_text = comments();
-    if (!replays) eigs_set_source_provider(provide, NULL);
-    imports[import_index].before();
+    if (mode != REPLAYS) eigs_set_source_provider(provide, NULL);
+    if (imports[import_index].before) imports[import_index].before();
     action = imports[import_index].action;
     EigsValue *value = eigs_eval_string(imports[import_index].source);
-    shared->result[replays] = value ? eigs_value_as_num(value) : 0;
-    eigs_heap_scan_state(&shared->scans[replays], &shared->traffic[replays]);
+    shared->result[mode] = value ? eigs_value_as_num(value) : 0;
+    eigs_heap_scan_state(&shared->scans[mode], &shared->traffic[mode]);
     if (value) eigs_value_release(value);
+    free(ballast);
     free(comment_text);
     eigs_close(state);
     eigs_trace_shutdown();
     return !value;
+}
+
+/* The same for a source that is compiled in a handler, and names an import. */
+static int handled_run(int runs_code) {
+    EigsState *state = eigs_open();
+    if (!state) return 2;
+    eigs_set_eval_observer_isolated(1);
+    eigs_set_source_provider(provide, NULL);
+    nearly_fill();
+    action = runs_code ? run_a_try : NULL;
+    EigsValue *value = eigs_eval_string("try:\n    made is byte_buffer of 5000000\ncatch e:\n"
+                                        "    made is sandbox_run of [\"import acting\"]\n"
+                                        "    made is byte_buffer of 100000\n1\n");
+    int failed = !value;
+    if (value) eigs_value_release(value);
+    free(ballast);
+    eigs_close(state);
+    return failed || acting_calls != 1;
 }
 
 /* A request past limit + 16 MiB, while the importer compiles or when it runs. */
@@ -1077,22 +1175,35 @@ static void test_in_own_processes(void) {
     check(status_of(capped_run, 1) == 0, "a tape in memory is replayed under a cap");
     check(shared->result[0] > 100 && shared->result[0] == shared->result[1],
           "a replay from memory reaches the limit where its recording did");
+    write_source("file.eigs", 5000, "answer is 42");
+    if (mkdir("eigs_modules", 0777) != 0 || mkdir("eigs_modules/package", 0777) != 0) abort();
+    write_source("eigs_modules/package/package.eigs", 5000, "answer is 42");
+    FILE *manifest = fopen("eigs_modules/package/eigs.json", "w");
+    if (!manifest || fputs("{\"name\": \"package\", \"requires\": {\"eigenscript\": \">=0.1.0\"}}\n", manifest) < 0 ||
+        fclose(manifest) != 0) abort();
+    static const char *const modes[MODES] = {"recording", "replaying", "running"};
     for (import_index = 0; import_index < IMPORTS; import_index++) {
         shared->size = 0;
-        for (int replays = 0; replays <= imports[import_index].replays; replays++) {
+        for (int mode = 0; mode < MODES; mode++) {
+            if (mode == REPLAYS && !imports[import_index].replays) continue;
             char what[200];
-            int status = status_of(importing_run, replays);
+            int status = status_of(importing_run, mode);
             snprintf(what, sizeof what, "%s an import whose provider %s (status %d, result %g, "
-                     "%lld scans, %lld bytes since)", replays ? "replaying" : "recording",
-                     imports[import_index].provider, status, shared->result[replays],
-                     (long long)shared->scans[replays], (long long)shared->traffic[replays]);
-            check(status == 0 && shared->result[replays] == imports[import_index].result &&
-                  shared->scans[replays] == imports[import_index].scans &&
-                  shared->traffic[replays] <= imports[import_index].traffic, what);
+                     "%lld scans)", modes[mode], imports[import_index].provider, status,
+                     shared->result[mode], (long long)shared->scans[mode]);
+            check(status == 0 && shared->result[mode] == imports[import_index].result &&
+                  shared->scans[mode] == (mode == UNTAPED ? imports[import_index].untaped_scans
+                                                          : imports[import_index].scans), what);
         }
+        if (!imports[import_index].action)
+            check(shared->traffic[REPLAYS] == shared->traffic[RECORDS] &&
+                  shared->traffic[UNTAPED] == shared->traffic[RECORDS],
+                  "to the byte, a tape does not move the next scan");
     }
     munmap(shared, sizeof *shared);
 
+    check(status_of(handled_run, 0) == 0, "a handler compiles a source that imports, near the limit");
+    check(status_of(handled_run, 1) == 0, "also if the provider enters a try of its own");
     check(status_of(roomy_run, 1) == 0, "a source runs whose provider passes limit + 16 MiB while it compiles");
     check(status_of(roomy_run, 2) == 71, "a provider that passes limit + 16 MiB when the import runs ends the process");
     check(status_of(declining_run, 0) == 0, "a collection past the hard bound declines, and a later one reclaims");

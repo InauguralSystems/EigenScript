@@ -62,6 +62,7 @@ static uint64_t heap_reserved;
 static uint64_t heap_units_live;
 static uint64_t heap_units_reserved;
 static uint64_t heap_traffic;
+static __thread uint64_t heap_requested;    /* on this thread, in any state */
 static uint64_t last_collection;
 static int64_t heap_scans;
 
@@ -456,11 +457,9 @@ int eigs_heap_collection_due(void) {
     return due;
 }
 
-uint64_t eigs_heap_live(void) {
-    pthread_mutex_lock(&g_alloc_stats_lock);
-    uint64_t live = g_alloc_stats_live;
-    pthread_mutex_unlock(&g_alloc_stats_lock);
-    return live;
+/* Bytes that this OS thread has requested so far; 0 when uncapped. */
+uint64_t eigs_heap_requested(void) {
+    return heap_requested;
 }
 
 /* A failed native build can try growth repeatedly, even after setting
@@ -555,6 +554,7 @@ static void alloc_stats_add_enabled(void *ptr, size_t size, size_t cumulative,
     int reading = eigs_current && eigs_current->heap_unit_open == HEAP_UNIT_READING;
     if (heap_limit) {
         heap_reserved_add_locked(-(uint64_t)reserved);
+        heap_requested += cumulative;
         if (!eigs_current || (!g_in_gc && !reading)) heap_traffic += cumulative;
     }
     if (!ptr) {

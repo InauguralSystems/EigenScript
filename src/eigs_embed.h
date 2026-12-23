@@ -413,9 +413,12 @@ int eigs_register_function_live(const char *name, EigsHostFn fn);
  * (the runtime copies it immediately); static or caller-backed strings are
  * ideal. Provider-served modules are cached like file modules — a
  * second `import name` binds the same module dict. The provider is
- * asked by every import that runs, and in an isolated evaluation also
- * while the importer compiles. It may evaluate source itself. Pass
- * fn=NULL to unregister. */
+ * asked when an import runs, except in a replay. An isolated evaluation
+ * can also ask it earlier, while the importer compiles, so do not count
+ * the calls. It may evaluate source itself. Clear an error that this
+ * leaves (eigs_clear_error), or the import fails with it. After such code
+ * has run in an isolated evaluation, only a source that reads the observer
+ * can import a module that does. Pass fn=NULL to unregister. */
 typedef const char *(*EigsSourceProvider)(const char *name, void *userdata);
 void eigs_set_source_provider(EigsSourceProvider fn, void *userdata);
 

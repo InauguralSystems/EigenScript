@@ -4,7 +4,6 @@
 
 #if !EIGENSCRIPT_FREESTANDING
 #include "fsutil.h"
-#include "vm.h"
 #include <limits.h>
 
 #ifndef EIGENSCRIPT_VERSION

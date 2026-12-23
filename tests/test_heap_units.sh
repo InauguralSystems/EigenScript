@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # The heap accounting of open source units, using the owning variant (#3182).
 set -euo pipefail
+# With the observer on, the compiler asks no provider. A tape changes both.
+unset EIGS_OBS_FORCE EIGS_TRACE EIGS_REPLAY EIGS_REPLAY_STRICT
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 variant=
 for candidate in "$ROOT"/build/*/eigenscript; do
@@ -30,4 +32,4 @@ source "$ROOT/tests/lsan_classify.sh"
 classification=0
 lsan_classify "$(cat "$out")" || classification=$?
 [[ "$rc" -eq 0 && "$classification" -eq 2 ]] || exit 1
-[[ $(grep -Fxc 'PASS: heap source units (121 checks)' "$out") -eq 1 ]]
+[[ $(grep -Fxc 'PASS: heap source units (160 checks)' "$out") -eq 1 ]]

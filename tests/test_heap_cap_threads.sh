@@ -7,6 +7,8 @@
 # embedding front end; tests/test_http_server.sh (HS44-HS46) covers routes and
 # auth sources.
 set -u
+# The rows count to the byte what a program holds without these.
+unset EIGS_OBS_FORCE EIGS_TRACE EIGS_REPLAY EIGS_REPLAY_STRICT
 cd "$(dirname "$0")/.."
 bin=${1:-src/eigenscript}
 case $bin in /*) ;; *) bin=$PWD/$bin ;; esac   # the import rows run from $d
