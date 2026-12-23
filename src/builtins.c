@@ -1690,6 +1690,12 @@ static Value* eigs_json_parse_object(const char *s, int *pos) {
 Value* eigs_json_parse_value(const char *s, int *pos) {
     eigs_json_skip_ws(s, pos);
     if (!s[*pos]) { g_json_parse_err = 1; return make_null(); }  /* #495: value expected, hit EOF */
+    /* #3182: a package's manifest is decoded as front-end work, which polls
+     * the heap cap between values as a parser does between tokens. */
+    if (eigs_reads_manifest() && eigs_compile_exhausted()) {
+        g_json_parse_err = 1;
+        return make_null();
+    }
     if (s[*pos] == '"') return eigs_json_parse_string(s, pos);
     /* Refuse to descend past the nesting limit (stack-exhaustion guard).
      * The enclosing array/object loop breaks on the unconsumed bracket, so

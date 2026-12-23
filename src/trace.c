@@ -2365,7 +2365,7 @@ int trace_set_replay_mem(const char *bytes, size_t len, int strict, TraceRefusal
     }
     /* A sink may already have delivered its header to the host. */
     if (candidate->capped_format && g_trace_enabled && output_format == TRACE_FORMAT_VERSION) {
-        PREFLIGHT_ERROR(reason, "trace: install v17 replay before opening a v16 recording sink\n");
+        PREFLIGHT_ERROR(reason, "trace: install v18 replay before opening a v16 recording sink\n");
         replay_context_free(candidate);
         tape_unlock();
         return 0;
@@ -3401,6 +3401,14 @@ static int records_container_limit(const char *fn) {
                   records_module_text(fn));
 }
 
+/* The two integers at `at` of a record: refusal scans so far, and the bytes
+ * allocated since the last one (eigs_heap_scan_state). */
+static int list_get_scan_state(const Value *v, int at, int64_t *scans, int64_t *traffic) {
+    return list_get_int(v, at, scans) && *scans >= 0 && *scans != INT64_MAX &&
+           list_get_int(v, at + 1, traffic) && *traffic >= 0 &&
+           *traffic <= EIGS_HEAP_SCAN_INTERVAL;
+}
+
 static int replay_take(const char *fn, Value **out, int host, int chunk, Value *prefix, int *taken);
 
 int trace_replay_take(const char *fn, Value **out) {
@@ -3508,9 +3516,7 @@ static int replay_take(const char *fn, Value **out, int host, int chunk, Value *
             !v || v->type != VAL_LIST ||
             (v->data.list.count != 5 &&
              (host || (v->data.list.count != 7 && v->data.list.count != 9) ||
-              (v->data.list.count == 9 &&
-               (!list_get_int(v, 7, &scans) || scans < 0 || scans == INT64_MAX ||
-                !list_get_int(v, 8, &traffic) || traffic < 0 || traffic > EIGS_HEAP_SCAN_INTERVAL)) ||
+              (v->data.list.count == 9 && !list_get_scan_state(v, 7, &scans, &traffic)) ||
               !list_get_int(v, 5, &pending) || pending < 0 || pending > 1 ||
               !list_get_int(v, 6, &room) || room < 0 || room > EIGS_HEAP_MAX_RECOVERY)) ||
             !list_get_int(v, 3, &origin) ||
@@ -3618,29 +3624,36 @@ refused: {
 
 /* Source text is an input, not a recipe to consult the host again.  Keep each
  * chunk small enough that worst-case \xNN escaping cannot hit the 64 KiB
- * record ceiling.  The metadata is [ok, identity-or-error, byte_count]. */
+ * record ceiling.  The metadata is [ok, identity-or-error, byte_count]. A live
+ * run under a heap cap can reclaim released values before it reads the text or
+ * a package's manifest (#3182). Replay has neither file to ask about, so the
+ * metadata then ends with the two integers of eigs_heap_scan_state. */
 #define TRACE_SOURCE_CHUNK 12000
 #define TRACE_SOURCE_MAX (10u * 1024u * 1024u)
 int trace_source_record(const char *kind, const char *source, size_t size,
                         const char *identity, const char *error) {
     if (!__builtin_expect(g_trace_enabled, 0)) return 1;
-    if (!error && size > TRACE_SOURCE_MAX) {
-        char message[160];
+    char message[160];
+    int too_large = !error && size > TRACE_SOURCE_MAX;
+    if (too_large) {
         snprintf(message, sizeof message,
                  "%s: source is %zu bytes, over the %u-byte trace cap",
                  kind, size, TRACE_SOURCE_MAX);
-        TapeField fields[] = {{.type = TF_BOOL, .number = 0}, tape_text(message), tape_integer(0)};
-        trace_outcome(kind, fields, 3, 1, 0);
-        rt_error(EK_IO, 0, "%s", message);
-        return 0;
+        error = message;
     }
+    int reclaimed = eigs_current && eigs_current->heap_unit_open == HEAP_UNIT_READING &&
+                    eigs_current->heap_read_reclaimed;
+    int64_t scans = 0, traffic = 0;
+    if (reclaimed) eigs_heap_scan_state(&scans, &traffic);
     TapeField fields[] = {
         {.type = TF_BOOL, .number = error == NULL},
         tape_text(error ? error : (identity ? identity : "")),
-        tape_integer(error ? 0 : EIGS_NARROW(int64_t, size))
+        tape_integer(error ? 0 : EIGS_NARROW(int64_t, size)),
+        tape_integer(scans), tape_integer(traffic)
     };
-    trace_outcome(kind, fields, 3, 1, 0);
-    if (error) return 1;
+    trace_outcome(kind, fields, reclaimed ? 5 : 3, 1, 0);
+    if (too_large) rt_error(EK_IO, 0, "%s", message);
+    if (error) return !too_large;
     char chunk_kind[96];
     snprintf(chunk_kind, sizeof chunk_kind, "%s_chunk", kind);
     for (size_t off = 0; off < size; off += TRACE_SOURCE_CHUNK) {
@@ -3660,7 +3673,10 @@ int trace_source_replay(const char *kind, char **source, long *size,
     if (!trace_replay_take(kind, &meta)) return -1;
     /* The tape reader raised: text refused before the read, or a bad tape. */
     if (g_has_error) { val_decref(meta); return -1; }
-    if (!meta || meta->type != VAL_LIST || meta->data.list.count != 3 ||
+    int64_t scans = -1, traffic = 0;
+    if (!meta || meta->type != VAL_LIST ||
+        (meta->data.list.count != 3 &&
+         (meta->data.list.count != 5 || !list_get_scan_state(meta, 3, &scans, &traffic))) ||
         list_elem_type(meta, 0) != VAL_BOOL || list_elem_type(meta, 1) != VAL_STR ||
         (list_elem_type(meta, 2) != VAL_INT && list_elem_type(meta, 2) != VAL_FLOAT)) {
         val_decref(meta);
@@ -3683,22 +3699,21 @@ int trace_source_replay(const char *kind, char **source, long *size,
     }
     int64_t taped_size = 0;
     slot_int_value(list_slot(meta, 2), &taped_size);
+    char *taped = xstrdup(detail);
+    val_decref(meta);
+    if (scans >= 0) vm_replay_heap_refusal(scans, traffic);
     if (!ok) {
-        *error = xstrdup(detail);
-        val_decref(meta);
+        *error = taped;
         return 1;
     }
     if (taped_size < 0 || taped_size > TRACE_SOURCE_MAX) {
-        val_decref(meta);
+        free(taped);
         rt_error(EK_IO, 0, "%s: invalid source size %lld (maximum %u)",
                  kind, (long long)taped_size, TRACE_SOURCE_MAX);
         return -1;
     }
     long n = (long)taped_size;
-    *identity = tape_strdup(detail);    /* a live read keeps no path on the heap */
-    val_decref(meta);
-    /* The live read asked first, which can reclaim released values. */
-    if (n && records_module_text(kind)) vm_heap_text_past_stop(EIGS_NARROW(size_t, n) + 1);
+    *identity = taped;
     char *buf = xmalloc(EIGS_NARROW(size_t, n) + 1);
     size_t off = 0;
     char chunk_kind[96];

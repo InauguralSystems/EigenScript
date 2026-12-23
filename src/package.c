@@ -143,8 +143,12 @@ static void check_manifest(strbuf *errors, const char *name, Value *manifest) {
     if (req) check_requires(errors, name, req);
 }
 
+/* #3182: under a heap cap this stops where a front end does. The caller looks
+ * at compile_heap_stop: set, the manifest does not fit and nothing is known
+ * about the package. */
 char *eigs_package_requirements_error(const char *name, const char *path) {
     struct stat st;
+    eigs_current->compile_heap_stop = 0;
     int found = lstat(path, &st);
     if (found < 0 && errno == ENOENT) return NULL;
     /* Follow manifest symlinks, but distinguish a dangling link from an
@@ -152,18 +156,25 @@ char *eigs_package_requirements_error(const char *name, const char *path) {
     if (found == 0 && S_ISLNK(st.st_mode)) found = stat(path, &st);
     strbuf errors;
     strbuf_init(&errors);
+    int parse_errors = g_parse_errors;
+    EIGS_HEAP_SOURCE_UNIT(unit);        /* 0 beside the unit of an import */
+    eigs_heap_unit_read_begin(unit);
+    eigs_current->front_end_depth++;
+    eigs_diag_suppress_begin();
     long size = 0;
     char *text = found == 0 && S_ISREG(st.st_mode) && st.st_size < INT_MAX &&
-                 vm_heap_charge(EIGS_NARROW(size_t, st.st_size) + 1)
+                 !eigs_heap_compile_stop(EIGS_NARROW(size_t, st.st_size) + 1)
                ? read_file_util(path, &size) : NULL;
     if (!text) {
         strbuf_append_fmt(&errors, "package %s: cannot read eigs.json", name);
     } else {
-        /* #3182: a replay reads no manifest, so whatever stayed of it would only
-         * count in the recording. Its keys and number boxes go with it, and its
-         * parts at once: a JSON tree has no cycles for which the collector
-         * should keep them. */
-        uint32_t outer = g_sandbox_intern_scope, scope = env_intern_scope_begin();
+        /* A replay reads no manifest, so whatever stayed of it would only count
+         * in the recording. Its keys and number boxes go with it, and its parts
+         * at once: a JSON tree has no cycles for which the collector should
+         * keep them. */
+        EnvInternTable *names = eigs_current->intern_tbl;
+        eigs_current->intern_tbl = env_intern_table_new();
+        eigs_current->intern_tbl->temporary = 1;
         EigsNumberPools pools = eigs_number_pools();
         int collects = g_gc_enabled;
         g_gc_enabled = 0;
@@ -179,7 +190,16 @@ char *eigs_package_requirements_error(const char *name, const char *path) {
         if (manifest) val_decref(manifest);
         g_gc_enabled = collects;
         eigs_number_pools_trim(pools);
-        env_intern_scope_end(scope, outer);
+        env_intern_table_unref(eigs_current->intern_tbl);
+        eigs_current->intern_tbl = names;
+    }
+    eigs_diag_suppress_end();
+    eigs_current->front_end_depth--;
+    g_parse_errors = parse_errors;
+    if (eigs_current->compile_heap_stop) {
+        strbuf_free(&errors);
+        strbuf_init(&errors);
+        strbuf_append_fmt(&errors, "package %s: eigs.json does not fit under EIGS_MAX_HEAP", name);
     }
     if (errors.len) return strbuf_finish(&errors);
     strbuf_free(&errors);

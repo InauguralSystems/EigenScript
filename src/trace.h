@@ -32,7 +32,7 @@ typedef union { double d_; uint64_t u; } EigsSlot;   /* d_: read via SLOT_F64_RA
  * Older readers must refuse the capped format before serving a listing
  * in construction order (docs/reference/TRACE.md). */
 #define TRACE_FORMAT_VERSION 16  /* mandatory dictionary key in the session header */
-#define TRACE_CAPPED_FORMAT_VERSION 17  /* construction order and refusal schedule */
+#define TRACE_CAPPED_FORMAT_VERSION 18  /* construction order and refusal schedule */
 #define TRACE_STREAM_KEY_MAX 1024
 
 /* Parse one v10 float token (finite decimal, inf, -inf, nan). Advances only

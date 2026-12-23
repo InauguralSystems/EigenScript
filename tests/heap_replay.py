@@ -136,8 +136,8 @@ def check_rerecord(binary, root):
         **env, "EIGS_MAX_HEAP": str(4 * MIB), "EIGS_TRACE": str(tape)})
     replay = subprocess.check_output(cmd, timeout=30, env={
         **env, "EIGS_REPLAY": str(tape), "EIGS_REPLAY_STRICT": "1", "EIGS_TRACE": str(copy)})
-    if record != replay or not copy.read_bytes().startswith(b"V 17 "):
-        raise AssertionError("re-recording a capped listing must preserve v17")
+    if record != replay or not copy.read_bytes().startswith(b"V 18 "):
+        raise AssertionError("re-recording a capped listing must preserve v18")
 
 
 def check_modules(binary, root):
@@ -301,9 +301,10 @@ catch e:
     if most[0] != most[1]:
         raise AssertionError(("the size of a manifest moved the limit", most))
     # A text or a file refused before it is read makes the program reclaim too.
-    # The integers in this ring go to a pool for reuse and stay in use in both
-    # runs. The numbers that the replay decodes from the recorded error must not.
-    # The last buffer tells, to the byte.
+    # The integers in this ring then go to a pool for reuse and stay in use in
+    # both runs, or are freed with the refused source. The numbers that the replay
+    # decodes from the recorded error must not stay. `spare` takes the last box
+    # that the pool had before. The last buffer tells, to the byte.
     (live / "huge.eigs").write_text("#" * 7000000 + "\nx is 1\n")
     for name in ("heavy", "wide"):
         (packages / name).mkdir()
@@ -322,6 +323,7 @@ ring is {{"ids": ids}}
 ring.self is ring
 ids is null
 ring is null
+spare is 4611686018427387904 + i
 try:
     {site}
 catch e:
@@ -363,10 +365,9 @@ catch e:
 print of outcome
 ''', ("import heavy", size)), 1000, 400000, (b"fits\n", b"limit\n"))
     # A manifest can also need too much once it is decoded. No request for these
-    # lists is large enough to be charged, so the last one can be what crosses the
-    # hard bound. Then the import has to raise, not the next one to ask.
+    # lists is large enough to be charged: the decoder has to ask between them.
     (packages / "wide" / "eigs.json").write_text(
-        json.dumps({"name": "wide", "lists": [[[[]] * 40] * 40] * 40}))
+        json.dumps({"name": "wide", "lists": [[[[]] * 40] * 40] * 25}))
     turning_point(lambda held: recorded(f'''held is byte_buffer of {held}
 try:
     import wide
@@ -374,8 +375,49 @@ try:
 catch e:
     print of e.kind
 ''', ("import wide", held)), 0, 4000000, (b"fits\n", b"limit\n"))
-    # A file that cannot be opened must not be asked about, which reclaims: the
-    # tape has only its error. Root can open it, and loads one more module.
+    # Beside dead rings, a manifest fits only once they are reclaimed; one of
+    # these two is then refused for what it requires. So does a module of 11 MB,
+    # which the recorder refuses, as larger than a tape may hold. Replay knows of
+    # none of these sizes. The last buffer tells whether it reclaimed at the same
+    # point: it needs the later rings, and no scan is due.
+    for name, needs in (("roomy", ">=0.1.0"), ("picky", ">=99.0.0")):
+        (packages / name).mkdir()
+        (packages / name / "eigs.json").write_text(json.dumps({
+            "name": name, "about": "d" * 2500000, "requires": {"eigenscript": needs}}))
+        (packages / name / f"{name}.eigs").write_text("x is 1\n")
+    (live / "vast.eigs").write_text("#" * 11000000 + "\nx is 1\n")
+    for site, cap, held, rings, ends in (
+            ("import roomy", 4 * MIB, 0, 14, (b"loaded\nfits\n", b"loaded\nlimit\n")),
+            ("import picky", 4 * MIB, 0, 14, (b"io\nfits\n", b"io\nlimit\n")),
+            ("import vast", 12 * MIB, 4000000, 26, (b"io\nfits\n", b"io\nlimit\n")),
+            ('load_file of "vast.eigs"', 12 * MIB, 4000000, 26, (b"io\nfits\n", b"io\nlimit\n"))):
+        turning_point(lambda size: recorded(f'''held is byte_buffer of {held}
+define leave(n) as:
+    loop while n > 0:
+        local ring is {{"pad": buffer of 32768}}
+        ring.self is ring
+        n is n - 1
+leave of {rings}
+try:
+    {site}
+    print of "loaded"
+catch e:
+    print of e.kind
+    e is null
+leave of 4
+try:
+    last is byte_buffer of {size}
+    print of "fits"
+catch e:
+    print of e.kind
+''', (site, size), cap), (cap - held) // 2, cap - held, ends)
+    # What was reclaimed before is not a matter of the module's record.
+    recorded("try:\n    big is buffer of 4000000\ncatch e:\n    import m3000\n", "reclaimed before")
+    records = [line for line in tape.read_bytes().splitlines() if line.startswith(b"N 0 import_source=")]
+    if len(records) != 1 or not records[0].endswith(b'm3000.eigs", 28890]'):
+        raise AssertionError(("a record must have only its own reclaim", records))
+    # The size of a file that cannot be opened is asked about too, which
+    # reclaims. Root can open it, and loads one more module.
     locked = live / "locked.eigs"
     locked.write_text("#" * (3 * MIB // 2) + "\nx is 1\n")
     locked.chmod(0)

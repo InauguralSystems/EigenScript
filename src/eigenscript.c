@@ -4384,7 +4384,8 @@ int dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
      * isolated from host mutable values, and promotion gives an escaped dict
      * ownership of a private key copy. Sending those attacker-controlled keys
      * to the process-lifetime table would bypass both scoped cleanup and the
-     * sandbox allocation boundary. */
+     * sandbox allocation boundary. A temporary table keeps its keys also when
+     * multithreaded: its dictionaries go before it does. */
     char *interned;
     if (g_sandbox_intern_scope != 0) {
         interned = env_intern_name(key);
@@ -4396,7 +4397,8 @@ int dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
         interned = env_intern_scope_promote(dict, interned);
         if (interned == original)
             intern_ref_add(&dict->data.dict.intern_refs, eigs_current->intern_tbl);
-    } else if (__builtin_expect(g_vm_multithreaded, 0)) {
+    } else if (__builtin_expect(g_vm_multithreaded, 0) &&
+               !eigs_current->intern_tbl->temporary) {
         interned = (char *)shared_intern_key(key);
     } else {
         /* Index initialization publishes the immutable process key before

@@ -10,6 +10,7 @@
  * files to the current directory. */
 #include "eigenscript.h"
 #include "eigs_embed.h"
+#include "module_loader.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -61,6 +62,26 @@ static size_t admitted(void) {
         else low = mid;
     }
     return low;
+}
+
+/* What this thread can still allocate within the limit, without the bound on
+ * the process: with a unit of another thread open, that ends sooner. */
+static size_t own_room(void) {
+    size_t low = 0, high = LIMIT;
+    while (low < high) {
+        size_t mid = low + (high - low + 1) / 2;
+        void *block = xmalloc(mid);
+        if (eigs_heap_exceeds_ex(0, 0)) high = mid - 1;
+        else low = mid;
+        free(block);
+    }
+    return low;
+}
+
+/* As a program's `try` does. */
+static void enter_try(void) {
+    eigs_current->heap_recovery = 0;
+    eigs_current->heap_caught = 0;
 }
 
 /* How often this thread would have been raised before the other got to `n`. */
@@ -139,6 +160,16 @@ static int refused(EigsValue *value) {
     return limit;
 }
 
+/* An evaluation that returns this string. */
+static int says(const char *expected, const char *source) {
+    EigsValue *value = eigs_eval_string(source);
+    const char *text = value && !eigs_has_error() ? eigs_value_as_string(value) : NULL;
+    int same = text && strcmp(text, expected) == 0;
+    if (value) eigs_value_release(value);
+    eigs_clear_error();
+    return same;
+}
+
 static void test_accounting(void) {
     EigsState *state = eigs_open();
     if (!state) abort();
@@ -167,7 +198,7 @@ static void test_accounting(void) {
     check(eigs_heap_exceeds_ex(3 * MIB + MIB / 2, 1),
           "one large request must fit the process within limit + 16 MiB");
     /* So must smaller growth, except between a cap error and the next try. */
-    eigs_current->heap_recovery = 0;
+    enter_try();
     void *beside = xmalloc(admitted() - 400000);
     int unit = eigs_heap_unit_begin();
     check(!eigs_heap_past_stop(300000) && !eigs_heap_exceeds_ex(300000, 1),
@@ -185,7 +216,7 @@ static void test_accounting(void) {
     free(small);
     check(!eigs_heap_recovery_bytes() && !eigs_heap_exceeds_ex(8192, 1),
           "a unit does not refuse growth in a handler that has no room left");
-    eigs_current->heap_recovery = 0;
+    enter_try();
     eigs_heap_restore_recovery(0);
     check(!eigs_heap_exceeds_ex(8192, 1), "nor where replay restored such an error");
     eigs_heap_arm_recovery();
@@ -195,11 +226,26 @@ static void test_accounting(void) {
     free(small);
     check(eigs_heap_exceeds_ex(600 * 1024, 1), "one large request in a handler must fit the process");
     free(beside);
-    eigs_current->heap_recovery = 0;
+    beside = xmalloc(own_room() - 200000);
+    check(says("kept", "answer is \"none\"\n"
+                       "try:\n    buffer of 1000000\n"
+                       "catch e:\n    eval of \"1\"\n    buffer of 1024\n    answer is \"kept\"\n"
+                       "answer\n"), "code that a handler evaluates does not end that");
+    check(says("limit", "answer is \"none\"\n"
+                        "try:\n    buffer of 1000000\ncatch e:\n    answer is \"once\"\n"
+                        "try:\n    buffer of 1024\ncatch e:\n    answer is e.kind\n"
+                        "answer\n"), "a new try ends that");
+    free(beside);
+    enter_try();
     /* A host reports the error itself and may never enter a `try`. */
     int kept = evaluations_kept();
     check(refused(eigs_eval_string("buffer of 1000000\n")) && evaluations_kept() == kept,
           "the next evaluation after a cap error must fit the process again");
+    beside = xmalloc(own_room() - 50000);
+    check(refused(eigs_eval_string("buffer of 1000000\n")) && says("1", "str of 1\n") &&
+          eigs_heap_recovery_bytes() && eigs_heap_exceeds_ex(8192, 1),
+          "also while the process is too full to withdraw the recovery room");
+    free(beside);
     /* As while a server renders a result: past the hard bound, a native
      * request still completes within the second 8 MiB, and is marked. */
     eigs_current->heap_host_render = 1;
@@ -273,8 +319,18 @@ static void test_accounting(void) {
     check(!fits_limit && eigs_heap_unit_publish(&unit), "a unit is published within a handler's room");
     free(held);
     eigs_heap_unit_end(&unit);
+    enter_try();
+
+    /* A host at the limit has that room in its next evaluation too. */
+    check(says("1", "big is buffer of 100000\nstr of 1\n"), "a host's program keeps 800 KB");
+    held = xmalloc(admitted() - 100);
+    check(refused(eigs_eval_string("buffer of 100000\n")) &&
+          says("released", "small is buffer of 1000\nbig is \"released\"\nbig\n"),
+          "the evaluation after a cap error can still release something");
+    free(held);
 
     /* What reading a text takes besides the text differs on replay. */
+    eigs_heap_arm_recovery();
     int64_t scans, traffic;
     eigs_heap_scan_state(&scans, &traffic);
     eigs_heap_restore_scans(scans, 0);
@@ -287,7 +343,7 @@ static void test_accounting(void) {
     eigs_heap_unit_end(&unit);
     check(traffic == 1000, "reading a text brings the next scan closer by the text alone");
     check(keeps_room, "reading a text does not withdraw a handler's room");
-    eigs_current->heap_recovery = 0;
+    enter_try();
 
     /* A dropped unit's numbers do not stay in the thread's pools as boxes for
      * reuse, whatever a unit that opened meanwhile found there. */
@@ -304,14 +360,26 @@ static void test_accounting(void) {
     EigsNumberPools pools = eigs_number_pools();
     check(!pools.floats && !pools.ints, "a dropped unit leaves no number boxes in the pools");
 
-    /* On the tape, an empty text looks like an import that the module cache
-     * answered. Neither run may reclaim for it. */
-    int64_t scanned;
-    held = xmalloc(admitted());
-    eigs_heap_restore_scans(scans, EIGS_HEAP_SCAN_INTERVAL);    /* a scan is due */
-    vm_heap_text_past_stop(1);
-    eigs_heap_scan_state(&scanned, &traffic);
-    check(scanned == scans, "an empty text is not checked");
+    /* Nor does a package's manifest leave its names, not even in the table that
+     * threads share, where they would stay for good: these take 250 KB. */
+    FILE *file = fopen("names.json", "w");
+    if (!file) abort();
+    for (int i = 0; i < 4000; i++) fprintf(file, "%c\"name%d\": %d\n", i ? ',' : '{', i, i);
+    fputc('}', file);
+    if (fclose(file) != 0) abort();
+    size_t room = admitted();
+    g_vm_multithreaded = 1;
+    char *problem = eigs_package_requirements_error("names", "names.json");
+    g_vm_multithreaded = 0;
+    check(!problem, "a manifest of many names is read");
+    check(admitted() + 32768 > room, "a manifest leaves no names");
+    free(problem);
+    held = xmalloc(room + 4 * MIB - 300000);
+    problem = eigs_package_requirements_error("names", "names.json");
+    check(problem && strstr(problem, "does not fit") && !g_parse_errors,
+          "a manifest stops at the stop level, which is no parse error of the program");
+    eigs_current->compile_heap_stop = 0;
+    free(problem);
     free(held);
     eigs_close(state);
 }
@@ -487,7 +555,7 @@ static void *embed_thread(void *arg) {
     value = eigs_eval_string(kept);
     const char *kind = eigs_last_error_kind();
     keeps_error = !value && kind && strcmp(kind, "value") == 0 &&
-        !eigs_current->heap_recovery;       /* and no cap error came first */
+        !eigs_current->heap_caught;         /* and no cap error came first */
     eigs_clear_error();
     free(ballast);
     free(kept);

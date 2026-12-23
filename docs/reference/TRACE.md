@@ -440,7 +440,10 @@ Notes on the families:
   string. Replay prints the recorded warning instead of resolving the paths
   again. If the package's runtime requirements prevent an import,
   `import_source` records that failure. Replay uses the recorded result
-  without reading the manifest.
+  without reading the manifest. The metadata is `[ok, path or error, bytes]`.
+  A run under `EIGS_MAX_HEAP` that reclaimed released values before it read
+  the text or the package's `eigs.json` adds the last two integers of a
+  [heap refusal](#format-versioning-411), and replay reclaims at that point.
 - **Observer gate sources:** the observer gate reads the modules a program
   loads by literal path before it runs, to decide whether the observer can
   stay off (docs/explanation/OBSERVER.md). Each module source it reads is recorded as
@@ -902,12 +905,13 @@ value encoding and continuation framing. The payload is the saved catch
 value when present and `null` otherwise. The original line and formatted
 host diagnostic survive nested calls.
 
-Uncapped tapes use **v16**. With a heap cap the writer uses **v17**,
+Uncapped tapes use **v16**. With a heap cap the writer uses **v18**,
 so a v16-only reader refuses the tape before it can expose an unsorted
-listing. Re-recording a v17 input keeps v17 even without a heap cap,
-because replay copies encoded records. Install a v17 memory source before
+listing. Re-recording a v18 input keeps v18 even without a heap cap,
+because replay copies encoded records. Install a v18 memory source before
 opening the recording sink. An existing v16 sink cannot change its header.
-Both readers accept v16 and v17 with a matching runtime version.
+Both readers accept v16 and v18 with a matching runtime version. **v18**
+(#3182) added to v17 the refusals and reclaims of `import` and `load_file`.
 
 A heap refusal while building the result
 of `ls`, `args`, `gfx_read`, `http_request_header`, `http_fetch` or
@@ -1085,9 +1089,9 @@ in-run time travel.
   already returned.
 - Recording is compile-gated: the compiler enables it when the program
   contains `prev of`, any `at <expr>` qualifier, or a reference to
-  `state_at` (and `EIGS_TRACE`, or a replay under `EIGS_MAX_HEAP`,
-  enables it unconditionally). Other programs
-  with no temporal queries pay nothing per assign — profiling showed
+  `state_at`. Programs with no temporal queries pay nothing per assign,
+  except under `EIGS_TRACE` or in a replay under `EIGS_MAX_HEAP`, which
+  turn on the assignment hook but keep no history — profiling showed
   the previous always-on recording cost roughly a third of a
   dispatch-heavy workload's runtime. Since a program cannot observe
   history without containing a query, the gate is invisible — with one

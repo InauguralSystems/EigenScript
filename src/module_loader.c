@@ -326,16 +326,19 @@ Value *eigs_import_module(const char *name, int current_line) {
             memcpy(manifest, path_buf, dir_len);
             memcpy(manifest + dir_len, "eigs.json", sizeof "eigs.json");
             resolution_error = eigs_package_requirements_error(name, manifest);
-            free(manifest);
-            if ((g_has_error && g_error_kind == EK_LIMIT) || !vm_heap_charge(0)) {
-                /* The manifest is too large, not invalid. Reclaim now, as the
-                 * replay of this refusal does. */
+            if (eigs_current->compile_heap_stop) {
+                /* #3182: too large beside released values, perhaps. Reclaim
+                 * them, as for a module's text, and try once more. */
                 free(resolution_error);
                 vm_heap_exceeds_after_collect(0, 1);
-                if (__builtin_expect(g_trace_enabled, 0)) {
+                resolution_error = eigs_package_requirements_error(name, manifest);
+            }
+            free(manifest);
+            if (eigs_current->compile_heap_stop) {
+                free(resolution_error);
+                if (__builtin_expect(g_trace_enabled, 0))
                     trace_nondet_string("import_warning", "");
-                    trace_nondet_value("import_source", NULL);
-                }
+                vm_heap_refuse_text("import_source");
                 return make_null();
             }
         }

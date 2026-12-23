@@ -189,7 +189,9 @@ static void heap_unit_close_locked(int *unit) {
 }
 
 void eigs_heap_unit_read_begin(int unit) {
-    if (unit) eigs_current->heap_unit_open = HEAP_UNIT_READING;
+    if (!unit) return;
+    eigs_current->heap_unit_open = HEAP_UNIT_READING;
+    eigs_current->heap_read_reclaimed = 0;
 }
 
 void eigs_heap_unit_read_end(int unit, size_t text_bytes) {
@@ -241,8 +243,7 @@ void eigs_heap_unit_end(int *unit) {
  * Requests in flight count: a block that another thread is resizing is not
  * live meanwhile, however large it is. */
 int eigs_heap_unit_publish(int *unit) {
-    uint64_t ceiling = eigs_current->heap_recovery > heap_limit
-        ? eigs_current->heap_recovery : heap_limit;
+    uint64_t ceiling = eigs_current->heap_recovery ? eigs_current->heap_recovery : heap_limit;
     pthread_mutex_lock(&g_alloc_stats_lock);
     heap_promise_locked(0);
     int fits = heap_measured_locked(1) <= ceiling;
@@ -260,7 +261,7 @@ int eigs_heap_exceeds_ex(size_t growth, int use_room) {
     pthread_once(&g_alloc_stats_once, alloc_stats_init);
     if (!heap_limit) return 0;
     uint64_t ceiling = heap_limit;
-    if (use_room && eigs_current && eigs_current->heap_recovery > ceiling)
+    if (use_room && eigs_current && eigs_current->heap_recovery)
         ceiling = eigs_current->heap_recovery;
     pthread_mutex_lock(&g_alloc_stats_lock);
     int exceeded = growth > ceiling || heap_measured_locked(0) > ceiling - growth;
@@ -270,7 +271,7 @@ int eigs_heap_exceeds_ex(size_t growth, int use_room) {
      * MiB. Between a cap error and its next try or run, a thread is not
      * refused for that: its handler would raise again, for storage of others.
      * Only growth larger than any recovery room is. */
-    int caught = eigs_current && eigs_current->heap_recovery;
+    int caught = eigs_current && eigs_current->heap_caught;
     if (!exceeded && growth && (!caught || growth > EIGS_HEAP_MAX_RECOVERY)) {
         /* A front end charges the copy that it was just promised. */
         uint64_t others = heap_reserved - (eigs_current ? eigs_current->heap_promised : 0);
@@ -286,10 +287,11 @@ int eigs_heap_exceeds_ex(size_t growth, int use_room) {
  * same process allowance. Never use the live watermark as a new base. */
 void eigs_heap_arm_recovery(void) {
     if (!heap_limit || !eigs_current) return;
+    eigs_current->heap_caught = 1;
     uint64_t base = eigs_current->heap_recovery;
     /* The dispatch that first reports a crossing may already be above
      * the limit. Leave one slice for that overshoot and one for cleanup. */
-    if (base <= heap_limit) base = heap_limit > UINT64_MAX - EIGS_HEAP_RECOVERY_ROOM
+    if (!base) base = heap_limit > UINT64_MAX - EIGS_HEAP_RECOVERY_ROOM
         ? UINT64_MAX : heap_limit + EIGS_HEAP_RECOVERY_ROOM;
     if (base - heap_limit >= EIGS_HEAP_MAX_RECOVERY) return;
     eigs_current->heap_recovery = base > UINT64_MAX - EIGS_HEAP_RECOVERY_ROOM
@@ -303,11 +305,11 @@ int64_t eigs_heap_recovery_bytes(void) {
     return ceiling ? EIGS_NARROW(int64_t, ceiling - heap_limit) : 0;
 }
 
-/* The recorded error had armed the room, so 0 means it was withdrawn since. */
 void eigs_heap_restore_recovery(uint64_t room) {
     if (!heap_limit) return;
-    eigs_current->heap_recovery = heap_limit > UINT64_MAX - room
-        ? UINT64_MAX : heap_limit + room;
+    eigs_current->heap_caught = 1;
+    eigs_current->heap_recovery = !room ? 0
+        : heap_limit > UINT64_MAX - room ? UINT64_MAX : heap_limit + room;
 }
 
 /* Whether the live and reserved bytes this thread measures are past the hard
@@ -577,9 +579,8 @@ static void alloc_stats_add_enabled(void *ptr, size_t size, size_t cumulative,
         eigs_current->heap_over_stop = g_alloc_stats_live > heap_compile_stop_level();
         if (used > heap_limit) {
             if (used > eigs_current->heap_recovery) eigs_current->heap_pending = 1;
-        } else if (eigs_current->heap_recovery > heap_limit &&
-                   heap_limit - used >= EIGS_HEAP_RECOVERY_ROOM && !reading) {
-            eigs_current->heap_recovery = heap_limit;
+        } else if (heap_limit - used >= EIGS_HEAP_RECOVERY_ROOM && !reading) {
+            eigs_current->heap_recovery = 0;
         }
     }
     g_alloc_stats_cumulative += cumulative;

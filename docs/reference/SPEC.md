@@ -226,7 +226,8 @@ uses the first recorded key even when a valid override is present. Never set a f
   file that `load_file`, `import` or a host's `eigs_eval_file` names is
   checked against this stop level before it is read. If it would take the
   program past the limit, released values are reclaimed first. A package's
-  `eigs.json` is held to the same level while it is read and decoded, and
+  `eigs.json` is held to the same level while it is read and decoded. One
+  that passes it is read once more after released values are reclaimed, and
   nothing of it stays. Each copy
   whose size follows the source (a token's text, a growing literal, a string
   literal in the tree or the constant pool, the copy that the bytecode

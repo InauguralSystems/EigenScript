@@ -1222,17 +1222,15 @@ int vm_heap_charge(size_t bytes) {
     int raisable = eigs_current->heap_host_render ||
                    (eigs_current->vm && g_vm.frame_count);
     if (!raisable) return 1;
+    /* #3182: a package's manifest is decoded as front-end work, for its import
+     * to refuse (eigs_import_module). */
+    if (eigs_reads_manifest()) return bytes < 4096 || !eigs_heap_compile_stop(bytes);
     /* #3145: past the hard bound (heap_hard_crossed) every charge refuses
      * without a recheck; otherwise large growth is checked as before. */
     int refuse = eigs_current->heap_hard_crossed;
     if (!refuse && bytes >= 4096)
-        /* #3182: a package's manifest is read with the module's text, and like
-         * the text stops at the front-end level. It must not reclaim: a replay
-         * reads no manifest and would keep what the recording gave up. */
-        refuse = eigs_current->heap_unit_open == HEAP_UNIT_READING
-            ? eigs_heap_past_stop(bytes)
-            : eigs_heap_exceeds_ex(bytes, 1) &&
-              vm_heap_exceeds_after_collect(bytes, 1);
+        refuse = eigs_heap_exceeds_ex(bytes, 1) &&
+                 vm_heap_exceeds_after_collect(bytes, 1);
     if (refuse) {
         eigs_current->heap_pending = 0;
         eigs_current->heap_hard_crossed = 0;
@@ -1257,6 +1255,7 @@ void vm_heap_settle_catch(void) {
 /* What the collector frees is the program's: an open source unit did not
  * request it, and other threads must see it go (#3182). */
 static void heap_reclaim(int scan) {
+    eigs_current->heap_read_reclaimed = 1;
     EigsHeapPause unit = eigs_heap_unit_pause();
     if (g_vm_multithreaded) gc_collect_value_candidates();
     else if (scan) gc_collect_cycles();
@@ -1274,8 +1273,9 @@ int vm_heap_exceeds_after_collect(size_t bytes, int use_room) {
     return eigs_heap_exceeds_ex(bytes, use_room);
 }
 
-/* Replay skips the partial result. Its diagnostic allocations cannot
- * tell us whether the skipped growth collected cycles. */
+/* Replay skips the partial result, and what an import or load_file read
+ * besides the text. Its diagnostic allocations cannot tell us whether the
+ * skipped growth collected cycles. */
 void vm_replay_heap_refusal(int64_t scans, int64_t traffic) {
     int ran = eigs_heap_restore_scans(scans, traffic);
     if (g_gc_enabled && !g_in_gc) heap_reclaim(ran);
@@ -1311,12 +1311,8 @@ void vm_heap_unit_publish(int *unit) {
  * the front-end stop level. #3182: asked before the text is read, because
  * other threads' checks leave out what a source unit holds: N threads could
  * each read a file of any size. A front end cannot reclaim, so when the text
- * would cross the limit, reclaim here, as eval's charge for its copy does.
- * Replay asks again before it copies the taped text, so both runs reclaim at
- * the same point. An empty text (its NUL alone) is not checked: on the tape it
- * looks like an import that the module cache answered. */
+ * would cross the limit, reclaim here, as eval's charge for its copy does. */
 int vm_heap_text_past_stop(size_t bytes) {
-    if (bytes <= 1) return 0;
     if (eigs_heap_exceeds_ex(bytes, 1)) vm_heap_exceeds_after_collect(bytes, 1);
     return eigs_heap_past_stop(bytes);
 }
@@ -4196,6 +4192,7 @@ vm_budget_dispatch:
         /* Retry under the normal cap, with a handler installed before
          * the first allocation can deliver another crossing. */
         eigs_current->heap_recovery = 0;
+        eigs_current->heap_caught = 0;
         DISPATCH();
     }
 
@@ -5507,9 +5504,10 @@ static Value *vm_execute_common(EigsChunk *chunk, Env *env, int call_argc) {
      * callback used to re-enter the scheduler and deadlock its own task
      * (#1437). execute_depth follows the native vm_execute boundary itself. */
     int outermost = (g_vm.execute_depth == 0);
-    /* A new run starts in no handler. An embedding host may never enter a
-     * `try`, which ends an earlier cap error's exemption otherwise (#3182). */
-    if (outermost && !eigs_heap_recovery_bytes()) eigs_current->heap_recovery = 0;
+    /* #3182: a new run starts in no handler. An embedding host may never enter
+     * a `try`, which ends an earlier cap error's exemption otherwise. The
+     * recovery room stays: the process can still be at the limit. */
+    if (outermost) eigs_current->heap_caught = 0;
 #if VM_FRAMES_MAX > VM_DEFAULT_FRAMES
     if (!outermost && !vm_callback_stack_available()) {
         rt_error(EK_LIMIT, g_vm.current_line, "call stack overflow");

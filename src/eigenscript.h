@@ -954,6 +954,7 @@ typedef struct EnvInternValueOwner EnvInternValueOwner;
 /* #1065: see EigsThread.intern_tbl. */
 struct EnvInternTable {
     int            refcount;                       /* atomic */
+    int            temporary;   /* its names' users stay on this thread and go first */
     EnvNameIntern *buckets[ENV_NAME_INTERN_BUCKETS];
 };
 /* Table refs are leaf ownership, not cycle-collector graph nodes. */
@@ -1418,9 +1419,7 @@ struct EigsThread {
      * Lives here rather than inside TaskScheduler so the CASE(CALL) poll stays
      * one load off the already-hot eigs_current, with no NULL check. */
     int                  task_suspend_request;
-    /* 0 until a cap error is raised after this thread's last try. Then the
-     * ceiling it may use, and heap_limit once that room is withdrawn. */
-    uint64_t             heap_recovery;
+    uint64_t             heap_recovery; /* ceiling after a cap error; 0 until one, or a new try */
     /* #739: sandbox_run's caps and budget. Per-OS-thread: the save/restore in
      * builtin_sandbox_run is correct for one thread's nesting, but the
      * premise it documented — "sandbox_run is synchronous / single-threaded" —
@@ -1479,6 +1478,11 @@ struct EigsThread {
     /* #3145: teardown is running; a request past the hard bound completes
      * (no program is left to protect, and no frame to raise in). */
     int                  heap_teardown;
+    /* #3182: a cap error was raised since this thread's last `try` and last
+     * outermost run (eigs_heap_exceeds_ex). */
+    int                  heap_caught;
+    /* #3182: released values were reclaimed since eigs_heap_unit_read_begin. */
+    int                  heap_read_reclaimed;
     /* Nonzero inside tokenize/parse/compile_ast. There a request past the
      * hard heap bound stops the front end instead of exiting (alloc.c). */
     int                  front_end_depth;
@@ -1977,6 +1981,10 @@ void vm_heap_unit_publish(int *unit);
  * itself. */
 void eigs_heap_unit_read_begin(int unit);
 void eigs_heap_unit_read_end(int unit, size_t text_bytes);
+/* Within that, a package's manifest is read and decoded as front-end work. */
+static inline int eigs_reads_manifest(void) {
+    return eigs_current->front_end_depth && eigs_current->heap_unit_open == HEAP_UNIT_READING;
+}
 /* From pause to resume, what the thread requests and releases is ordinary
  * storage, and it can open another unit. What the paused unit holds is still
  * left out on other threads. */

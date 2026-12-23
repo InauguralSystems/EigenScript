@@ -556,7 +556,11 @@ Value* builtin_load_file(Value *arg) {
         }
         char canonical[8192];
         if (!realpath(path, canonical)) snprintf(canonical, sizeof canonical, "%s", path);
-        trace_source_record("load_file_source", source, EIGS_NARROW(size_t, size), canonical, NULL);
+        if (!trace_source_record("load_file_source", source, EIGS_NARROW(size_t, size),
+                                 canonical, NULL)) {
+            free(source);
+            return make_null();
+        }
         snprintf(resolved, sizeof resolved, "%s", canonical);
         path = resolved;
     }

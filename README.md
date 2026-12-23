@@ -1259,7 +1259,7 @@ spawn occurrences to match workers. Tape associations carry state grouping;
 event order does not choose replay identity. Hosts explicitly advance replay
 sessions between evaluations; unread sibling outcomes prevent advance. See [docs/reference/TRACE.md](docs/reference/TRACE.md)
 and [docs/reference/EMBEDDING.md](docs/reference/EMBEDDING.md) for the binding and version contract.
-The writer uses v16 by default and v17 with a heap cap. Both formats end
+The writer uses v16 by default and v18 with a heap cap. Both formats end
 each file session with `E` and preserve integer/float kinds, chunked module
 sources and length-framed oversized builtin answers. Protect tapes because
 they contain the dictionary hash key. Re-record older tapes with this binary.

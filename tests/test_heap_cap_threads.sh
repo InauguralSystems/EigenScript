@@ -60,7 +60,7 @@ $(cat "$d/err")"
 # which makes no bytecode (6.1 MB). `noted` is a 3 MB text, of which only its
 # copy in the bytecode fits.
 python3 - "$d" <<'PY'
-import sys
+import json, os, sys
 d = sys.argv[1]
 over = 'x is [' + ','.join(['1'] * 150000) + ']\n'
 mid = ''.join('x is %d\n' % i for i in range(7000))
@@ -91,21 +91,35 @@ open(d + '/ones.eigs', 'w').write('x is 1\n' * 8000)
 # 0.4 MB.
 open(d + '/block.txt', 'w').write(
     'if true:\n' + ''.join('    a%d is [%s0]\n' % (j, '0, ' * 100) for j in range(140)) + '\n')
+# A package whose manifest holds 160,000 objects. None of its values is large
+# enough for a check of its own.
+wide = d + '/eigs_modules/wide'
+os.makedirs(wide)
+open(d + '/eigs.json', 'w').write('{"name": "app"}')
+open(wide + '/wide.eigs', 'w').write('x is 1\n')
+open(wide + '/eigs.json', 'w').write(
+    json.dumps({'name': 'wide', 'lists': [[[{'a': 1}] * 100] * 40] * 40}))
+# One whose manifest is as large as that text.
+os.makedirs(d + '/eigs_modules/heavy')
+open(d + '/eigs_modules/heavy/heavy.eigs', 'w').write('x is 1\n')
+open(d + '/eigs_modules/heavy/eigs.json', 'w').write(' ' * 15000000 + '{}')
 PY
 
-# Every front end a worker can run, eight at once, all refused. Each try must
-# catch exactly once. The worker then builds a 10 KB string and returns it:
-# requests of 4 KB and more are checked before they are made, and neither that
-# check, in the worker or in main's join, nor the one at dispatch may count
-# what the other seven still hold. Once they are joined the whole budget is
-# back: main can fill as much as it could before (within 5%).
+# Every front end a worker can run, eight at once, all refused. `package` is an
+# import that refuses the manifest of its package. Each try must catch exactly
+# once. The worker then builds a 10 KB string and returns it: requests of 4 KB
+# and more are checked before they are made, and neither that check, in the
+# worker or in main's join, nor the one at dispatch may count what the other
+# seven still hold. Once they are joined the whole budget is back: main can fill
+# as much as it could before (within 5%).
 sandbox='sandbox_run of [source_text, 1000000, 1073741824, 100000000]'
-for site in eval try_parse load_file import sandbox_run; do
+for site in eval try_parse load_file import package sandbox_run; do
     case $site in
         eval) body='eval of source_text' ;;
         try_parse) body='try_parse of source_text' ;;
         load_file) body='load_file of "over.eigs"' ;;
         import) body='import over' ;;
+        package) body='import wide' ;;
         sandbox_run) body="kind is ($sandbox).error.kind" ;;
     esac
     cat > "$d/refused.eigs" <<EIGS
@@ -453,7 +467,7 @@ check "threads started past the hard bound" $((4 * MIB)) $((12 * MIB)) $((20 * M
 # The text of a file is storage of the unit, so other threads leave it out and
 # no bound of theirs holds it. It is refused before it is read: eight workers
 # must not hold eight texts (about 120 MB).
-for site in 'load_file of "text.eigs"' 'import text'; do
+for site in 'load_file of "text.eigs"' 'import text' 'import heavy'; do
     cat > "$d/texts.eigs" <<EIGS
 gate is channel of 8
 started is channel of 8
@@ -475,7 +489,7 @@ for job in jobs:
 for job in jobs:
     print of (thread_join of job)
 EIGS
-    check "${site%% *} refuses a large text before reading it" $((4 * MIB)) 0 $((8 * MIB)) \
+    check "$site refused before it is read" $((4 * MIB)) 0 $((8 * MIB)) \
         "$(printf 'limit\n%.0s' 1 2 3 4 5 6 7 8)" texts.eigs
 done
 
@@ -557,6 +571,26 @@ print of "done"
 EIGS
 check "growth beside a large compile ends at limit + 16 MiB" $((32 * MIB)) $((32 * MIB)) $((56 * MIB)) \
     done bound.eigs
+
+# A manifest that fits is decoded in proportion to its size, on a worker too:
+# this takes a fraction of a second, and minutes if each name is looked up in a
+# list of the objects before it.
+cat > "$d/package.eigs" <<'EIGS'
+define load(arg) as:
+    import wide
+    return wide.x
+print of (thread_join of (spawn of [load, 0]))
+EIGS
+HEAP_ROW_SECONDS=30 check "a manifest of many objects" $((256 * MIB)) $((32 * MIB)) $((256 * MIB)) 1 package.eigs
+# `--pkg check` reads one as well, and says when it does not fit.
+out=$(cd "$d" && EIGS_MAX_HEAP=$((4 * MIB)) bounded "$bin" --pkg check wide eigs_modules/wide 2>&1)
+rc=$?
+if [ "$rc" -eq 1 ] && [ "$out" = 'package wide: eigs.json does not fit under EIGS_MAX_HEAP' ]; then
+    echo "  PASS: --pkg check of a manifest that does not fit"
+else
+    printf '  FAIL: --pkg check of a manifest that does not fit (rc=%d)\n%s\n' "$rc" "$out"
+    fail=1
+fi
 
 # The text of a file is gone before its code runs as well: the bytecode keeps a
 # copy, and both do not fit. The program itself is no different.

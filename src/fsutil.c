@@ -45,7 +45,6 @@ int eigs_import_resolve(const char *base, const char *name,
 
 #else /* host profile */
 
-#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <sys/socket.h>
@@ -116,9 +115,6 @@ char *eigs_executable_path(const char *argv0) {
 size_t source_file_bytes(const char *path) {
     struct stat st;
     if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) return 0;
-    int fd = open(path, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return 0;
-    close(fd);
     return EIGS_NARROW(size_t, st.st_size) + 1;
 }
 
