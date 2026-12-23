@@ -394,13 +394,25 @@ static char *assignments(int count) {
     return text;
 }
 
+/* `before`, then one statement: a list with `item` written `count` times. */
+static char *long_list(const char *before, const char *item, size_t count) {
+    size_t start = strlen(before) + 6, length = strlen(item) + 1;
+    char *text = malloc(start + count * length + 2);
+    if (!text) abort();
+    sprintf(text, "%sx is [", before);
+    for (size_t i = 0; i < count; i++) sprintf(text + start + i * length, "%s,", item);
+    strcpy(text + start + count * length - 1, "]\n");
+    return text;
+}
+
 /* ---- the embedding front end ---- */
 
 static int run_exceeds = -1, provided, evaluations, file_runs, file_makes_room, file_refused;
 static int code_makes_room, source_refused, keeps_error, large_imports, vast_refused, threaded_calls;
 static const char *large_text, *nested;
-static char *vast_text;
-static int nested_refusals, nested_grows = 1;
+static char *vast_text, *comment_text;
+static void *kept_room;
+static int nested_calls, nested_refusals, nested_grows = 1, roomy_calls, leaves_cycles;
 
 /* Called by the evaluated code, so while it runs. */
 static EigsValue *hold(EigsValue *arg) {
@@ -431,27 +443,12 @@ static void *asking_thread(void *state) {
     return NULL;
 }
 
-/* A provider may run code to make a module's text, or start a thread. */
-static const char *provide(const char *name, void *state) {
-    if (strcmp(name, "threaded") == 0) {
-        pthread_t thread;
-        if (threaded_calls++ == 0 &&
-            (pthread_create(&thread, NULL, asking_thread, state) != 0 ||
-             pthread_join(thread, NULL) != 0)) abort();
-        return "answer is 42\n";
-    }
-    if (strcmp(name, "nested") == 0) {
-        nested_refusals += refused(eigs_eval_string(nested));
-        nested_grows &= !eigs_front_end_copy_refused(4 * LIMIT);
-        return "answer is 42\n";
-    }
-    if (strcmp(name, "large") == 0) return large_text;
-    if (strcmp(name, "vast") == 0) return vast_text;
-    if (strcmp(name, "served") != 0) return NULL;
-    EigsValue *made = eigs_eval_string("made is buffer of 393216\n1\n");
-    if (made) eigs_value_release(made);
-    reach(16); wait_for(17);
-    return "answer is 42\n";
+/* A program that reclaims, since a buffer is refused. The first scans for
+ * cycles, and one that follows closely does not. */
+static void meet_limit(void) {
+    EigsValue *value = eigs_eval_string("try:\n    made is buffer of 4000000\ncatch e:\n    made is 1\n");
+    if (!value) abort();
+    eigs_value_release(value);
 }
 
 /* 2.5 MB of cycles that nothing refers to. */
@@ -465,6 +462,44 @@ static void leave_cycles(void) {
                                         "leave of 10\n");
     if (!value) abort();
     eigs_value_release(value);
+}
+
+/* A provider may run code to make a module's text, or start a thread. */
+static const char *provide(const char *name, void *state) {
+    if (strcmp(name, "threaded") == 0) {
+        pthread_t thread;
+        if (threaded_calls++ == 0 &&
+            (pthread_create(&thread, NULL, asking_thread, state) != 0 ||
+             pthread_join(thread, NULL) != 0)) abort();
+        return "answer is 42\n";
+    }
+    if (strcmp(name, "nested") == 0) {
+        nested_calls++;
+        nested_refusals += refused(eigs_eval_string(nested));
+        nested_grows &= !eigs_front_end_copy_refused(4 * LIMIT);
+        return "answer is 42\n";
+    }
+    if (strcmp(name, "roomy") == 0) {
+        /* Past the hard bound, while its importer compiles. */
+        if (roomy_calls++ == 0) free(xmalloc(16 * MIB));
+        return "answer is 42\n";
+    }
+    if (strcmp(name, "small") == 0) {
+        kept_room = xmalloc(12 * MIB);
+        return NULL;                        /* there is a file */
+    }
+    if (strcmp(name, "commented") == 0) {
+        meet_limit();
+        if (leaves_cycles) leave_cycles();
+        return comment_text;
+    }
+    if (strcmp(name, "large") == 0) return large_text;
+    if (strcmp(name, "vast") == 0) return vast_text;
+    if (strcmp(name, "served") != 0) return NULL;
+    EigsValue *made = eigs_eval_string("made is buffer of 393216\n1\n");
+    if (made) eigs_value_release(made);
+    reach(16); wait_for(17);
+    return "answer is 42\n";
 }
 
 static void *embed_thread(void *arg) {
@@ -528,12 +563,7 @@ static void *embed_thread(void *arg) {
     if (eigs_eval_string("throw of \"older\"")) abort();
     file_refused = refused(eigs_eval_file("large.eigs"));
     /* This source passes the stop level while it is parsed. */
-    size_t numbers = 150000;
-    char *list = malloc(2 * numbers + 8);
-    if (!list) abort();
-    strcpy(list, "x is [1");
-    for (size_t i = 1; i < numbers; i++) memcpy(list + 5 + 2 * i, ",1", 3);
-    strcat(list, "]");
+    char *list = long_list("", "1", 150000);
     source_refused = refused(eigs_eval_string(list));
     free(list);
 
@@ -584,6 +614,15 @@ static void *embed_thread(void *arg) {
     return NULL;
 }
 
+/* A module that is 3 MB of comment, but for one line. */
+static char *comments(void) {
+    char *text = malloc(3 * MIB + 32);
+    if (!text) abort();
+    memset(text, '#', 3 * MIB);
+    strcpy(text + 3 * MIB, "\nanswer is 42\n");
+    return text;
+}
+
 /* A source that imports a module, for which its provider evaluates `code`:
  * 1 if it runs, -1 if it is refused with `limit`, 0 if it is rejected. */
 static int importer_runs(const char *before, const char *code, const char *after) {
@@ -594,7 +633,7 @@ static int importer_runs(const char *before, const char *code, const char *after
     nested = code;
     EigsValue *value = eigs_eval_string(importer);
     free(importer);
-    nested_grows &= !eigs_front_end_copy_refused(4 * LIMIT);
+    nested_grows &= !eigs_front_end_copy_refused(4 * LIMIT) && !eigs_current->heap_lifted;
     return value ? 1 - refused(value) : -refused(value);
 }
 
@@ -660,10 +699,67 @@ static void test_embedding(void) {
     char *refused_source = assignments(12000);  /* stops while it is compiled */
     check(importer_runs("", "1 + 1", refused_source) == -1,
           "a source that does not fit raises `limit` after its provider evaluates another");
-    check(nested_grows, "what a provider runs, and what follows, is not front-end work");
     free(refused_source);
+    refused_source = long_list("", "(a) => a", 4000);  /* ends past the hard bound */
+    int calls = nested_calls;
+    check(importer_runs("", "1 + 1", refused_source) == -1 && nested_calls == calls,
+          "a source that does not fit does not ask for its modules");
+    free(refused_source);
+    /* Or once it does not fit any more. */
+    write_source("small.eigs", 8, "1 + 1");
+    check(importer_runs("import small\n", "1 + 1", "") == -1 && kept_room && nested_calls == calls,
+          "a source does not ask for more modules when a provider has used up the room");
+    free(kept_room);
+    nested = "x is (";
+    value = eigs_eval_string("text is \"y is 1\\nimport nested\\nbreak\"\n"
+                             "message is (sandbox_run of [text]).error.message\n"
+                             "message == \"'break' outside a loop (line 3, column 1)\"\n");
+    check(value && eigs_value_as_bool(value), "a sandboxed source with an error reports that error");
+    if (value) eigs_value_release(value);
+    value = eigs_eval_string("import roomy\nroomy.answer\n");
+    check(value && eigs_value_as_num(value) == 42 && roomy_calls == 2,
+          "a source runs whose provider needs much room while it compiles");
+    if (value) eigs_value_release(value);
+    comment_text = comments();
+    leaves_cycles = 1;
+    value = eigs_eval_string("import commented\ncommented.answer\n");
+    check(value && eigs_value_as_num(value) == 42,
+          "an import reclaims what its provider's program left, also if that reclaimed before");
+    if (value) eigs_value_release(value);
+    leaves_cycles = 0;
+    free(comment_text);
+    check(nested_grows, "what a provider runs, and what follows, is not front-end work");
     eigs_set_source_provider(NULL, NULL);
     eigs_close(state);
+    free(source);
+}
+
+/* Budgets that run out before and while a sandboxed source compiles, then one
+ * that is enough. Each in a new state: a compiler asks for modules only until
+ * something can read observer history, which a sandboxed source may do. */
+static void test_sandbox_budget(void) {
+    char *source = long_list("import roomy\n", "1", 5000);
+    int in_vain = 0, enough = 0, asked_then = 0;
+    for (int budget = 2400000; budget < 4000000 && !enough; budget += 10000) {
+        EigsState *state = eigs_open();
+        EigsValue *text = state ? eigs_value_new_string(source) : NULL;
+        if (!text || eigs_set_global("text", text) != 0) abort();
+        eigs_value_release(text);
+        eigs_set_eval_observer_isolated(1);
+        eigs_set_source_provider(provide, NULL);
+        char code[128];
+        snprintf(code, sizeof code, "contains of [(sandbox_run of [text, 1000, %d]).error.message, "
+                 "\"budget exceeded\"]\n", budget);
+        int calls = roomy_calls;
+        EigsValue *value = eigs_eval_string(code);
+        if (!value) abort();
+        enough = !eigs_value_as_bool(value);
+        *(enough ? &asked_then : &in_vain) += roomy_calls - calls;
+        eigs_value_release(value);
+        eigs_set_source_provider(NULL, NULL);
+        eigs_close(state);
+    }
+    check(asked_then && !in_vain, "a sandboxed source past its budget does not ask for its modules");
     free(source);
 }
 
@@ -806,7 +902,7 @@ static void test_resized_block(void) {
 static struct {
     double result[2];
     size_t size;
-    char tape[1 << 20];
+    char tape[4 * MIB];
 } *shared;
 
 static void keep_tape(const char *line, size_t size, void *user) {
@@ -844,18 +940,44 @@ static int capped_run(int replays) {
     return failed;
 }
 
+/* The module's text fits once the cycles are gone. The provider's program
+ * reclaims without a scan, and the replay does not ask the provider. */
+static int importing_run(int replays) {
+    EigsState *state = eigs_open();
+    if (!state) return 2;
+    if (!replays) eigs_set_trace_sink(keep_tape, NULL);
+    else if (!eigs_set_replay_tape(shared->tape, shared->size, 1)) return 3;
+    comment_text = comments();
+    if (!replays) eigs_set_source_provider(provide, NULL);
+    meet_limit();
+    leave_cycles();
+    EigsValue *value = eigs_eval_string("import commented\ncommented.answer\n");
+    int failed = !value || eigs_value_as_num(value) != 42;
+    if (value) eigs_value_release(value);
+    free(comment_text);
+    eigs_close(state);
+    eigs_trace_shutdown();
+    return failed;
+}
+
+/* Whether `run` succeeds in a process of its own. */
+static int succeeds(int (*run)(int), int replays) {
+    int status = -1;
+    pid_t child = fork();
+    if (child == 0) exit(run(replays));
+    return child > 0 && waitpid(child, &status, 0) == child && status == 0;
+}
+
 static void test_replay_from_memory(void) {
     shared = mmap(NULL, sizeof *shared, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (shared == MAP_FAILED) abort();
-    for (int replays = 0; replays < 2; replays++) {
-        int status = -1;
-        pid_t child = fork();
-        if (child == 0) exit(capped_run(replays));
-        check(child > 0 && waitpid(child, &status, 0) == child && status == 0,
-              replays ? "a tape in memory is replayed under a cap" : "an evaluation is recorded under a cap");
-    }
+    check(succeeds(capped_run, 0), "an evaluation is recorded under a cap");
+    check(succeeds(capped_run, 1), "a tape in memory is replayed under a cap");
     check(shared->result[0] > 100 && shared->result[0] == shared->result[1],
           "a replay from memory reaches the limit where its recording did");
+    shared->size = 0;
+    check(succeeds(importing_run, 0), "an import fits after its provider's program reclaimed");
+    check(succeeds(importing_run, 1), "and in the replay, which does not run that program");
     munmap(shared, sizeof *shared);
 }
 
@@ -865,6 +987,7 @@ int main(void) {
     test_replay_from_memory();      /* before any thread starts: it forks */
     test_accounting();
     test_embedding();
+    test_sandbox_budget();
     test_code_that_does_not_fit();
     test_resized_block();
     if (failures) return 1;

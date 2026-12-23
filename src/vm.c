@@ -1273,6 +1273,20 @@ int vm_heap_exceeds_after_collect(size_t bytes, int use_room) {
     return eigs_heap_exceeds_ex(bytes, use_room);
 }
 
+/* A program that a source provider ran during a read has reclaimed, and can
+ * have released more since (#3182). The read would not reclaim again, and the
+ * replay reclaims once, without that program. Scan everything now, and count
+ * the scan: the replay then does so too, and nothing released is left. */
+void vm_heap_rescan(void) {
+    if (!g_gc_enabled || g_in_gc) return;
+    if (!g_vm_multithreaded) {
+        int64_t scans, traffic;
+        eigs_heap_scan_state(&scans, &traffic);
+        if (scans < INT64_MAX) eigs_heap_restore_scans(scans + 1, 0);
+    }
+    heap_reclaim(1);
+}
+
 /* Replay skips the partial result, and what an import or load_file read
  * besides the text. Its diagnostic allocations cannot tell us whether the
  * skipped growth collected cycles. */

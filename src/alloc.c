@@ -522,7 +522,7 @@ static inline int heap_reserve(size_t size, size_t old, int fallible) {
     int within_room = used <= room && size - old <= room - used;
     int raise = !fits && !front && !fallible && within_room &&
                 heap_native_can_raise();
-    int lifted = !fits && eigs_current && eigs_current->heap_teardown;
+    int lifted = !fits && eigs_current && eigs_current->heap_lifted;
     if (fits || front || raise || lifted) heap_reserved_add_locked(size - old);
     pthread_mutex_unlock(&g_alloc_stats_lock);
     if (!fits && front) {

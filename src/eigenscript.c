@@ -7875,7 +7875,7 @@ void gc_collect_at_exit(Env *global) {
     /* #3145: a program that caught `limit` and kept its values ends past
      * the bound; teardown's collections must complete, not decline (which
      * would leave the candidates buffered) or exit 71. */
-    if (eigs_current) eigs_current->heap_teardown++;
+    if (eigs_current) eigs_current->heap_lifted++;
     gc_collect_cycles();
     Value **seeds = NULL;
     int seed_count = 0, seed_cap = 0;
@@ -7897,7 +7897,7 @@ void gc_collect_at_exit(Env *global) {
     /* Not fallible: a declined snapshot would leave the dropped globals to
      * recursive release, and teardown has no program left to protect. */
     gc_collect_impl(seeds, seed_count, 1, 0);
-    if (eigs_current) eigs_current->heap_teardown--;
+    if (eigs_current) eigs_current->heap_lifted--;
     for (int i = 0; i < seed_count; i++)
         val_decref(seeds[i]);
     free(seeds);

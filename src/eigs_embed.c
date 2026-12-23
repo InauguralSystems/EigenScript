@@ -866,16 +866,19 @@ const char *eigs_source_lookup(const char *name) {
     if (!g_source_provider || !name) return 0;
     /* #3182: the callers hold a source unit open, and may be compiling. The
      * provider is host code that can run programs. What those keep is ordinary
-     * storage, and their front-end errors and stops are not the importer's:
-     * left behind, they rejected a good source, or ran a rejected one. */
+     * storage, and their front-end errors are not the importer's: left behind,
+     * they rejected a good source. While a front end waits, no request ends
+     * the process, as in the front end itself. */
     EigsThread *t = eigs_current;
     EigsHeapPause unit = eigs_heap_unit_pause();
-    int depth = t->front_end_depth, stop = t->compile_heap_stop, errors = g_parse_errors;
-    t->front_end_depth = t->compile_heap_stop = 0;
+    int depth = t->front_end_depth, errors = g_parse_errors;
+    t->front_end_depth = 0;
+    t->heap_lifted += depth;
     const char *text = g_source_provider(name, g_source_provider_ud);
+    t->heap_lifted -= depth;
     t->front_end_depth = depth;
-    t->compile_heap_stop = stop;
     g_parse_errors = errors;
     eigs_heap_unit_resume(unit);
+    if (eigs_read_reclaimed()) vm_heap_rescan();
     return text;
 }

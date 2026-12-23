@@ -1475,9 +1475,11 @@ struct EigsThread {
      * no bytecode frame (ext_http's route result). Charges and the hard
      * bound then raise as under a frame; the host checks the error after. */
     int                  heap_host_render;
-    /* #3145: teardown is running; a request past the hard bound completes
-     * (no program is left to protect, and no frame to raise in). */
-    int                  heap_teardown;
+    /* Nonzero while a request past the hard bound completes that could only
+     * end the process. #3145: teardown is running, and no program is left to
+     * protect. #3182: a front end waits for its source provider, and checks
+     * what the host has kept when that returns. */
+    int                  heap_lifted;
     /* #3182: a cap error was raised since this thread's last `try` and last
      * outermost run (eigs_heap_exceeds_ex). */
     int                  heap_caught;
@@ -2014,6 +2016,7 @@ int vm_heap_exceeds_after_collect(size_t bytes, int use_room);
 int vm_heap_pending_raises(void);
 void vm_heap_compile_refused(void);
 int vm_heap_text_past_stop(size_t bytes);
+void vm_heap_rescan(void);
 void vm_heap_refuse_text(const char *record);
 /* Optional live-byte accounting for diagnostics and the process budget.  Defining free this way
  * lets the candidate checked-allocation chokepoint observe matching releases;

@@ -4289,7 +4289,9 @@ static void obs_gate_resolve_static_loads(EigsChunk *chunk) {
         if (!resolved) { eigs_obs_enable_runtime(); goto done; }
     }
 
-    for (int i = 0; i < L.count && !g_obs_needed; i++) {
+    /* #3182: a unit that is rejected never runs, so it needs no answer. */
+    for (int i = 0; i < L.count && !g_obs_needed && !g_parse_errors &&
+                    !eigs_current->compile_exhausted; i++) {
         long size = 0;
         char *source = NULL;
         char *tape_identity = NULL, *tape_error = NULL;

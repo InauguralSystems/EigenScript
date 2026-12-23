@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-echo "PLAN: 5"
+echo "PLAN: 6"
 # Focused regressions for the remaining side-effect-free replay follow-ups.
 set -u
 EIGS="${EIGS:-$(cd "$(dirname "$0")/.." && pwd)/src/eigenscript}"
@@ -32,6 +32,17 @@ for shape in '[]' '[1]' '["a", "b"]' '"x"' '"0123456789abcdef0123456789abcdeF"' 
     echo "$out" | grep -q 'md5_file: recorded result has invalid replay shape' || shape_ok=0
 done
 [ "$shape_ok" -eq 1 ] && ok "malformed md5_file results are refused" || bad "md5_file shapes" "one was accepted"
+
+# 3: load_file stops there too (#3182). It used to compile the module first, and
+# the replay, which has no text to compile, printed something else.
+printf 'load_file of "huge.eigs"\nprint of "AFTER"\n' > "$T/load.eigs"
+(cd "$T" && EIGS_TRACE=load.tape "$EIGS" load.eigs >load.out 2>load.err); rc=$?
+(cd "$T" && EIGS_REPLAY=load.tape "$EIGS" load.eigs >load.rout 2>load.rerr); rrc=$?
+if [ "$rc" -ne 0 ] && [ "$rrc" -eq "$rc" ] && grep -q 'over the 10485760-byte trace cap' "$T/load.err" \
+   && ! grep -q 'Parse error' "$T/load.err" && ! grep -q 'AFTER' "$T/load.out" \
+   && cmp -s "$T/load.out" "$T/load.rout" && cmp -s "$T/load.err" "$T/load.rerr"; then
+    ok "oversized traced load_file stops there too, and its replay prints the same"
+else bad "oversized load_file" "rc=$rc rrc=$rrc err=$(cat "$T/load.err") replay=$(cat "$T/load.rerr")"; fi
 
 # 4: changing the host clock cannot change a replayed SDL tick value.
 printf 'print of (gfx_ticks of null)\n' > "$T/ticks.eigs"

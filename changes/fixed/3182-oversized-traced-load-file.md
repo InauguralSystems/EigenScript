@@ -1,0 +1,1 @@
+- While a tape is recorded, `load_file` of a module over 10 MiB now raises `io` before the module is compiled, as `import` does (#3182). It used to compile the module first, so a syntax error in it was reported as `parse`, and the replay printed something else than the recorded run.
