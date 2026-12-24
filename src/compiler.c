@@ -4291,8 +4291,7 @@ static void obs_gate_resolve_static_loads(EigsChunk *chunk) {
     }
 
     /* #3182: a unit that does not compile never runs, so it needs no answer. */
-    for (int i = 0; i < L.count && !g_obs_needed && !g_parse_errors &&
-                    !eigs_current->compile_exhausted; i++) {
+    for (int i = 0; i < L.count && !g_obs_needed && !g_parse_errors; i++) {
         long size = 0;
         char *source = NULL;
         char *tape_identity = NULL, *tape_error = NULL;

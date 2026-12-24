@@ -1183,7 +1183,7 @@ volatile int *g_vm_abort_flag = &g_vm_abort_never;
  * payload is charged twice. OP_SLICE_GET's raw string and buffer copies charge
  * their retained payload before allocation, then transfer ownership through
  * make_str_owned. Host-only raw readers remain outside the armed sandbox
- * allowlist; env name interning is likewise uncharged and permanent (#964). */
+ * allowlist; env name interning is likewise uncharged (#964). */
 int sandbox_charge(size_t bytes) {
     /* strbuf/text_builder/list growth are general utilities used far outside
      * the VM — the standalone `--fmt` formatter, the LSP, the lexer, and any

@@ -776,10 +776,11 @@ By name, code in `sandbox_run` can call only a host function that is
 registered under the name of a builtin the sandbox allows, such as `print`. It
 can also call any function that such a host function gives it.
 
-What a host function runs during the call counts against the limits of that
-run. It cannot `import` there, so load the modules it needs before the run.
-That refusal, or a limit that runs out, fails the run even if the host function
-clears the error.
+What a host function runs on the same thread during the call counts against the
+limits of that run. The exception is a `sandbox_run` of its own, which has its
+own limits each time. The host function cannot `import` during the call, so load
+the modules it needs before the run. That refusal, or a limit that runs out,
+fails the run even if the host function clears the error.
 
 A host function can keep a list, dictionary or function that it gets, and use
 it after the run has ended. A function from there, also one inside a list or
