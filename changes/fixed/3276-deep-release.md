@@ -1,0 +1,1 @@
+- Releasing a list, dictionary or function that holds others very deep could end the process with a stack overflow, also from code in `sandbox_run` (#3276). With the usual 8 MiB stack it took about 75,000 levels of functions, or 175,000 of lists or dictionaries. Any depth is now released in a small, fixed part of the stack.

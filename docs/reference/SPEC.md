@@ -209,9 +209,10 @@ uses the first recorded key even when a valid override is present. Never set a f
   rejected for another reason keeps that error. Names and string constants
   stay, also after a refusal, until the thread has ended and no function,
   module or dictionary from there is left. Only `sandbox_run` drops its own
-  when it returns. While a worker from `spawn` has not been joined, a name
-  that code assigns stays for the life of the process, also from
-  `sandbox_run`, and so does a dictionary key added outside `sandbox_run`.
+  when it returns, or with the last function that uses them. While a worker
+  from `spawn` has not been joined, a name that code assigns stays for the life
+  of the process, also from `sandbox_run`, and so does a dictionary key added
+  outside `sandbox_run`.
   The keys of a dictionary that code assigns to a name can stay as long
   without a worker. A source string that the program passes always counts.
   Two checks do measure the whole process, so what other threads are

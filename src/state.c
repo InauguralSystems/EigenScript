@@ -292,14 +292,14 @@ EigsThread *eigs_thread_attach(EigsState *st) {
     th->exit_scope = st->exit_scope;
     eigs_exit_scope_retain(th->exit_scope);
     pthread_mutex_unlock(&st->exit_mutex);
-    th->intern_tbl = env_intern_table_new();   /* #1065: thread's ref */
+    th->intern_tbl = env_intern_table_new(NULL);   /* #1065: thread's ref */
     pthread_mutex_lock(&g_attached_lock);
     while (g_single_thread_reserved) pthread_cond_wait(&g_attached_cond, &g_attached_lock);
     g_attached_threads_add(1);
     pthread_mutex_unlock(&g_attached_lock);
     /* #915: xcalloc zeroes, and 0 here would mean "never scan", silently
      * disabling the observer gate's eager pass on every thread. Default ON;
-     * only --lint and the LSP clear it. */
+     * only --lint, the LSP and sandbox_run clear it, while they compile. */
     th->obs_gate_scan_enabled = 1;
     /* #1674 round 2 test seam: start the process-wide env-version counter near
      * a chosen value (e.g. just below the old uint32 boundary 4294967296) so a

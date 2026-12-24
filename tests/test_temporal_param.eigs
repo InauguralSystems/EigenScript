@@ -2,8 +2,8 @@
 #
 # An interrogated PARAMETER was half slot, half name. Its writes went to the
 # frame slot (SET_LOCAL) like any slotted name, but (1) SET_LOCAL recorded
-# history under the chunk's strdup'd slot name -- a pointer the pointer-keyed
-# prev table never matches against a query's interned constant -- so the
+# history under the chunk's strdup'd slot name -- a pointer that the prev table,
+# then keyed by pointer, never matched to a query's interned constant -- so the
 # history was orphaned and `prev of t` after two rebinds answered null; and
 # (2) a `for` binder over the parameter was sent to a loop env because the
 # name was interrogated, while the body's reads stayed GET_LOCAL of the
@@ -174,8 +174,8 @@ define frame_vi() as:
     return (x - (prev of x))
 assert_eq of [frame_vi of null, 0, "...while an interrogating callee's writes are visible (pre-existing, name-keyed)"]
 
-# ---- (7) a worker thread: the key must be the chunk's own interned name, not a
-# per-thread re-interning (the worker's intern table is not the compiler's)
+# ---- (7) a worker thread: its history has the worker's own copy of a name, and
+# finds the chunk's by its text (the worker's intern table is not the compiler's)
 ch is channel of null
 define w_param(t) as:
     t is t + 1

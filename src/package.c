@@ -172,7 +172,7 @@ char *eigs_package_requirements_error(const char *name, const char *path) {
          * at once: a JSON tree has no cycles for which the collector should
          * keep them. */
         EnvInternTable *names = eigs_current->intern_tbl;
-        eigs_current->intern_tbl = env_intern_table_new();
+        eigs_current->intern_tbl = env_intern_table_new(NULL);
         eigs_current->intern_tbl->temporary = 1;
         EigsNumberPools pools = eigs_number_pools();
         int collects = g_gc_enabled;

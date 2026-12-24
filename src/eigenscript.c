@@ -468,7 +468,6 @@ static void env_intern_scope_remove(char *name);
  * VALUE CONSTRUCTORS
  * ================================================================ */
 
-/* Recursively free a heap-allocated Value tree. */
 /* NUM_FREELIST_CAP / ENV_NAME_INTERN_BUCKETS and the EnvNameIntern typedef
  * live in eigenscript.h so EigsThread can carry the NUM freelist head + intern
  * table inline. The g_num_freelist / g_env_name_interns
@@ -2500,8 +2499,8 @@ void eigs_thread_drain_caches(EigsThread *th) {
     th->int_freelist = NULL;
     th->int_freelist_count = 0;
 
-    /* Private promoted keys are Value-owned in the state registry; detaching
-     * their creator must not release keys still borrowed by surviving Values. */
+    /* Private keys (env_intern_scope_key) are Value-owned in the state registry;
+     * detaching their creator must not release keys that surviving Values use. */
 
     /* env_name_interns (#1065): release the THREAD's ref on its intern
      * table. Chunks created on this thread hold their own refs (they carry
@@ -2512,9 +2511,23 @@ void eigs_thread_drain_caches(EigsThread *th) {
     th->intern_tbl = NULL;
 }
 
-EnvInternTable *env_intern_table_new(void) {
+/* The text is in the same block, behind the entry. */
+static EnvNameIntern *env_name_new(const char *name, uint32_t h) {
+    size_t n = strlen(name) + 1;
+    EnvNameIntern *it = xcalloc(1, sizeof *it + n);
+    it->name = memcpy(it + 1, name, n);
+    it->hash = h;
+    return it;
+}
+
+/* The table of a run starts small, as it can wait for a collection. */
+EnvInternTable *env_intern_table_new(EnvInternTable *outer) {
     EnvInternTable *t = xcalloc(1, sizeof *t);
     t->refcount = 1;
+    t->mask = (outer ? 64 : ENV_NAME_INTERN_BUCKETS) - 1;
+    t->buckets = xcalloc_array(t->mask + 1, sizeof *t->buckets);
+    t->outer = outer;
+    env_intern_table_ref(outer);
     return t;
 }
 
@@ -2526,17 +2539,49 @@ void env_intern_table_ref(EnvInternTable *t) {
 void env_intern_table_unref(EnvInternTable *t) {
     if (!t) return;
     if (__atomic_sub_fetch(&t->refcount, 1, __ATOMIC_ACQ_REL) > 0) return;
-    for (int i = 0; i < ENV_NAME_INTERN_BUCKETS; i++) {
+    for (uint32_t i = 0; i <= t->mask; i++) {
         EnvNameIntern *it = t->buckets[i];
         while (it) {
             EnvNameIntern *next = it->next;
-            free(it->name);
             free(it);
             it = next;
         }
     }
+    free(t->buckets);
+    env_intern_table_unref(t->outer);
     free(t);
 }
+
+static void env_intern_add(EnvInternTable *t, EnvNameIntern *it) {
+    if (t->count > t->mask) {
+        uint32_t mask = t->mask * 2 + 1;
+        EnvNameIntern **buckets = xcalloc_array((size_t)mask + 1, sizeof *buckets);
+        for (uint32_t i = 0; i <= t->mask; i++)
+            for (EnvNameIntern *held = t->buckets[i], *next; held; held = next) {
+                next = held->next;
+                held->next = buckets[held->hash & mask];
+                buckets[held->hash & mask] = held;
+            }
+        free(t->buckets);
+        t->buckets = buckets;
+        t->mask = mask;
+    }
+    it->next = t->buckets[it->hash & t->mask];
+    t->buckets[it->hash & t->mask] = it;
+    t->count++;
+}
+
+/* The thread's own table, which is around those of its sandbox runs. What
+ * outlives a run takes new names from there, or it would keep all of the run. */
+static EnvInternTable *env_intern_own_table(void) {
+    EnvInternTable *t = eigs_current->intern_tbl;
+    while (t->outer) t = t->outer;
+    return t;
+}
+
+/* The copy of a name in table *t or one around it, made in *t if there is none.
+ * *t is then the table that has it: a reference to that one keeps the name. */
+static char *env_intern_name_in(EnvInternTable **t, const char *name, uint32_t h);
 
 /* Leaf references: no outgoing runtime-object edges and no GC traversal.
  * Callers serialize this list exactly as the names they publish. */
@@ -2576,7 +2621,48 @@ static void identity_drop(Value *v) {
         id->next_free = st->first_free_identity;
         st->first_free_identity = v->identity_slot;
     }
+    v->identity_slot = 0;
     pthread_mutex_unlock(&st->identity_lock);
+}
+
+/* Lists, dictionaries and functions hold each other to any depth, and freeing
+ * a child from inside its parent uses the C stack at every level. So only this
+ * many levels go that way. Containers that die deeper wait in a list, which the
+ * outermost free_value on the thread empties before it returns. */
+#define FREE_DEPTH_MAX 32
+static __thread struct { Value *waiting; int depth; } g_freeing;
+
+/* Where a waiting container keeps the next one, so that waiting needs no memory
+ * and cannot fail: the last word of the payload. A list and a function have
+ * nothing there. A dictionary has the owners of its key names, which can go
+ * first: freeing it does not read a key. */
+#define WAITING_LINK(v) ((void *)&(v)->data.dict.intern_refs)
+_Static_assert(offsetof(Value, data.list.owner) + sizeof(uint32_t) <=
+                   offsetof(Value, data.dict.intern_refs) &&
+               offsetof(Value, data.fn.param_intern_tbl) + sizeof(EnvInternTable *) <=
+                   offsetof(Value, data.dict.intern_refs),
+               "the link of a waiting container must not overlay a list or function field");
+
+/* Whether to free a dead container now. If not, it waits. */
+static int free_container_begin(Value *v) {
+    if (g_freeing.depth < FREE_DEPTH_MAX) {
+        g_freeing.depth++;
+        return 1;
+    }
+    if (v->type == VAL_DICT) intern_refs_release(&v->data.dict.intern_refs);
+    memcpy(WAITING_LINK(v), &g_freeing.waiting, sizeof(Value *));
+    g_freeing.waiting = v;
+    return 0;
+}
+
+static void free_container_end(void) {
+    while (g_freeing.depth == 1 && g_freeing.waiting) {
+        Value *v = g_freeing.waiting;
+        memcpy(&g_freeing.waiting, WAITING_LINK(v), sizeof(Value *));
+        memset(WAITING_LINK(v), 0, sizeof(Value *));
+        free_value(v);
+    }
+    g_freeing.depth--;
 }
 
 void free_value(Value *v) {
@@ -2605,11 +2691,14 @@ void free_value(Value *v) {
             if (v->data.str) free(v->data.str);
             break;
         case VAL_LIST:
+            if (!free_container_begin(v)) return;
             for (int i = 0; i < v->data.list.count; i++)
                 slot_decref(list_slot(v, i));
             free(*list_values_storage_ref(v));
+            free_container_end();
             break;
         case VAL_DICT:
+            if (!free_container_begin(v)) return;
             if (v->module_ns) {
                 /* #1057: the non-cycle mirror of the module-namespace row of
                  * GC_EDGE_TABLE — a namespace that dies by ordinary
@@ -2627,8 +2716,10 @@ void free_value(Value *v) {
             free(v->data.dict.hash.indices);
             free(v->data.dict.hash.generations);
             intern_refs_release(&v->data.dict.intern_refs);
+            free_container_end();
             break;
         case VAL_FN:
+            if (!free_container_begin(v)) return;
             free(v->data.fn.name);
             /* Parameters keep an independent leaf table ref, separate from body. */
             free(v->data.fn.params);
@@ -2655,6 +2746,7 @@ void free_value(Value *v) {
                 v->data.fn.closure = NULL;  /* break cycle before decrement */
                 env_decref(clo);
             }
+            free_container_end();
             break;
         case VAL_BYTES:
             free(v->data.bytes.data);
@@ -3518,12 +3610,16 @@ Value* make_fn(const char *name, char **params, int param_count, Env *closure) {
     v->data.fn.params = xmalloc_array(param_count, sizeof(char*));
     v->data.fn.param_hashes = xmalloc_array(param_count, sizeof(uint32_t));
     v->data.fn.param_count = param_count;
-    v->data.fn.param_intern_tbl = param_count ? eigs_current->intern_tbl : NULL;
-    env_intern_table_ref(v->data.fn.param_intern_tbl);
+    EnvInternTable *names = NULL;   /* what keeps them all */
     for (int i = 0; i < param_count; i++) {
-        v->data.fn.params[i] = env_intern_name(params[i]);
-        v->data.fn.param_hashes[i] = env_hash_name(params[i]);
+        EnvInternTable *t = eigs_current->intern_tbl;
+        uint32_t h = env_hash_name(params[i]);
+        v->data.fn.params[i] = env_intern_name_in(&t, params[i], h);
+        v->data.fn.param_hashes[i] = h;
+        names = i == 0 || t == names ? t : eigs_current->intern_tbl;
     }
+    v->data.fn.param_intern_tbl = names;
+    env_intern_table_ref(names);
     /* AST bodies died with the tree-walking evaluator. OP_CLOSURE
      * overwrites body with the compiled chunk ptr and body_count with
      * the -1 bytecode sentinel right after this returns. */
@@ -4304,9 +4400,7 @@ static const char *shared_intern_key(const char *name) {
             return it->name;
         }
     }
-    EnvNameIntern *it = xcalloc(1, sizeof(EnvNameIntern));
-    it->name = xstrdup(name);
-    it->hash = h;
+    EnvNameIntern *it = env_name_new(name, h);
     it->next = g_shared_key_interns[bucket];
     g_shared_key_interns[bucket] = it;
     g_shared_key_intern_count++;
@@ -4330,7 +4424,7 @@ static void dict_index_grow(EnvHash *ht) {
     free(old.generations);
 }
 
-static char *env_intern_name_hashed(const char *name, uint32_t h);
+static char *env_intern_scope_key(Value *dict, const char *key);
 
 int dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
     if (!dict || dict->type != VAL_DICT) return 0;
@@ -4380,23 +4474,14 @@ int dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
      * predicted-false test on the INSERT path only (an update of an existing
      * key returned above and never reaches here).
      *
-     * A sandbox scope takes precedence over the MT arm. Its dictionaries are
-     * isolated from host mutable values, and promotion gives an escaped dict
-     * ownership of a private key copy. Sending those attacker-controlled keys
-     * to the process-lifetime table would bypass both scoped cleanup and the
+     * A sandbox run takes precedence over the MT arm. There, a dictionary
+     * owns private copies of its keys. Sending those attacker-controlled keys
+     * to the process-lifetime table would bypass both that cleanup and the
      * sandbox allocation boundary. A temporary table keeps its keys also when
      * multithreaded: its dictionaries go before it does. */
     char *interned;
-    if (g_sandbox_intern_scope != 0) {
-        interned = env_intern_name(key);
-        /* Claim scoped keys at insertion, not only at the sandbox result
-         * boundary: trace history and other counted Value holders may retain
-         * an inner dict even when that dict is not reachable from the
-         * returned result. */
-        char *original = interned;
-        interned = env_intern_scope_promote(dict, interned);
-        if (interned == original)
-            intern_ref_add(&dict->data.dict.intern_refs, eigs_current->intern_tbl);
+    if (eigs_current->intern_tbl->outer) {
+        interned = env_intern_scope_key(dict, key);
     } else if (__builtin_expect(g_vm_multithreaded, 0) &&
                !eigs_current->intern_tbl->temporary) {
         interned = (char *)shared_intern_key(key);
@@ -4405,8 +4490,9 @@ int dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
          * any insertion. A replay may have selected a different index key. */
         uint32_t ih = memcmp(bucket_key(&dict->data.dict.hash), process_key, sizeof process_key)
                       ? bucket_hash(key, process_key) : h;
-        interned = env_intern_name_hashed(key, ih);
-        intern_ref_add(&dict->data.dict.intern_refs, eigs_current->intern_tbl);
+        EnvInternTable *t = eigs_current->intern_tbl;
+        interned = env_intern_name_in(&t, key, ih);
+        intern_ref_add(&dict->data.dict.intern_refs, t);
     }
     int insert_at = dict->data.dict.used++;
     dict->data.dict.keys[insert_at] = interned;
@@ -5671,6 +5757,14 @@ static void env_hash_rebuild_retire(Env *env) {
     env_retire_block(env, old_gens);
 }
 
+/* The entry for a name in table *t or one around it, which *t then is. */
+static EnvNameIntern *env_intern_find(EnvInternTable **t, const char *name, uint32_t h) {
+    for (; *t; *t = (*t)->outer)
+        for (EnvNameIntern *it = (*t)->buckets[h & (*t)->mask]; it; it = it->next)
+            if (it->hash == h && strcmp(it->name, name) == 0) return it;
+    return NULL;
+}
+
 struct EnvInternValueOwner {
     Value *value;
     EnvNameIntern *names;
@@ -5710,12 +5804,12 @@ static void env_intern_scope_remove(char *name) {
         if (drop) break;
     }
     pthread_mutex_unlock(&eigs_current->state->intern_owner_lock);
-    if (drop) { free(drop->name); free(drop); }
+    free(drop);
 }
 
 size_t env_intern_debug_count(const char *prefix) {
     size_t count = 0;
-    for (int i = 0; i < ENV_NAME_INTERN_BUCKETS; i++)
+    for (uint32_t i = 0; i <= eigs_current->intern_tbl->mask; i++)
         for (EnvNameIntern *it = g_env_name_interns[i]; it; it = it->next)
             if (!prefix || strncmp(it->name, prefix, strlen(prefix)) == 0) count++;
     pthread_mutex_lock(&eigs_current->state->intern_owner_lock);
@@ -5731,104 +5825,28 @@ size_t env_intern_debug_count(const char *prefix) {
     return count;
 }
 
-uint32_t env_intern_scope_begin(void) {
-    uint32_t next = g_sandbox_intern_scope_next + 1;
-    if (next == 0) next = 1;  /* zero is the ordinary, unscoped lifetime */
-    g_sandbox_intern_scope_next = next;
-    g_sandbox_intern_scope = next;
-    return next;
-}
-
-/* A returned dictionary may retain keys whose entries were created in the
- * run-owned scope. Detach each such entry from the table and attach it to the
- * owning Value. This keeps every key alias valid without changing Value's
- * layout; free_value releases the detached entries when that dictionary dies. */
-char *env_intern_scope_promote(Value *owner, char *name) {
-    if (!owner || !name) return name;
-    uint32_t h = bucket_hash(name, live_key());
-    int bucket = h & (ENV_NAME_INTERN_BUCKETS - 1);
-    for (EnvNameIntern **link = &g_env_name_interns[bucket]; *link;
-         link = &(*link)->next) {
-        EnvNameIntern *it = *link;
-        if (it->name == name) {
-            if (it->sandbox_scope == 0) return it->name;
-            /* Keep the run's table node alive until scope teardown. A trace or
-             * history entry may retain the chunk's original constant pointer
-             * even after this dictionary takes ownership of an equal key. A
-             * private copy for the returned Value lets both lifetimes coexist
-             * without changing Value layout or borrowing an outer scope node. */
-            EnvNameIntern *copy = xcalloc(1, sizeof(*copy));
-            copy->name = xstrdup(it->name);
-            copy->hash = it->hash;
-            env_intern_owner_add(owner, copy);
-            return copy->name;
-        }
+/* The key of a dictionary that a sandbox run adds to. If the thread's own names
+ * have it, they are shared. Else the dictionary owns a copy, which goes with it
+ * (free_value): a run can make any number of keys, and a dictionary that holds
+ * the run's table, as in the result, would keep all names of the run. */
+static char *env_intern_scope_key(Value *dict, const char *key) {
+    uint32_t h = env_hash_name(key);
+    EnvInternTable *t = env_intern_own_table();
+    EnvNameIntern *it = env_intern_find(&t, key, h);
+    if (it) {
+        intern_ref_add(&dict->data.dict.intern_refs, t);
+        return it->name;
     }
-    EnvNameIntern *copy = NULL;
-    pthread_mutex_lock(&eigs_current->state->intern_owner_lock);
-    for (EnvInternValueOwner *it = g_sandbox_intern_owners; it; it = it->next) {
-        for (EnvNameIntern *held = it->names; held; held = held->owner_next) {
-            if (held->name != name) continue;
-            if (it->value == owner) {
-                pthread_mutex_unlock(&eigs_current->state->intern_owner_lock);
-                return held->name;
-            }
-            copy = xcalloc(1, sizeof(*copy));
-            copy->name = xstrdup(name);
-            copy->hash = h;
-            break;
-        }
-        if (copy) break;
-    }
-    pthread_mutex_unlock(&eigs_current->state->intern_owner_lock);
-    if (copy) { env_intern_owner_add(owner, copy); return copy->name; }
-    return name; /* process-global channel keys and ordinary names are stable */
-}
-
-/* A temporal trace/history table stores the exact interned pointer from a
- * descriptor chunk. Promote that table entry to the ordinary thread lifetime
- * before the sandbox scope ends; otherwise a later query would dereference a
- * freed name. Only the matching scoped entry is changed, so genuine existing
- * host/global/channel entries are untouched. */
-void env_intern_scope_retain(const char *name) {
-    if (!name) return;
-    uint32_t h = bucket_hash(name, live_key());
-    int bucket = h & (ENV_NAME_INTERN_BUCKETS - 1);
-    for (EnvNameIntern *it = g_env_name_interns[bucket]; it; it = it->next) {
-        if (it->name == name) {
-            it->sandbox_scope = 0;
-            return;
-        }
-    }
-}
-
-/* Release only the entries owned by this run. The caller has already dropped
- * the temporary sandbox environment and re-homed every escaped dictionary key;
- * unpromoted entries therefore have no live owner beyond this scope. */
-void env_intern_scope_end(uint32_t scope, uint32_t previous) {
-    if (scope != 0) {
-        for (int i = 0; i < ENV_NAME_INTERN_BUCKETS; i++) {
-            EnvNameIntern **link = &g_env_name_interns[i];
-            while (*link) {
-                EnvNameIntern *it = *link;
-                if (it->sandbox_scope == scope) {
-                    *link = it->next;
-                    free(it->name);
-                    free(it);
-                } else {
-                    link = &it->next;
-                }
-            }
-        }
-    }
-    g_sandbox_intern_scope = previous;
+    it = env_name_new(key, h);
+    env_intern_owner_add(dict, it);
+    return it->name;
 }
 
 static void env_intern_private_owner_free(EnvInternValueOwner *owner) {
     EnvNameIntern *name = owner->names;
     while (name) {
         EnvNameIntern *next = name->owner_next;
-        free(name->name); free(name); name = next;
+        free(name); name = next;
     }
     free(owner);
 }
@@ -5860,31 +5878,26 @@ void env_intern_release_all_values(EigsState *st) {
     }
 }
 
-char *env_intern_name(const char *name) {
-    return env_intern_name_hashed(name, bucket_hash(name, live_key()));
+static char *env_intern_name_in(EnvInternTable **t, const char *name, uint32_t h) {
+    EnvInternTable *first = *t;
+    EnvNameIntern *it = env_intern_find(t, name, h);
+    if (!it) {
+        it = env_name_new(name, h);
+        env_intern_add(first, it);
+        *t = first;
+    }
+    return it->name;
 }
 
-static char *env_intern_name_hashed(const char *name, uint32_t h) {
-    int bucket = h & (ENV_NAME_INTERN_BUCKETS - 1);
-    for (EnvNameIntern *it = g_env_name_interns[bucket]; it; it = it->next) {
-        /* A nested sandbox must not borrow an outer run's temporary node:
-         * the inner result may outlive that outer binding and promote it.
-         * The same rule applies after a run restores scope zero but before
-         * scope_end releases its nodes: host wrapper keys must resolve to the
-         * global pool, not briefly alias the run-owned equal spelling. */
-        if (it->hash == h && strcmp(it->name, name) == 0 &&
-            (it->sandbox_scope == 0 ||
-             (g_sandbox_intern_scope != 0 &&
-              it->sandbox_scope == g_sandbox_intern_scope)))
-            return it->name;
-    }
-    EnvNameIntern *it = xcalloc(1, sizeof(EnvNameIntern));
-    it->name = xstrdup(name);
-    it->hash = h;
-    it->sandbox_scope = g_sandbox_intern_scope;
-    it->next = g_env_name_interns[bucket];
-    g_env_name_interns[bucket] = it;
-    return it->name;
+char *env_intern_name(const char *name) {
+    EnvInternTable *t = eigs_current->intern_tbl;
+    return env_intern_name_in(&t, name, env_hash_name(name));
+}
+
+const char *env_interned(const char *name) {
+    EnvInternTable *t = eigs_current->intern_tbl;
+    EnvNameIntern *it = env_intern_find(&t, name, env_hash_name(name));
+    return it ? it->name : name;
 }
 
 /* #1674 round 2: ONE process-wide monotonic env-birth counter. Every fresh
@@ -6010,6 +6023,12 @@ void env_set(Env *env, const char *name, Value *val) {
     env_set_hashed(env, name, env_hash_name(name), val);
 }
 
+/* The scopes of builtins, globals and modules, where the host can add names at
+ * any time, also while it runs for a sandbox run. */
+static int env_outlives_runs(const Env *env) {
+    return g_builtin_env && (env == g_builtin_env || env->parent == g_builtin_env);
+}
+
 void env_set_local_hashed(Env *env, const char *name, uint32_t h, Value *val) {
     if (h == 0) h = env_hash_name(name);
     env_shared_lock(env);   /* #607: vs concurrent worker chain walks */
@@ -6063,11 +6082,12 @@ void env_set_local_hashed(Env *env, const char *name, uint32_t h, Value *val) {
      * take an env lock (strcmp / env_hash_name / xcalloc / xstrdup), so
      * calling it inside env_shared_lock (held when env IS a sealed root)
      * cannot cycle — the trap the #1035 deadlock came from. */
+    EnvInternTable *t = env_outlives_runs(env) ? env_intern_own_table() : eigs_current->intern_tbl;
     env->names[env->count] = __builtin_expect(g_vm_multithreaded, 0)
                              ? (char *)shared_intern_key(name)
-                             : env_intern_name(name);
+                             : env_intern_name_in(&t, name, env_hash_name(name));
     if (!g_vm_multithreaded)
-        env_retain_intern_table(env, eigs_current->intern_tbl);
+        env_retain_intern_table(env, t);
     val_incref(val);
     env->values[env->count] = slot_from_value(val);
     if (env->assign_counts)
@@ -6180,7 +6200,13 @@ void env_set_local_pre_interned_slot(Env *env, const char *interned,
     env->names[env->count] = __builtin_expect(g_vm_multithreaded, 0)
                              ? (char *)shared_intern_key(interned)
                              : (char *)interned;
-    if (!g_vm_multithreaded) env_retain_intern_table(env, owner);
+    if (!g_vm_multithreaded) {
+        if (owner && owner->outer && env_outlives_runs(env)) {
+            owner = env_intern_own_table();
+            env->names[env->count] = env_intern_name_in(&owner, interned, env_hash_name(interned));
+        }
+        env_retain_intern_table(env, owner);
+    }
     slot_incref(s);
     env->values[env->count] = s;
     if (env->assign_counts)
@@ -6197,8 +6223,9 @@ void env_set_local_pre_interned_slot(Env *env, const char *interned,
 
 void env_set_local_hashed_slot(Env *env, const char *name, uint32_t h, EigsSlot s) {
     if (h == 0) h = env_hash_name(name);
-    env_set_local_pre_interned_slot(env, env_intern_name(name),
-                                      eigs_current->intern_tbl, h, s);
+    EnvInternTable *t = eigs_current->intern_tbl;
+    char *interned = env_intern_name_in(&t, name, env_hash_name(name));
+    env_set_local_pre_interned_slot(env, interned, t, h, s);
 }
 
 /* Bind a parameter into a freshly-created call env. Caller guarantees:
@@ -7900,8 +7927,8 @@ void gc_collect_at_exit(Env *global) {
         }
     }
     if (global) env_clear(global);
-    /* Not fallible: a declined snapshot would leave the dropped globals to
-     * recursive release, and teardown has no program left to protect. */
+    /* Not fallible: a declined snapshot would leave cycles between the dropped
+     * globals, and teardown has no program left to protect. */
     gc_collect_impl(seeds, seed_count, 1, 0);
     if (eigs_current) eigs_current->heap_lifted--;
     for (int i = 0; i < seed_count; i++)

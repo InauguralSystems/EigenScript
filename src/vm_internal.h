@@ -595,11 +595,7 @@ static inline Env *vm_observe_binding(EigsChunk *chunk, int idx, Env *start, int
     return env_resolve_chain(start, name, h, slot, &depth);
 }
 
-/* #1063: record a slot write on the prev/history tape. The table is keyed by
- * POINTER identity and a query presents chunk->const_interns[idx]; local_names
- * is interned at chunk build (compiler.c) so the two keys coincide -- a
- * strdup'd copy here recorded history no `prev of` could ever present, and an
- * interrogated parameter rebound twice answered null. */
+/* #1063: record a slot write on the prev/history tape. */
 static inline void vm_trace_local_slot(const EigsChunk *chunk, uint16_t slot) {
     if (slot >= chunk->local_count || !chunk->local_names) return;
     if (chunk->observer_elided && g_obs_dump_armed)

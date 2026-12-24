@@ -98,8 +98,8 @@ assert_eq of [escaped, null, "sandbox history: unqueried value is not retained p
 
 # ---- #1063: a descriptor with local_names and SLOT writes (SET_LOCAL, not
 # SET_NAME_LOCAL). The deserializer interns local_names[] at chunk build so
-# the slot write's history key is the interned constant the query presents;
-# a strdup'd copy recorded under a key no query could match (answered null).
+# the slot write's history key is the interned constant the query presents.
+# While the history went by pointer, a strdup'd copy never matched (null).
 # The misspelled-local_names control must stay null: the key is the NAME.
 GET_LOCAL is 23
 SET_LOCAL is 24

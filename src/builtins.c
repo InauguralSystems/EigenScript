@@ -3882,12 +3882,8 @@ static int sandbox_value_has_callable(Value *v, int depth, long *budget,
         }
     } else if (v->type == VAL_DICT) {
         DICT_FOR_EACH(v, i) {
-            /* #1014: this walk once re-homed escaping dict keys as well
-             * (a promote_keys arm, run as a second pass at the result
-             * boundary). Measured: dict_set_hashed promotes at INSERTION
-             * whenever a sandbox intern scope is open, so that pass
-             * changed 0 of 128 keys -- deleted. One job: callable
-             * detection. */
+            /* One job: callable detection. The keys need no re-homing, as a
+             * dictionary owns them from insertion (env_intern_scope_key). */
             EIGS_VIEW(view_v_i);
             if (sandbox_value_has_callable(dict_value_get_view(v, i, &view_v_i), depth + 1,
                                            budget, unverified))
@@ -3977,13 +3973,19 @@ Value* builtin_sandbox_run(Value *arg) {
             max_work = EIGS_NARROW(uint64_t, requested);
     }
 
-    /* Descriptor values are untrusted input. Start the run-owned intern scope
-     * before validation/assembly: vm_build_chunk_desc interns every string
-     * constant, including unused literals, before the VM itself starts. Keep
-     * the scope active through execution so runtime names share the same
-     * lifetime; output/error wrapper keys are added only after it is restored. */
-    uint32_t saved_intern_scope = g_sandbox_intern_scope;
-    uint32_t intern_scope = env_intern_scope_begin();
+    /* The names that the runtime itself binds in a call with a loop. From the
+     * table of a run, a function of the host that is called there keeps it. */
+    (void)env_intern_name("__loop_iterations__");
+    (void)env_intern_name("__loop_exit__");
+
+    /* Descriptor values are untrusted input. Start the run's name table before
+     * validation/assembly: vm_build_chunk_desc interns every string constant,
+     * including unused literals, before the VM itself starts. Use it through
+     * execution, so that runtime names go there too; output/error wrapper keys
+     * are added only after the caller's is back. */
+    EnvInternTable *saved_names = eigs_current->intern_tbl;
+    EnvInternTable *run_names = env_intern_table_new(saved_names);
+    eigs_current->intern_tbl = run_names;
 
     /* #704: an ABI-revision mismatch is a build failure like any other, but it
      * gets its own message — a grading ladder must be able to tell "your
@@ -4019,9 +4021,10 @@ Value* builtin_sandbox_run(Value *arg) {
     Value *out = make_dict(2);
     if (!chunk && !source_form) {
         /* Descriptor verification may already have interned constants before
-         * rejecting the graph. Restore the caller's scope before constructing
-         * the host-owned diagnostic dictionary, then release this run's names. */
-        env_intern_scope_end(intern_scope, saved_intern_scope);
+         * rejecting the graph. Restore the caller's names before constructing
+         * the host-owned diagnostic dictionary. */
+        eigs_current->intern_tbl = saved_names;
+        env_intern_table_unref(run_names);
         dict_set(out, "ok", make_bool(0));   /* #1637: ok is a bool */
         /* #406: surface the build failure structurally — a descriptor
          * that doesn't verify is a bad argument value, same shape as a
@@ -4127,10 +4130,9 @@ Value* builtin_sandbox_run(Value *arg) {
     uint64_t saved_work_used = g_sandbox_work_used;
     uint64_t saved_work_max  = g_sandbox_work_max;
     /* Names made by untrusted descriptor assembly or VM execution belong to
-     * this run until a dictionary insertion promotes them (dict_set_hashed,
-     * at insertion -- the only promotion site since #1014).
-     * Pre-existing scope-zero host/global names retain their process lifetime
-     * and pointer identity; channel keys live in their separate stable table. */
+     * this run; a dictionary owns its keys (env_intern_scope_key).
+     * Pre-existing host/global names keep their lifetime and pointer identity;
+     * channel keys live in their separate stable table. */
     g_sandbox_active     = 1;
     g_sandbox_error_latched = 0;
     g_sandbox_refusal    = 0;
@@ -4194,8 +4196,14 @@ Value* builtin_sandbox_run(Value *arg) {
             EIGS_HEAP_SOURCE_UNIT(unit);
             TokenList tl = tokenize(source ? source : "");
             ASTNode *ast = eigs_compile_exhausted() ? NULL : parse(&tl);
-            if (!eigs_compile_exhausted() && g_parse_errors == 0 && ast)
+            if (!eigs_compile_exhausted() && g_parse_errors == 0 && ast) {
+                /* The run refuses to load anything, so do not ask the file
+                 * system or the source provider for what its text names. */
+                int saved_scan = g_obs_gate_scan_enabled;
+                g_obs_gate_scan_enabled = 0;
                 chunk = compile_ast(ast, sbox, source ? source : "", "<sandbox>");
+                g_obs_gate_scan_enabled = saved_scan;
+            }
             free_tokenlist(&tl);
             free_ast(ast);
             /* Only accepted code can be scanned: in a chunk with errors, a
@@ -4295,10 +4303,11 @@ Value* builtin_sandbox_run(Value *arg) {
     g_sandbox_byte_max   = saved_sb_max;
     g_sandbox_work_used  = saved_work_used;
     g_sandbox_work_max   = saved_work_max;
-    /* Stop tagging names created while we assemble the host-owned diagnostic
-     * wrapper. The run-owned entries remain linked until the result scan has
-     * rehomed every escaped key and the temporary sandbox env is released. */
-    g_sandbox_intern_scope = saved_intern_scope;
+    /* The names of the wrapper that we assemble now are the caller's. Those of
+     * the run stay until nothing refers to them: a function or environment of
+     * the run can outlive it, held by the host or as garbage. */
+    eigs_current->intern_tbl = saved_names;
+    env_intern_table_unref(run_names);
 
     /* A cap-truncated loop is NOT a clean run: the program continued past a
      * silently cut loop and produced partial results with exit 0. Reporting
@@ -4357,11 +4366,6 @@ Value* builtin_sandbox_run(Value *arg) {
     int scan_unverified = 0;
     int scan_hit = result &&
         sandbox_value_has_callable(result, 0, &scan_budget, &scan_unverified);
-    /* #1014: a second walk once re-homed dictionary keys at this result
-     * boundary. Measured: dict_set_hashed promotes at INSERTION whenever a
-     * sandbox intern scope is open, so that walk changed 0 of 128 keys on
-     * the test that exercises it -- redundant, and deleted with its
-     * promote_keys arm. */
     if (scan_hit) {
         val_decref(result);
         result = NULL;
@@ -4386,7 +4390,6 @@ Value* builtin_sandbox_run(Value *arg) {
     if (result) { dict_set(out, "result", result); val_decref(result); }
     chunk_free(chunk);
     env_decref(sbox);
-    env_intern_scope_end(intern_scope, saved_intern_scope);
     g_sandbox_error_latched = saved_sb_error_latched;
     g_sandbox_refusal      = saved_sb_refusal;
     g_sandbox_refusal_kind = saved_sb_refusal_kind;

@@ -958,23 +958,25 @@ typedef struct {
 typedef struct EnvNameIntern {
     char                 *name;
     uint32_t              hash;
-    uint32_t              sandbox_scope; /* 0 = ordinary; scoped sandbox owner */
     struct EnvNameIntern *next;
     struct EnvNameIntern *owner_next; /* detached key owned by one Value */
 } EnvNameIntern;
 
 typedef struct EnvInternValueOwner EnvInternValueOwner;
 
-/* #1065: see EigsThread.intern_tbl. */
+/* #1065: see EigsThread.intern_tbl. A sandbox run has a table as well, for the
+ * names that it does not find in its caller's. */
 struct EnvInternTable {
     int            refcount;                       /* atomic */
     int            temporary;   /* its names' users stay on this thread and go first */
-    EnvNameIntern *buckets[ENV_NAME_INTERN_BUCKETS];
+    EnvInternTable *outer;      /* the caller's, counted; NULL except in a sandbox run */
+    uint32_t       count, mask; /* names; buckets - 1 */
+    EnvNameIntern **buckets;
 };
 /* Table refs are leaf ownership, not cycle-collector graph nodes. */
 struct EnvInternRef { EnvInternTable *table; EnvInternRef *next; };
 void env_retain_intern_table(Env *env, EnvInternTable *table);
-EnvInternTable *env_intern_table_new(void);
+EnvInternTable *env_intern_table_new(EnvInternTable *outer);
 void            env_intern_table_ref(EnvInternTable *t);
 void            env_intern_table_unref(EnvInternTable *t);
 
@@ -997,7 +999,7 @@ struct EigsState {
     uint64_t trace_state_token;   /* association metadata; never an address */
     pthread_mutex_t threads_lock;
     EigsThread     *threads;
-    /* Private promoted keys belong to Values, across same-state attachments. */
+    /* Private keys belong to Values, across same-state attachments. */
     pthread_mutex_t intern_owner_lock;
     EnvInternValueOwner *sandbox_intern_owners;
     /* #915/#1038 observer gate: OPEN at state creation, including hosts that
@@ -1388,12 +1390,6 @@ struct EigsThread {
      * (parking every detaching worker's table instead leaked ~22 KB per
      * request on the HTTP RSS-growth gate). */
     EnvInternTable      *intern_tbl;
-    /* Scoped ownership for names created while sandbox bytecode executes.
-     * A nonzero current scope routes newly-created names into a run-owned
-     * lifetime; returned dictionary keys promote their entries before the
-     * scope is released. */
-    uint32_t             sandbox_intern_scope;
-    uint32_t             sandbox_intern_scope_next;
     /* Recursion-depth guards (parse/tokenize/value_to_string/JSON/native
      * call). Reset per top-level entry; reside here so multiple states
      * sharing an OS thread don't see each other's mid-walk depth. */
@@ -1412,9 +1408,9 @@ struct EigsThread {
     int                  obs_gate_depth;
     /* #915: 1 while a compile is allowed to reach the FILESYSTEM on the
      * observer gate's behalf. The eager pass informs a runtime decision, so
-     * entry points that compile without ever executing — `--lint`, and the LSP
-     * which recompiles on every didChange — clear it. Default 1; only those
-     * entry points set it to 0, and they do so for their whole run. */
+     * `--lint` and the LSP, which recompiles on every didChange, clear it
+     * while they compile: what they compile never runs. So does sandbox_run,
+     * whose text can load nothing. Default 1. */
     int                  obs_gate_scan_enabled;
     int                  tokenize_depth;
     int                  vts_depth;
@@ -1823,8 +1819,6 @@ extern const char *const eigs_no_arg_builtins[];
 #define g_int_freelist        (eigs_current->int_freelist)
 #define g_int_freelist_count  (eigs_current->int_freelist_count)
 #define g_env_name_interns    (eigs_current->intern_tbl->buckets)
-#define g_sandbox_intern_scope (eigs_current->sandbox_intern_scope)
-#define g_sandbox_intern_scope_next (eigs_current->sandbox_intern_scope_next)
 #define g_sandbox_intern_owners (eigs_current->state->sandbox_intern_owners)
 #define g_prev_tab            (eigs_current->prev_tab)
 #define g_prev_cap            (eigs_current->prev_cap)
@@ -2152,13 +2146,8 @@ uint32_t eigs_hash_bytes(const char *p, size_t n);
  * freestanding, the host supplied none). Never aborts (#3112). */
 int      eigs_hash_key_ensure(void);
 char    *env_intern_name(const char *name);
-/* Sandbox intern ownership: begin a nested run scope, promote any returned
- * dictionary key that points at a scoped entry, then release unescaped names.
- * The previous scope is restored by env_intern_scope_end for nesting. */
-uint32_t env_intern_scope_begin(void);
-void     env_intern_scope_end(uint32_t scope, uint32_t previous);
-char    *env_intern_scope_promote(Value *owner, char *name);
-void     env_intern_scope_retain(const char *name);
+/* The copy that env_intern_name would find, or `name` itself if there is none. */
+const char *env_interned(const char *name);
 void     env_intern_release_value(Value *owner);
 void     env_intern_release_all_values(EigsState *st);
 void free_value(Value *v);
@@ -2434,7 +2423,8 @@ int env_get_assign_count(Env *env, const char *name, uint32_t h);
 void env_set_hashed_slot(Env *env, const char *name, uint32_t h, EigsSlot s);
 void env_set_local_hashed_slot(Env *env, const char *name, uint32_t h, EigsSlot s);
 /* Same as env_set_local_hashed_slot, but `interned` must come from
- * env_intern_name() so it can be stored directly without re-interning.
+ * env_intern_name() so it can be stored directly without re-interning (except
+ * by a scope that outlives sandbox runs, from the table of one).
  * owner must be the table supplying that exact pointer (usually the chunk
  * table), not necessarily the currently attached thread's table. */
 void env_set_local_pre_interned_slot(Env *env, const char *interned,

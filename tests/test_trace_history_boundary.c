@@ -9,20 +9,20 @@
 #include "vm.h"
 #include <unistd.h>
 
-static unsigned retain_calls, incref_calls;
-static void counted_retain(const char *name) {
-    retain_calls++;
-    env_intern_scope_retain(name);
+static unsigned intern_calls, incref_calls;
+static char *counted_intern(const char *name) {
+    intern_calls++;
+    return env_intern_name(name);
 }
 static void counted_incref(EigsSlot value) {
     incref_calls++;
     slot_incref(value);
 }
-#define env_intern_scope_retain counted_retain
+#define env_intern_name counted_intern
 #define slot_incref counted_incref
 #include "../src/trace.c"
 #undef slot_incref
-#undef env_intern_scope_retain
+#undef env_intern_name
 
 static int passed, failed;
 static void check(int ok, const char *name) {
@@ -104,7 +104,7 @@ int main(void) {
     g_sandbox_active = 0;
     check(!g_prev_tab && g_prev_count == 0 && g_prev_cap == 0,
           "active boundary creates no history table or name entry");
-    check(retain_calls == 0, "active boundary does not retain names");
+    check(intern_calls == 0, "active boundary does not intern names");
     check(incref_calls == 0, "active boundary does not enter slot retention");
 
     /* Trusted unarmed producers still record; the ordinary filtered twin
@@ -138,12 +138,12 @@ int main(void) {
     check(host_occurrences(e), "host occurrence ring records");
     check(host_observers(e), "host history observer metadata records");
     check(host_occ_observers(e), "host occurrence observer metadata records");
-    check(retain_calls > 0 && incref_calls > 0,
+    check(intern_calls > 0 && incref_calls > 0,
           "host control reaches real name and slot retention helpers");
 
     int count = g_prev_count, capacity = g_prev_cap;
     PrevEntry *table = g_prev_tab;
-    unsigned retained = retain_calls, incremented = incref_calls;
+    unsigned interned = intern_calls, incremented = incref_calls;
     g_sandbox_active = 1;
     trace_assign(host, slot_from_f64(33));
     trace_assign_filtered_at_line(host, slot_from_f64(44), 30);
@@ -157,7 +157,7 @@ int main(void) {
     check(host_occurrences(e), "active boundary preserves host occurrence ring");
     check(host_observers(e), "active boundary preserves host observer snapshot");
     check(host_occ_observers(e), "active boundary preserves occurrence snapshot");
-    check(retain_calls == retained, "existing-name boundary retains no names");
+    check(intern_calls == interned, "existing-name boundary interns no names");
     check(incref_calls == incremented, "existing-name boundary retains no slots");
 
     /* Tape output alone cannot widen history and keep weak targets alive.
@@ -182,7 +182,7 @@ int main(void) {
     check(sink_kept_filter && g_arm_all && g_prev_tab == table && g_prev_count == count &&
           g_prev_cap == capacity,
           "wildcard recording does not create a history name entry");
-    check(retain_calls == retained && incref_calls == incremented,
+    check(intern_calls == interned && incref_calls == incremented,
           "wildcard recording does not enter history retention helpers");
     check(host_observers(e) && host_occ_observers(e),
           "wildcard recording preserves both host observer snapshots");
@@ -206,12 +206,29 @@ int main(void) {
           g_prev_count == count,
           "explicit tape-only producer remains tape-only outside boundary");
 
+    /* Code from another thread or a finished sandbox run passes copies of its
+     * names that can go before this history does. */
+    char other[] = "boundary_host", new_name[] = "boundary_new";
+    trace_assign_at_line(other, slot_from_f64(44), 40);
+    record_entropy_obs(other, 9, 8, 7);
+    EigsSlot prev = slot_null(), at = slot_null(), where = slot_null();
+    check(trace_query_prev(other, &prev) && number(prev, 33) &&
+          trace_query_at(0, other, 40, &at) && number(at, 44) &&
+          trace_query_when(3, other, 4, &where, NULL, NULL) == TRACE_WHEN_HIT && number(where, 9) &&
+          e->name == host && number(e->current, 44) && g_prev_count == count,
+          "another copy of a name has the same history");
+    trace_assign_at_line(new_name, slot_from_f64(1), 50);
+    e = prev_entry(new_name);
+    check(g_prev_count == count + 1 && e->name && e->name != new_name &&
+          e->name == env_interned("boundary_new"),
+          "the history of a new name keeps a copy of this thread");
+
 done:
     g_sandbox_active = 0;
     trace_set_sink(NULL, NULL);
     trace_shutdown();
     eigs_thread_detach();
     eigs_state_destroy(state);
-    printf("history boundary: %d passed, %d failed (32 declared)\n", passed, failed);
-    return passed == 32 && failed == 0 ? 0 : 1;
+    printf("history boundary: %d passed, %d failed (34 declared)\n", passed, failed);
+    return passed == 34 && failed == 0 ? 0 : 1;
 }
