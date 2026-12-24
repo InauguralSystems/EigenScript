@@ -1,5 +1,9 @@
 # EigenScript compared to Python, JavaScript, Rust, and Lisp
 
+`trim of s` removes surrounding ASCII spaces, tabs, newlines, carriage returns,
+vertical tabs and form feeds. It preserves other bytes, including Unicode
+nonbreaking spaces, rather than applying Python's Unicode whitespace rules.
+
 Use `same_object of [a, b]` to distinguish equal but separate lists, dicts,
 buffers and functions. Scalars compare by value. Strings have no identity.
 `identity_key of a` returns a replay-stable string for a dict key.

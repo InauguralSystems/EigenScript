@@ -345,6 +345,9 @@ inside a UTF-8 sequence is a valid byte offset. Integral floats are
 accepted. Fractions and numbers outside int64 raise `value`. Non-string
 operands or a nonnumeric start raise `type_mismatch` in every mode.
 
+`trim of s` removes surrounding ASCII spaces, tabs, newlines, carriage returns,
+vertical tabs and form feeds. Interior whitespace and other bytes are preserved.
+
 Strings and f-strings accept `\n`, `\t`, `\r`, `\\` and `\"`. Use `\xNN`
 for one byte or `\u{X...}` for a Unicode scalar encoded as UTF-8.
 For example, `"\x48\u{20AC}"` is `"H€"`. Strings hold all bytes. `\0`, `\x00` and `\u{0}` each produce one zero byte. In f-strings, `\{` and `\}` produce literal braces.

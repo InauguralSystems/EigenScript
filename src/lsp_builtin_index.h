@@ -355,7 +355,7 @@ static const char *builtin_docs[][2] = {
     {"throw", "throw of message — Raise catchable error. The documented operation can report `THROWN`."},
     {"to_int", "to_int of x — An int or whole float in int64 range becomes that exact int. Other numbers (including infinity and NaN) raise `value` in every mode. Other types raise `type_mismatch`. Use `num` first for text."},
     {"token_name", "token_name of id — Return token type name by ID (`\"?\"` for an unknown id). Integer positions, lengths and counts accept integral floats; fractions or values outside the C int range raise `value` (N5)."},
-    {"trim", "trim of s — Strip leading/trailing whitespace."},
+    {"trim", "trim of s — Strip leading/trailing ASCII whitespace: space, tab, newline, carriage return, vertical tab and form feed. Interior whitespace and other bytes are preserved."},
     {"try_parse", "try_parse of code_string — `true` if string is valid EigenScript syntax, `false` otherwise."},
     {"try_recv", "try_recv of channel — Non-blocking receive. Return [true, value] for a delivery or [false, null] when empty. Requires a tagged channel. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5)."},
     {"type", "type of value — Return type name: \"num\", \"bool\", \"str\", \"list\", \"dict\", \"buffer\", \"text_builder\", \"weak\", \"fn\", \"builtin\", \"null\" (the null value; the type label matches the literal)"},
