@@ -371,6 +371,9 @@ unchanged. See `examples/logistic.eigs` for the executed sweep.
 
 ## Values and strings
 
+`trim of s` removes surrounding ASCII spaces, tabs, newlines, carriage returns,
+vertical tabs and form feeds. Interior whitespace and other bytes are preserved.
+
 `type of null` returns the string `"null"` (never `"none"`).
 
 - `bool` is its own type: `true`/`false`. Comparisons, `not`, the observer

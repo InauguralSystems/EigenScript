@@ -2118,9 +2118,10 @@ Value* builtin_scan_int_tokens(Value *arg) {
 Value* builtin_trim(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_STR, "trim", "a string", make_str(""));
     const char *s = arg->data.str;
-    while (*s && (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r')) s++;
+    /* Keep surrounding whitespace consistent with numeric text parsing. */
+    while (*s && builtin_ascii_space(eigs_char_byte(*s))) s++;
     size_t len = val_str_len(arg) - EIGS_NARROW(size_t, s - arg->data.str);
-    while (len > 0 && (s[len-1] == ' ' || s[len-1] == '\t' || s[len-1] == '\n' || s[len-1] == '\r')) len--;
+    while (len > 0 && builtin_ascii_space(eigs_char_byte(s[len-1]))) len--;
     return make_str_len(s, len);
 }
 
@@ -7648,7 +7649,7 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "scan_ints", make_builtin(builtin_scan_ints));
     /* @api {"name": "scan_int_tokens", "section": "strings-str_lower", "signature": "`scan_int_tokens of string` or `scan_int_tokens of [string, string comment_marker]`", "summary": "Token rows `[text, line, col, start, end, is_int, value]`; all numeric fields are ints. Integer text beyond int64 raises `value` naming the token (C3).", "args": "`string`", "returns": "list", "example": "print of (scan_int_tokens of \"10 20\")"} */
     env_set_local_owned(env, "scan_int_tokens", make_builtin(builtin_scan_int_tokens));
-    /* @api {"name": "trim", "section": "strings-str_lower", "signature": "`trim of s`", "summary": "Strip leading/trailing whitespace.", "args": "`s`", "returns": "str", "example": "print of (trim of \"Hello\")"} */
+    /* @api {"name": "trim", "section": "strings-str_lower", "signature": "`trim of s`", "summary": "Strip leading/trailing ASCII whitespace: space, tab, newline, carriage return, vertical tab and form feed. Interior whitespace and other bytes are preserved.", "args": "`s`", "returns": "str", "example": "print of (trim of \"Hello\")"} */
     env_set_local_owned(env, "trim", make_builtin(builtin_trim));
     /* @api {"name": "str_replace", "section": "strings-str_lower", "signature": "`str_replace of [s, old, new]`", "summary": "Replace all occurrences of old with new.", "args": "`[s, old, new]`", "returns": "str", "example": "print of (str_replace of [\"abc\", \"a\", \"x\"])"} */
     env_set_local_owned(env, "str_replace", make_builtin(builtin_str_replace));

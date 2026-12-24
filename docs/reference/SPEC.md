@@ -893,6 +893,9 @@ and decimal arithmetic remain library needs rather than additional core kinds.
 
 ## Strings
 
+`trim of s` removes surrounding ASCII spaces, tabs, newlines, carriage returns,
+vertical tabs and form feeds. Interior whitespace and other bytes are preserved.
+
 `index_of of [s, needle, start]` searches from byte `start` (default zero)
 and returns the absolute byte index of the first match or -1.
 Negative starts clamp to zero. A start past the end misses even for an
