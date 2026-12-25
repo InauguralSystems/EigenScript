@@ -447,7 +447,8 @@ void jit_helper_observe_name_post(EigsChunk *chunk, int name_idx) {
         return;
     }
     if (oe && oidx >= 0) {
-        if (isnum) observer_slot_update_numeric(oe, oidx, s);
+        if (isnum) observer_slot_update_named_numeric(oe, oidx, s,
+            chunk->env_ic[name_idx].where_only);
         else observer_slot_update(oe, oidx, obs_slot_value(s));
         g_last_obs_slot_env = oe;
         g_last_obs_slot_idx = oidx;

@@ -997,17 +997,48 @@ static ObserverNumber observer_slot_value_get(const ObserverSlot *s, size_t back
 
 /* The recurrence horizon is independent of the public step window.
  * Other readers cap their view at W+1, including trajectory snapshots. */
-enum { RECURRENCE_VALUES = 17 };
+enum { RECURRENCE_VALUES = 17, OBS_PREFIX_STEPS = OBSERVER_WINDOW_MIN - 1 };
+
+/* A prefix has never overwritten a sample. Its array order is already
+ * oldest first, even when its next-write heads have just reached zero.
+ * Charge only growth against the heap limit and zero the new tail, as
+ * the envelope reader relies on zeroes in the prior raw half-window. */
+static void *observer_extend_prefix(void *p, size_t old, size_t count, size_t width) {
+    unsigned char *grown = xrealloc(p, count * width);
+    memset(grown + old * width, 0, (count - old) * width);
+    return grown;
+}
 
 /* Capacity growth is cold: keep its allocation/copy register setup out of
  * the per-sample recorder (R31 round4 cost attribution). */
-static __attribute__((noinline)) void observer_slot_v_grow(ObserverSlot *s, int n) {
-    if (!s->v_rel && s->v_cap > n) n = s->v_cap;
+static __attribute__((noinline)) void observer_slot_v_grow(ObserverSlot *s, int n, int where_only) {
+    /* #3248: a live dump can still read any binding. Keep every step and
+     * value, even for plain where. A prefix has room for four numbers and
+     * cannot wrap before promotion. No prior half-window exists yet. */
+    if (s->v_rel && s->v_cap == OBS_PREFIX_STEPS) {
+        if (s->v_window_count < OBS_PREFIX_STEPS && !s->win_override && where_only)
+            return;
+        size_t steps = EIGS_NARROW(size_t, n);
+        size_t values = steps + 1 < RECURRENCE_VALUES ? RECURRENCE_VALUES : steps + 1;
+        s->v_rel = observer_extend_prefix(s->v_rel, s->v_cap, steps, sizeof(*s->v_rel));
+        s->v_raw = observer_extend_prefix(s->v_raw, s->v_cap, steps + OBSERVER_WINDOW_N / 2, sizeof(*s->v_raw));
+        s->v_exact = observer_extend_prefix(s->v_exact, s->v_cap, steps, sizeof(*s->v_exact));
+        s->v_values = observer_extend_prefix(s->v_values, s->values_cap, values, sizeof(*s->v_values));
+        s->v_cap = EIGS_NARROW(uint8_t, steps);
+        s->values_cap = EIGS_NARROW(uint8_t, values);
+        s->v_window_head = s->v_window_count;
+        s->values_head = s->values_count;
+        return;
+    }
+    int prefix = where_only && !s->v_rel && s->values_count == 1 &&
+                 !s->win_override && s->v_cap == OBSERVER_WINDOW_N;
+    if (prefix) n = OBS_PREFIX_STEPS;
+    else if (!s->v_rel && s->v_cap > n) n = s->v_cap;
     double *nv = xcalloc(EIGS_NARROW(size_t, n), sizeof(double));
     /* Keep the preceding half-window for envelope estimation only. */
-    double *nr = xcalloc(EIGS_NARROW(size_t, n) + OBSERVER_WINDOW_N / 2, sizeof(double));
+    double *nr = xcalloc(EIGS_NARROW(size_t, n) + (prefix ? 0 : OBSERVER_WINDOW_N / 2), sizeof(double));
     uint8_t *ne = xcalloc(EIGS_NARROW(size_t, n), sizeof(uint8_t));
-    int retained = n + 1 < RECURRENCE_VALUES ? RECURRENCE_VALUES : n + 1;
+    int retained = !prefix && n + 1 < RECURRENCE_VALUES ? RECURRENCE_VALUES : n + 1;
     ObserverNumber *nx = xcalloc(EIGS_NARROW(size_t, retained), sizeof(*nx));
     int cnt = s->v_rel ? s->v_window_count : 0;
     if (cnt > n) cnt = n;
@@ -1030,9 +1061,9 @@ static __attribute__((noinline)) void observer_slot_v_grow(ObserverSlot *s, int 
     s->v_window_head = EIGS_NARROW(uint8_t, cnt % n);
 }
 
-static inline void observer_slot_v_ensure(ObserverSlot *s, int n) {
+static inline void observer_slot_v_ensure(ObserverSlot *s, int n, int where_only) {
     if (!s->v_rel || s->v_cap < n || s->values_cap < n + 1)
-        observer_slot_v_grow(s, n);
+        observer_slot_v_grow(s, n, where_only);
 }
 
 /* #422/#861: raw motion starts at four steps. Relative steps alone
@@ -1381,10 +1412,10 @@ static inline double relative_step(const ObserverSlot *s, double raw, double a, 
     return raw / obs_fmax(obs_fmax(fabs(a), fabs(b)), obs_floor_scale(s));
 }
 
-void observer_slot_record_num(ObserverSlot *s, EigsSlot value) {
+static void observer_slot_record_num_mode(ObserverSlot *s, EigsSlot value, int where_only) {
     ObserverNumber v = observer_number(value);
     if (s->v_used) {
-        observer_slot_v_ensure(s, obs_win(s));
+        observer_slot_v_ensure(s, obs_win(s), where_only && (v.is_int || isfinite(v.value)));
         int64_t delta = 0;
         int exact = v.is_int && s->last_is_int &&
             !__builtin_sub_overflow(v.integer, s->last_int, &delta);
@@ -1404,7 +1435,7 @@ void observer_slot_record_num(ObserverSlot *s, EigsSlot value) {
     } else {
         s->since = UINT8_MAX;
         if (s->v_rel || !(v.is_int || isfinite(v.value))) {
-            observer_slot_v_ensure(s, obs_win(s));
+            observer_slot_v_ensure(s, obs_win(s), 0);
             s->v_values[s->values_head] = v;
             if (++s->values_head >= s->values_cap) s->values_head = 0;
             if (s->values_count < s->values_cap) s->values_count++;
@@ -1424,6 +1455,10 @@ void observer_slot_record_num(ObserverSlot *s, EigsSlot value) {
     s->last_value = v.value;
     s->last_int = v.integer; s->last_is_int = v.is_int;
     s->v_used = s->v_last = 1;
+}
+
+void observer_slot_record_num(ObserverSlot *s, EigsSlot value) {
+    observer_slot_record_num_mode(s, value, 0);
 }
 
 double observer_settledness_step(double raw, double relative) {
@@ -1538,10 +1573,10 @@ static void observer_slot_update_e_locked(Env *e, int idx, double new_entropy) {
     s->used = 1;
 }
 
-static inline void observer_slot_update_numeric_locked(Env *e, int idx, EigsSlot num) {
+static inline void observer_slot_update_numeric_locked(Env *e, int idx, EigsSlot num, int where_only) {
     ObserverSlot *s = env_obs_slot(e, idx);
     if (!s) return;
-    observer_slot_record_num(s, num);
+    observer_slot_record_num_mode(s, num, where_only && s->v_last && !g_obs_dump_armed);
     s->used = 1; s->obs_age++;
     val_decref(s->eq_last); s->eq_last = NULL; s->eq_identity_last = NULL;
     s->eq_window_count = s->eq_window_head = s->eq_seen = 0;
@@ -1582,7 +1617,7 @@ static void __attribute__((noinline)) observer_slot_update_shared(
 static __attribute__((noinline)) void observer_slot_update_numeric_shared(
         Env *e, int idx, EigsSlot num) {
     env_shared_fold_lock();
-    observer_slot_update_numeric_locked(e, idx, num);
+    observer_slot_update_numeric_locked(e, idx, num, 0);
     env_shared_fold_unlock();
 }
 
@@ -1628,12 +1663,16 @@ void eigs_obs_gate_stats_report(void) {
 #endif
 }
 
-void observer_slot_update_numeric(Env *e, int idx, EigsSlot num) {
+void observer_slot_update_named_numeric(Env *e, int idx, EigsSlot num, int where_only) {
     eigs_obs_count_call();
     if (!eigs_obs_gate_open() || !e || idx < 0) return;
     if (idx >= e->obs_cap && !observer_obs_grow(e, idx)) return;
     if (observer_fold_is_shared(e)) observer_slot_update_numeric_shared(e, idx, num);
-    else observer_slot_update_numeric_locked(e, idx, num);
+    else observer_slot_update_numeric_locked(e, idx, num, where_only);
+}
+
+void observer_slot_update_numeric(Env *e, int idx, EigsSlot num) {
+    observer_slot_update_named_numeric(e, idx, num, 0);
 }
 
 void observer_slot_update(Env *e, int idx, Value *newval) {

@@ -295,6 +295,39 @@ static void entropy_direct(void) {
     check(answer == 1, "entropy host: the entropy route answers exactly 1");
     eigs_close(st);
 }
+/* #3248: a source-level trajectory reader itself vetoes the prefix.
+ * Drive the named store directly so the oracle can inspect that path. */
+static void numeric_prefix(void) {
+    EigsState *st = eigs_open();
+    if (!st) { check(0, "numeric prefix: open state"); return; }
+    Env *env = env_new(NULL);
+    env_set_local_owned(env, "short_history", make_int(0));
+    env_set_local_owned(env, "reference", make_int(0));
+    int same = 1, compact = 0, promoted = 0;
+    for (int i = 0; i < 36; i++) {
+        EigsSlot v = i == 2 ? slot_from_f64(-0.0) :
+                     i == 3 ? slot_from_f64(4.5) :
+                     i == 5 ? slot_from_int(INT64_MIN) :
+                     slot_from_int(INT64_C(9007199254740993) + i);
+        observer_slot_update_named_numeric(env, 0, v, 1);
+        observer_slot_update_numeric(env, 1, v);
+        slot_decref(v);
+        ObserverSlot *a = env_obs_slot(env, 0), *b = env_obs_slot(env, 1);
+        if (!a || !b) { same = 0; break; }
+        if (i == 3) compact = a->values_cap == 4 && a->v_cap == 3 &&
+                              b->v_cap == OBSERVER_WINDOW_N;
+        if (i == 4) promoted = a->v_cap == b->v_cap && a->values_cap == b->values_cap;
+        Value *ta = observer_slot_trajectory(a), *tb = observer_slot_trajectory(b);
+        same &= values_equal(ta, tb) && a->values_count == b->values_count &&
+                !strcmp(observer_slot_report_value(a), observer_slot_report_value(b));
+        val_decref(ta);
+        val_decref(tb);
+    }
+    check(compact && promoted && same, "numeric prefix: exact trajectory through promotion and wrap");
+    env_decref(env);
+    eigs_close(st);
+}
+
 static void eval_contract(void) {
     /* A native host can load/compile a module without routing through the
      * eval API. That module's verdict says nothing about the C caller. */
@@ -394,6 +427,7 @@ int main(int argc, char **argv) {
         isolated_host();
         isolated_gap_truth();
         entropy_direct();
+        numeric_prefix();
     }
 #endif
     printf("embed observer: %d passed, %d failed\n", passed, failed);

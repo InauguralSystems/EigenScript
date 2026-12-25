@@ -207,6 +207,7 @@ typedef struct {
     uint64_t parent_ver;
     int      slot_idx;
     uint8_t  walk_depth;      /* 0 = local, 1 = parent, 2 = grandparent */
+    uint8_t  where_only;      /* #3248: immutable compiler hint, independent of cache validity */
 } EnvIC;
 
 /* ---- Bytecode Chunk ---- */

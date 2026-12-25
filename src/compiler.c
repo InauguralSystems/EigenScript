@@ -3794,6 +3794,8 @@ typedef struct {
     int count, cap, overflow;
     int import_seen;           /* any import noted, even past the cap */
     NameSet *demand;           /* collect named reads, stop on wildcard */
+    int saw_where, saw_other;  /* #3248: only mixed readers need a second set */
+    int skip_where;            /* second pass collects only richer reads */
 } ObsLoadList;
 
 static void obs_gate_note_load(const char *path, int is_import, void *ud) {
@@ -4135,8 +4137,14 @@ static int obs_ast_scan_d(ASTNode *n, ObsLoadList *L, int depth) {
     case AST_INTERROGATE: {
         ASTNode *expr = n->data.interrogate.expr;
         if (!L->demand) return 1;
-        if (expr && expr->type == AST_IDENT) name_set_add(L->demand, expr->data.ident.name);
-        else if (obs_ast_scan_d(expr, L, depth + 1)) return 1;
+        if (expr && expr->type == AST_IDENT) {
+            int plain_where = n->data.interrogate.kind == 3 &&
+                              !n->data.interrogate.at_expr && !n->data.interrogate.when_expr;
+            if (plain_where) L->saw_where = 1;
+            else L->saw_other = 1;
+            if (!plain_where || !L->skip_where)
+                name_set_add(L->demand, expr->data.ident.name);
+        } else if (obs_ast_scan_d(expr, L, depth + 1)) return 1;
         return obs_ast_scan_d(n->data.interrogate.at_expr, L, depth + 1) ||
                obs_ast_scan_d(n->data.interrogate.when_expr, L, depth + 1);
     }
@@ -4159,6 +4167,7 @@ static int obs_ast_scan_d(ASTNode *n, ObsLoadList *L, int depth) {
                !strcmp(fn->data.ident.name, "trajectory") ||
                !strcmp(fn->data.ident.name, "observe"))))) {
             name_set_add(L->demand, arg->data.ident.name);
+            L->saw_other = 1;
             return 0;
         }
         if (fn && fn->type == AST_IDENT && strcmp(fn->data.ident.name, "load_file") == 0) {
@@ -4551,6 +4560,23 @@ static EigsChunk *compile_ast_unit(ASTNode *ast, Env *env, const char *src,
     name_set_free(&compiler.module_slot_names);
     free(compiler.locals);
     free(compiler.lev_names);
+    /* #3248: only the closed module's named stores can opt in. A reader
+     * anywhere in the unit, even after the last write, vetoes the smaller
+     * initial allocation for its name. Leave nested scopes conservative. */
+    if (g_compile_module_slots && compiler.observed && scan.saw_where &&
+        !chunk->fn_count && !g_trace_enabled && !g_trace_hist &&
+        !g_replay_enabled && !g_obs_dump_armed) {
+        NameSet full = {0};
+        ObsLoadList richer = { .demand = &full, .skip_where = 1 };
+        if (!scan.saw_other || !obs_ast_scan(ast, &richer)) {
+            for (int i = 0; i < chunk->const_count; i++) {
+                const char *name = chunk->const_interns[i];
+                if (name && name_set_has(&demand, name) && !name_set_has(&full, name))
+                    chunk->env_ic[i].where_only = 1;
+            }
+        }
+        name_set_free(&full);
+    }
     name_set_free(&demand);
     free(compiler.lex_names);
     free(compiler.lex_depths);
