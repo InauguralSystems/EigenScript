@@ -467,7 +467,7 @@ C string inputs raise `value` on an embedded NUL.
 | `text_builder_append_line` | `text_builder_append_line of [builder, value]` | Append one value and a newline |
 | `text_builder_new` | `text_builder_new of null` | Create a native growable text builder |
 | `text_builder_to_string` | `text_builder_to_string of builder` | Render buffered text. |
-| `trim` | `trim of s` | Strip leading/trailing whitespace. |
+| `trim` | `trim of s` | Strip leading/trailing ASCII whitespace: space, tab, newline, carriage return, vertical tab and form feed. Interior whitespace and other bytes are preserved. |
 
 **`char_at`** · `[s, index]` → str
 

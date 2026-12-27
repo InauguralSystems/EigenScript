@@ -1,0 +1,19 @@
+# trim and numeric parsing must agree on surrounding ASCII whitespace (#3293).
+load_file of "lib/test.eigs"
+
+for code in [32, 9, 10, 13, 11, 12]:
+    local blank is chr of code
+    assert_eq of [trim of (blank + "7"), "7", f"leading ASCII {code}"]
+    assert_eq of [trim of ("7" + blank), "7", f"trailing ASCII {code}"]
+    assert_eq of [trim of (blank + blank), "", f"only ASCII {code}"]
+
+assert_eq of [trim of " \t\n\r\x0b\x0c7\x0c\x0b\r\n\t ", "7", "mixed whitespace at both ends"]
+assert_eq of [trim of "", "", "empty string"]
+assert_eq of [trim of "hello", "hello", "already trimmed"]
+assert_eq of [trim of "a\x0bb\x0cc", "a\x0bb\x0cc", "interior whitespace stays"]
+assert_eq of [trim of " \x0b\0x\0\x0c ", "\0x\0", "NUL bytes stay"]
+assert_eq of [trim of "\0 \x0b", "\0", "trailing whitespace after NUL"]
+assert_eq of [trim of "\xff7\xff", "\xff7\xff", "high bytes are not ASCII whitespace"]
+assert_eq of [trim of "\u{a0}7\u{a0}", "\u{a0}7\u{a0}", "Unicode nonbreaking spaces stay"]
+
+test_summary of null
