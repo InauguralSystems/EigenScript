@@ -1,0 +1,1 @@
+- A shared module that observes many names while workers run now retains fewer copies of its observer table. The previous growth policy could exhaust memory on a few thousand names (#3242).
