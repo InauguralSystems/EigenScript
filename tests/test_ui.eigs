@@ -6377,4 +6377,102 @@ define _test_dock_render_2669(dk, hosted, body) as:
         assert_true of [(len of prims) > 0 and (_widest_1683 of prims) <= body[2], "#2669 dock ownership survives drawing the dock or its label"]
 _test_dock_render_2669 of [dk1683b, auto1683, rab1683]
 
+# Right-click focus (#3403). Keep the fixture independent of earlier UI events.
+define _test_right_click_focus_3403() as:
+    local saved_ui is {}
+    for field in keys of _ui:
+        saved_ui[field] is _ui[field]
+    _ui.modal_stack is []
+    _ui.hotkeys is []
+    _ui.drag_widget is null
+    _ui.dnd_state is {"active": false}
+    _ui.last_click_id is ""
+    _ui.focus_list is []
+    _ui.focus_index is -1
+    _ui.focused_widget is null
+    _ui.focused_input is null
+
+    local form is panel of ["root", 0, 0, 600, 60]
+    local name_field is text_input of ["name", 10, 20, 100, "", null]
+    local notes is text_input of ["notes", 200, 20, 100, "old", null]
+    local caption is label of ["caption", 320, 20, "Label"]
+    local check is checkbox of ["check", 420, 20, "Check", false, null]
+    local commits is []
+    local editor is editable_label of ["alias", 120, 20, "abc", (w) => append of [commits, w.text]]
+    local options is menu of ["options", ["Insert z"], (_menu, _index) => handle_key of [form, {"type": "keydown", "key": "z"}]]
+    check.context_menu is options
+    for child in [name_field, notes, caption, check, editor, options]:
+        add_child of [form, child]
+    render of [form, 0, 0]
+    _ui.edit_root is form
+    _build_focus_list of form
+
+    define press(x, button_id) as:
+        for kind in ["mousedown", "mouseup"]:
+            ui_dispatch of [form, {"type": kind, "x": x, "y": 24, "button": button_id}]
+
+    define select_all(w, _mx, _my) as:
+        w.menu_focus is [
+            same_object of [_ui.focused_widget, w], same_object of [_ui.focused_input, w],
+            _ui.focus_index, name_field.focused, w.focused
+        ]
+        handle_key of [form, {"type": "keydown", "key": "a", "ctrl": true}]
+
+    notes.on_right_click is select_all
+    press of [20, 1]
+    assert_true of [name_field.focused, "#3403 left press focuses name first"]
+    press of [210, 3]
+    assert_eq of [notes.menu_focus, [true, true, 1, false, true], "#3403 the callback sees widget and input focus move to notes"]
+    handle_key of [form, {"type": "keydown", "key": "x", "text": "x"}]
+    assert_eq of [[name_field.text, notes.text], ["", "x"], "#3403 typing replaces the text selected by the menu in notes"]
+
+    caption.on_right_click is (_w, _mx, _my) => handle_key of [form, {"type": "keydown", "key": "y"}]
+    press of [325, 3]
+    assert_eq of [[name_field.text, notes.text, _ui.focused_widget.id, _ui.focus_index], ["", "xy", "notes", 1], "#3403 a label's menu keeps the current input"]
+    name_field.enabled is false
+    name_field.on_right_click is select_all
+    press of [20, 3]
+    assert_true of [name_field.menu_focus == null and notes.focused and (same_object of [_ui.focused_input, notes]), "#3403 a disabled input ignores the right press"]
+
+    press of [425, 3]
+    assert_true of [check.context_menu.visible and not check.value and not notes.focused, "#3403 the menu opens without toggling its checkbox"]
+    handle_key of [form, {"type": "keydown", "key": "space"}]
+    assert_true of [check.value, "#3403 space activates the checkbox after focus leaves the input"]
+
+    # Double-click to start editing. Select the last letter, then leave the editor.
+    press of [125, 3]
+    assert_true of [not editor.editing and _ui.focused_input == null, "#3403 a right press does not start editing a label"]
+    press of [125, 1]
+    press of [125, 1]
+    handle_key of [form, {"type": "keydown", "key": "left", "shift": true}]
+
+    # A built-in menu takes precedence over on_right_click. Its item targets notes.
+    notes.context_menu is options
+    press of [210, 3]
+    render of [form, 0, 0]
+    ui_dispatch of [form, {"type": "mousemove", "x": 220, "y": 24}]
+    press of [220, 1]
+    assert_eq of [[notes.text, editor.text], ["xyz", "abc"], "#3403 the menu item writes to the right-clicked field"]
+
+    define replace_selection(w, _mx, _my) as:
+        w.menu_cursor is w.cursor
+        handle_key of [form, {"type": "keydown", "key": "q"}]
+
+    editor.on_right_click is replace_selection
+    press of [125, 3]
+    assert_eq of [[editor.menu_cursor, editor.text, notes.text], [2, "abq", "xyz"], "#3403 the callback resumes the selection at the original caret"]
+    assert_true of [editor.editing and not notes.focused and (len of commits) == 0, "#3403 returning to an edit leaves it uncommitted"]
+
+    local details is dialog of ["details", 200, 100, "Details", "Body", ["OK"], null]
+    notes.context_menu is null
+    notes.on_right_click is (_w, _mx, _my) => push_modal of [details, 800, 600]
+    press of [210, 3]
+    assert_true of [details.visible and _ui.focused_widget == null and _ui.focused_input == null, "#3403 release respects the modal opened by the callback"]
+    pop_modal of null
+
+    for field in keys of saved_ui:
+        _ui[field] is saved_ui[field]
+
+_test_right_click_focus_3403 of []
+
 test_summary of null

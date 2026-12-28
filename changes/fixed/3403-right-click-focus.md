@@ -1,0 +1,1 @@
+- Right-clicking a focusable widget now gives it keyboard focus before its context menu opens or `on_right_click` runs (#3403).
