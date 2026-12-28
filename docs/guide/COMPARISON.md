@@ -667,6 +667,8 @@ hand back a buffer when every tensor operand was one, and `sum`, `mean`,
 `buffer`, `zeros` and `fill` require nonnegative counts and dimensions. A
 negative size raises `value`, and a request above 10,000,000 elements after
 integer conversion raises `limit`.
+Several tensor results have the same cap. Builtins such as `add`, `sqrt`
+and `sum` follow a nested list 200 levels deep and raise `value` past that. [SPEC](../reference/SPEC.md#buffers) lists what each limit covers.
 `tensor_save` answers `true` once the file is written; a path it cannot open, a write that comes back short, or a close that fails raises a catchable `io` error naming the path and the system's reason, and the partial file is left where the write stopped, as `write_text` leaves it.
 See [tensor file limits](../reference/BUILTINS.md#persistence) for the row and memory caps that apply to both `tensor_save` and `tensor_load`.
 The per-thread tensor writers `stream_open`, `stream_write` and `stream_close` raise `io` with the path and system reason on file errors, and a failed write is reported again until the stream closes.

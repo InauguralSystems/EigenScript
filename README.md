@@ -734,6 +734,8 @@ buffer (`zeros of [rows, cols]` still returns the nested list) — numeric work
 wants the flat container, and that is the name it reaches for.
 `buffer`, `zeros` and `fill` raise `value` for negative counts or dimensions
 and `limit` when the converted sizes request more than 10,000,000 elements.
+Several tensor results have the same cap. Builtins such as `add`, `sqrt`
+and `sum` follow a nested list 200 levels deep and raise `value` past that. [SPEC](docs/reference/SPEC.md#buffers) lists what each limit covers.
 
 `softmax`, `log_softmax`, `relu`, `leaky_relu`, `matmul`, `matmul_at` and
 `matmul_bt` accept infinity and NaN elements as IEEE arithmetic in all their

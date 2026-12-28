@@ -641,6 +641,10 @@ taped answer even if symlinks change.
 - `buffer`, `zeros` and `fill` raise `value` for negative counts or dimensions.
   After integer conversion, a request for more than 10,000,000 elements raises
   `limit` before allocation, including for a rows-by-columns shape.
+- Several tensor results have the same cap and raise `limit` above it. Builtins
+  such as `add`, `sqrt` and `sum` follow a nested list 200 levels deep and raise
+  `value` past that. [SPEC](reference/SPEC.md#buffers) lists what
+  each limit covers.
 - These tensor builtins (`add`/`subtract`/`multiply`/`divide`/`pow`,
   `sqrt`/`exp`/`expm1`/`log`/`log1p`/`log2`/`log10`/`negative`, `matmul`, `softmax`, `relu`, `gather`,
   `zeros_like`) take either container and, given a tensor, return a buffer iff
