@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -u
+echo "PLAN: 1"
 EIGS=${EIGS:?EIGS must point to the EigenScript binary}
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
