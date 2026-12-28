@@ -130,7 +130,7 @@ Value* builtin_reshape(Value *arg) {
     if (!eigs_list_int_range(arg, 1, INT_MIN, INT_MAX, &r64, "reshape") ||
         !eigs_list_int_range(arg, 2, INT_MIN, INT_MAX, &c64, "reshape")) return make_null();
     int r = EIGS_NARROW(int, r64), c = EIGS_NARROW(int, c64);
-    if (r < 0 || c < 0 || (long)r * (long)c != (long)b->data.buffer.count) return make_null();
+    if (r < 0 || c < 0 || (int64_t)r * c != b->data.buffer.count) return make_null();
     /* Same buffer chokepoint as buf_from_list — reshape copies the payload. */
     if (!sandbox_charge((b->data.buffer.count > 0 ? EIGS_NARROW(size_t, b->data.buffer.count) : 1) * sizeof(double)))
         return make_null();

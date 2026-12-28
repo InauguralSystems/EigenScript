@@ -9,6 +9,13 @@
 
 #include "eigenscript.h"
 
+/* The most levels of nesting a walk that recurses in C will follow, shared by
+ * the JSON coders and the tensor builtins. A Value graph can be any depth and
+ * can contain itself, so an unbounded walk ends in a SIGSEGV that no
+ * `try`/`catch` or sandbox_run can contain. value_depth_error raises for it. */
+#define VALUE_NEST_MAX 200
+void value_depth_error(const char *who);
+
 /* #2444: opt-in readers for arithmetic and numeric pass-throughs only.
  * Conversion/data readers keep their finite-only contract. These borrow the
  * argument and preserve its kind; callers stop on g_has_error. */

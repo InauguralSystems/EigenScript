@@ -1169,7 +1169,7 @@ Value* builtin_num_type(Value *arg) {
  * untrusted input like "[[[[...]]]]" would otherwise exhaust the C stack and
  * crash (SIGSEGV). 200 is far beyond any legitimate document. Shared by the
  * decoder (which has enforced it since #495) and the encoder (#730). */
-#define JSON_MAX_DEPTH 200
+#define JSON_MAX_DEPTH VALUE_NEST_MAX
 
 /* The encoder walks a Value graph, and a Value graph can contain cycles — the
  * cycle collector exists precisely because it can. `d is {}` then
@@ -1304,11 +1304,11 @@ static int eigs_json_encode_value(Value *v, strbuf *out, int depth) {
 }
 
 /* Shared by every entry point so the message is written once. */
-static void json_encode_depth_error(const char *who) {
+void value_depth_error(const char *who) {
     rt_error(EK_VALUE, 0,
              "%s: value nests deeper than %d levels "
              "(a self-referential value will always exceed this)",
-             who, JSON_ENCODE_MAX_DEPTH);
+             who, VALUE_NEST_MAX);
 }
 
 Value* builtin_json_encode(Value *arg) {
@@ -1316,7 +1316,7 @@ Value* builtin_json_encode(Value *arg) {
     strbuf_init(&out);
     if (eigs_json_encode_value(arg, &out, 0) != 0) {
         strbuf_free(&out);
-        if (!g_has_error) json_encode_depth_error("json_encode");
+        if (!g_has_error) value_depth_error("json_encode");
         return make_null();
     }
     /* #965: the strbuf payload is already charged (reserve growth + finish
@@ -1333,7 +1333,7 @@ char* eigs_json_encode(Value *v) {
     strbuf_init(&out);
     if (eigs_json_encode_value(v, &out, 0) != 0) {
         strbuf_free(&out);
-        if (!g_has_error) json_encode_depth_error("json_encode");
+        if (!g_has_error) value_depth_error("json_encode");
         return NULL;
     }
     char *result = xstrdup(out.data);
@@ -2814,7 +2814,7 @@ Value* builtin_json_path(Value *arg) {
     if (eigs_json_encode_value(current, &out, 0) != 0) {
         strbuf_free(&out);
         val_decref(root);
-        if (!g_has_error) json_encode_depth_error("json_path");
+        if (!g_has_error) value_depth_error("json_path");
         return make_null();
     }
     /* #965: the strbuf payload is already charged (reserve growth + finish

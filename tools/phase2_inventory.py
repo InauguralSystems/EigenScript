@@ -206,7 +206,7 @@ WRAPPERS = {
     'ent_child_slot': 'observer: returns a child entropy, not the number; its payload read is the site',
     'numerical_loss': 'tensor: reads the loss callback result once; that read is the site',
     'gradient_perturb': 'tensor: returns the normalized float actually stored by list_set_f64; list_get_f64 is the counted payload read',
-    'tensor_flatten_recursive': 'tensor: bulk element flattener into a double array; the per-element read is the site',
+    'tensor_accumulate': 'tensor: adds the elements of any depth into one double for mean and norm; the per-element read is the site',
     'tensor_to_flat': 'tensor: bulk element flattener into a double array; the per-element read is the site',
 }
 

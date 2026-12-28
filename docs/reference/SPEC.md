@@ -3817,6 +3817,39 @@ For a zero-element `buffer`, a dimension above the C `int` maximum raises
 `value`. For `zeros` each dimension must be at most 10,000,000, even when the
 other is zero. These checks apply in every `EIGS_STRICT` state.
 
+The same cap applies to these tensor results, and a larger one raises `limit`:
+
+- `add`, `subtract`, `multiply`, `divide` and `pow` of a buffer matrix and a
+  buffer vector as long as its rows or its columns, where the result is a
+  matrix;
+- the same five on any other two buffers of different lengths, where the result
+  has the shorter length;
+- `gather` of one element per row of a buffer matrix;
+- `matmul`, `matmul_at` and `matmul_bt`.
+
+It also applies to an operand that a builtin copies before it computes: any
+operand of `relu` or `tensor_save`, a list given to `leaky_relu`, `softmax` or
+`log_softmax`, and both operands of the `matmul` family when either is a list.
+Two buffers are multiplied without a copy, so only the size of their product
+counts.
+
+The five arithmetic builtins have no cap on two buffer vectors, or two buffer
+matrices, of equal length, on a buffer and a number, or when an operand is a
+list. `sqrt`, `exp`, `expm1`, `log`, `log1p`, `log2`, `log10`, `negative`,
+`zeros_like` and `sum` have none either. Where two buffers meet inside lists
+that the arithmetic builtins combine, the rules above apply to them. `mean` and
+`norm` raise `limit` only above 2,147,483,647 elements.
+
+A tensor builtin that takes a list of any shape follows it 200 levels deep, the
+limit `json_encode` has, and raises `value` past that: the arithmetic ones
+(`add`, `subtract`, `multiply`, `divide`, `pow`), `sqrt`, `exp`, `expm1`,
+`log`, `log1p`, `log2`, `log10`, `negative`, `zeros_like`, `sum`, `mean` and
+`norm`. A list that contains itself exceeds it wherever the builtin follows it
+all the way down. For the arithmetic builtins the limit is on the depth of the
+result. A broadcast can make that deeper than either operand, and a shorter
+operand can end it early: `add of [x, [5.0]]` can answer for a list `x` that
+contains itself.
+
 ### `zeros of n` is a buffer
 
 `zeros of n` is the same flat container under the name numeric code reaches

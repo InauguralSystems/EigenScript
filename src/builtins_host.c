@@ -158,7 +158,7 @@ Value* builtin_match_all(Value *arg) {
         list_append_owned(result, make_str(buf));
         free(buf);
         p += m[0].rm_eo;
-        if (len == 0) p++; /* avoid infinite loop on zero-length match */
+        if (len == 0 && *p) p++; /* step over an empty match, but not over the end */
         if (!*p) break;
     }
     regfree(&re);

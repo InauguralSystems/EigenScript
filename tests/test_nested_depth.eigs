@@ -1,0 +1,154 @@
+# A tensor builtin follows a list at most 200 levels deep, the json_encode
+# limit, and raises `value` past it. Each used to recurse until the C stack
+# was gone, which ended the process, sandbox_run and `catch` included.
+load_file of "../lib/test.eigs"
+
+LIMIT is 200
+TAIL is ": value nests deeper than 200 levels (a self-referential value will always exceed this)"
+
+# A list `levels` lists deep around `leaf`: nest of [2, 1.0] is [[1.0]].
+define nest(levels, leaf) as:
+    local out is leaf
+    for i in range of levels:
+        out is [out]
+    return out
+
+define innermost(value, levels) as:
+    local here is value
+    for i in range of levels:
+        here is here[0]
+    return here
+
+define outcome(call, value) as:
+    try:
+        call of [value, null]
+        return "no error"
+    catch e:
+        return f"{e.kind}: {e.message}"
+
+# [name in the message, call, 1 if the result keeps the depth, answer for a
+# leaf of 1.0]
+WALKS is [
+    ["sqrt", (v, _) => sqrt of v, 1, 1.0],
+    ["exp", (v, _) => exp of v, 1, exp of 1.0],
+    ["expm1", (v, _) => expm1 of v, 1, expm1 of 1.0],
+    ["log1p", (v, _) => log1p of v, 1, log1p of 1.0],
+    ["log", (v, _) => log of v, 1, 0.0],
+    ["log2", (v, _) => log2 of v, 1, 0.0],
+    ["log10", (v, _) => log10 of v, 1, 0.0],
+    ["negative", (v, _) => negative of v, 1, -1.0],
+    ["zeros_like", (v, _) => zeros_like of v, 1, 0.0],
+    ["add", (v, _) => add of [v, v], 1, 2.0],
+    ["add", (v, _) => add of [v, 1.0], 1, 2.0],
+    ["add", (v, _) => add of [1.0, v], 1, 2.0],
+    ["subtract", (v, _) => subtract of [v, v], 1, 0.0],
+    ["multiply", (v, _) => multiply of [v, 3.0], 1, 3.0],
+    ["divide", (v, _) => divide of [v, 2.0], 1, 0.5],
+    ["pow", (v, _) => pow of [v, v], 1, 1.0],
+    ["mean", (v, _) => mean of v, 0, 1.0],
+    ["norm", (v, _) => norm of v, 0, 1.0],
+    ["sum", (v, _) => sum of v, 0, 1.0]
+]
+
+at_limit is nest of [LIMIT, 1.0]
+past_limit is nest of [LIMIT + 1, 1.0]
+# Far past any C stack.
+deep is nest of [100000, 1.0]
+# A list that holds itself, and one that does so in two places.
+own is [1.0]
+append of [own, own]
+twice is [1.0]
+append of [twice, twice]
+append of [twice, twice]
+
+examined is 0
+for walk in WALKS:
+    name is walk[0]
+    call is walk[1]
+    answer is call of [at_limit, null]
+    if walk[2] == 1:
+        answer is innermost of [answer, LIMIT]
+    assert_eq of [answer, walk[3], f"{name} answers at 200 levels"]
+    for row in [["201 levels", past_limit], ["100000 levels", deep], ["a list in itself", own], ["a list twice in itself", twice]]:
+        assert_eq of [outcome of [call, row[1]], f"value: {name}{TAIL}", f"{name} refuses {row[0]}"]
+    examined is examined + 1
+assert_eq of [examined, 19, "every walk was examined"]
+
+# The same limit as json_encode, on the same side.
+to_json is (v, _) => json_encode of v
+assert_eq of [outcome of [to_json, at_limit], "no error", "json_encode answers at 200 levels"]
+assert_eq of [outcome of [to_json, past_limit], f"value: json_encode{TAIL}", "json_encode refuses 201 levels"]
+
+# Every place in the arithmetic walk that goes one list deeper, or swaps a
+# buffer for a list, hands the depth on. Each row reaches its place 99 or 100
+# levels down and needs 100 more there, so a place that started again from 0
+# would answer. The totals are exactly 200, which answers, and then 201. A
+# buffer sits in a row of three, so that no broadcast carries it further down.
+vector is [1.0, 2.0]
+long_row is [1.0, 2.0, 3.0]
+cell is buffer of 1
+define at_place(wrap, left, right) as:
+    return add of [nest of [wrap, left], nest of [wrap, right]]
+PLACES is [
+    ["a number, then a list", 100, 7.0, nest of [100, 1.0]],
+    ["a list, then a number", 100, nest of [100, 1.0], 7.0],
+    ["a buffer, then a list", 99, [cell, 0, 0], [nest of [100, 1.0], 0, 0]],
+    ["a list, then a buffer", 99, [nest of [100, 1.0], 0, 0], [cell, 0, 0]],
+    ["a list, then a list", 100, nest of [100, 1.0], nest of [100, 1.0]],
+    ["a matrix, then a vector per row", 99, [vector, nest of [100, 1.0]], vector],
+    ["a vector per row, then a matrix", 99, vector, [vector, nest of [100, 1.0]]],
+    ["a matrix, then a number per row", 99, [long_row, nest of [100, 1.0]], vector],
+    ["a number per row, then a matrix", 99, vector, [long_row, nest of [100, 1.0]]]
+]
+examined is 0
+for place in PLACES:
+    assert_eq of [outcome of [(p, _) => at_place of [p[1], p[2], p[3]], place], "no error", f"{place[0]}: 200 levels answer"]
+    assert_eq of [outcome of [(p, _) => at_place of [p[1] + 1, p[2], p[3]], place], f"value: add{TAIL}", f"{place[0]}: 201 levels are refused"]
+    examined is examined + 1
+assert_eq of [examined, 9, "every place was examined"]
+
+# A broadcast goes down one operand, then the other, so its result can be
+# deeper than either: `column` is 121 deep and `flat_then_deep` 151.
+flat_then_deep is [1.0, nest of [150, 1.0]]
+mixed is add of [[[2.0, nest of [100, 2.0]], [3.0, 3.0]], flat_then_deep]
+assert_eq of [mixed[0][0], 3.0, "a broadcast under the limit answers"]
+column is [1.0, 1.0]
+for i in range of 120:
+    column is [column, 1.0]
+assert_eq of [outcome of [(v, _) => add of [v, v], column], "no error", "121 levels alone answer"]
+assert_eq of [outcome of [(v, _) => add of [v, 1.0], flat_then_deep], "no error", "151 levels alone answer"]
+assert_eq of [outcome of [(v, _) => add of [v, flat_then_deep], column], f"value: add{TAIL}", "a broadcast result past the limit is refused"]
+
+# A matrix whose first row is itself, against a vector, in both orders.
+endless is [1.0, 1.0]
+endless[0] is endless
+assert_eq of [outcome of [(v, _) => add of [[1.0, 2.0], v], endless], f"value: add{TAIL}", "a vector and a matrix that holds itself"]
+assert_eq of [outcome of [(v, _) => add of [v, [1.0, 2.0]], endless], f"value: add{TAIL}", "a matrix that holds itself and a vector"]
+
+# An error met before the limit is the one reported.
+mislabeled is ["text", deep]
+assert_eq of [outcome of [(v, _) => sum of v, mislabeled], "type_mismatch: sum: element 0 is str (expected a number)", "an earlier type error comes first"]
+
+# sandbox_run hands the error to the host.
+define boxed(expression, levels) as:
+    return sandbox_run of [f"x is [1.0]\nfor i in range of {levels - 1}:\n    x is [x, 1.0]\n{expression}\n"]
+for row in [["mean", "mean of x"], ["sum", "sum of x"], ["norm", "norm of x"], ["sqrt", "sqrt of x"], ["add", "add of [x, x]"]]:
+    result is boxed of [row[1], LIMIT + 1]
+    assert_eq of [[result.ok, result.error.kind, result.error.message], [false, "value", row[0] + TAIL], f"{row[1]} in sandbox_run"]
+result is boxed of ["mean of x", 100000]
+assert_eq of [[result.ok, result.error.kind], [false, "value"], "mean at 100000 levels in sandbox_run"]
+result is boxed of ["sum of x", LIMIT]
+assert_eq of [[result.ok, result.result], [true, 200.0], "sum at 200 levels in sandbox_run"]
+
+# On a spawned thread's stack. The thread builds its own list: a deep value
+# cannot be handed to it.
+define on_thread(levels) as:
+    local mine is nest of [levels, 1.0]
+    local said is []
+    for call in [(v, _) => sqrt of v, (v, _) => add of [v, v], (v, _) => zeros_like of v, (v, _) => sum of v]:
+        append of [said, outcome of [call, mine]]
+    return said
+assert_eq of [thread_join of (spawn of [on_thread, LIMIT]), ["no error", "no error", "no error", "no error"], "a thread answers at 200 levels"]
+assert_eq of [thread_join of (spawn of [on_thread, 100000]), [f"value: sqrt{TAIL}", f"value: add{TAIL}", f"value: zeros_like{TAIL}", f"value: sum{TAIL}"], "a thread refuses 100000 levels"]
+
+test_summary of null
