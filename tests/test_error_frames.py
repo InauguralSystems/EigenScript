@@ -93,8 +93,9 @@ with tempfile.TemporaryDirectory() as tmp:
         top.write_text(prefix + statement + '\n')
         run = subprocess.run([sys.argv[1], top], capture_output=True, text=True)
         expected = [('<module>', broken, 2), *callers, ('<module>', top, line)]
+        assert 'Sanitizer' not in run.stderr and 'runtime error:' not in run.stderr, run
         frames = [s for s in run.stderr.splitlines() if s.startswith('  at ')]
-        assert run.returncode == 1 and frames == [
+        assert run.returncode == 1 and not run.stdout and frames == [
             f'  at {name} ({file}:{n})' for name, file, n in expected
         ], run
 
