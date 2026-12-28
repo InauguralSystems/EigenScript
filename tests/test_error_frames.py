@@ -72,3 +72,35 @@ catch e:
     assert run.returncode == 0 and run.stdout == 'worker\nboom\n', run
     assert 'Sanitizer' not in run.stderr and 'runtime error:' not in run.stderr, run
 print('PASS: rethrow, cause access and oldest-first frames across tiers and replay')
+
+# An import suspends its caller like a call. Both diagnostics must point at
+# the import even when the previous call left a different line in the frame.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp).resolve()
+    broken = root / 'broken.eigs'
+    middle = root / 'middle.eigs'
+    top = root / 'top.eigs'
+    broken.write_text('xs is [1]\nprint of xs[5]\n')
+    middle.write_text('xs is []\nappend of [xs, 1]\nimport broken\n')
+    for prefix, statement, callers in [
+        ('', 'import broken', []),
+        ('x is []\nappend of [x, 1]\ny is 2\n\n', 'import broken', []),
+        ('define load() as:\n    x is 1\n    import broken\n', 'load of null',
+         [('load', top, 3)]),
+        ('x is 1\n', 'import middle', [('<module>', middle, 3)]),
+    ]:
+        line = prefix.count('\n') + 1
+        top.write_text(prefix + statement + '\n')
+        run = subprocess.run([sys.argv[1], top], capture_output=True, text=True)
+        expected = [('<module>', broken, 2), *callers, ('<module>', top, line)]
+        frames = [s for s in run.stderr.splitlines() if s.startswith('  at ')]
+        assert run.returncode == 1 and frames == [
+            f'  at {name} ({file}:{n})' for name, file, n in expected
+        ], run
+
+        top.write_text(prefix + f'try:\n    {statement}\ncatch e:\n    print of (json_encode of e.frames)\n')
+        run = subprocess.run([sys.argv[1], top], capture_output=True, text=True)
+        assert run.returncode == 0 and not run.stderr, run
+        caught = [(f['function'], Path(f['file']), f['line']) for f in json.loads(run.stdout)]
+        assert caught == [*expected[:-1], ('<module>', top, line + 1)], caught
+print('PASS: import sites in printed tracebacks and caught frames')

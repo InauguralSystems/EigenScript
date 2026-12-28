@@ -1,0 +1,1 @@
+- Tracebacks and caught error frames now point to the importing line when a module raises during initialization (#3326).

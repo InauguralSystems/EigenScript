@@ -5120,6 +5120,7 @@ vm_budget_dispatch:
 
     CASE(IMPORT): {
         uint16_t idx = read_u16(ip); ip += 2;
+        frame->ip = ip;   /* A nested module can raise before this frame resumes. */
         vm_push(eigs_import_module(chunk->const_interns[idx], current_line));
         DISPATCH();
     }
