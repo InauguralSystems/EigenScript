@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 EIGS=${EIGS:?EIGS must point to the EigenScript binary}
-WORK=$(mktemp -d)
+WORK=$(mktemp -d) || exit 1
 trap 'rm -rf "$WORK"' EXIT
 cat >"$WORK/off.eigs" <<'EIG'
 total is 1
@@ -19,8 +19,24 @@ total is 3
 print of (prev of total)
 EIG
 
-echo "PLAN: 9"
+cat >"$WORK/observer.eigs" <<'EIG'
+x is 1
+x is 2
+saved is (how is x at 2)
+record_history of 0
+x is 200
+print of [saved != null, saved == (how is x at 2)]
+EIG
+
+echo "PLAN: 10"
 failed=0
+observed=$(EIGS_TRACE="$WORK/observer.tape" "$EIGS" "$WORK/observer.eigs" 2>&1); obs_rc=$?
+if [ "$obs_rc" -eq 0 ] && [ "$observed" = '[true, true]' ]; then
+    echo "PASS: tape-only assignments preserve the last retained observer snapshot"
+else
+    echo "FAIL: observer snapshot after disabling history (rc=$obs_rc): $observed"
+    failed=1
+fi
 prev_out=$("$EIGS" "$WORK/prev.eigs" 2>&1); prev_rc=$?
 if [ "$prev_rc" -eq 0 ] && [ "$prev_out" = 1 ]; then
     echo "PASS: plain prev history after disabling remains unchanged"

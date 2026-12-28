@@ -441,10 +441,10 @@ void trace_arm_history_name(const char *name) {
 
 void trace_history_disable(void) {
     trace_flag_store(history_requested, 0);
-    if (!g_trace_enabled && !g_replay_enabled) {
+    /* An assignment on the tape has no new history entry to patch. */
+    trace_flag_store(g_trace_obs_hist_storage, 0);
+    if (!g_trace_enabled && !g_replay_enabled)
         trace_flag_store(g_trace_hist_storage, 0);
-        trace_flag_store(g_trace_obs_hist_storage, 0);
-    }
 }
 
 int trace_history_requested(void) {
@@ -4041,7 +4041,7 @@ void trace_assign_tape_only(const char *name, EigsSlot value) {
  * Only temporal demand permits VM stores to retain values. Provenance
  * separately determines whether the armed-name filter is sound. */
 void trace_assign_vm_at_line(const char *name, EigsSlot value, int line, int scanned) {
-    int retain = __atomic_load_n(&history_requested, __ATOMIC_RELAXED);
+    int retain = trace_history_requested();
     trace_assign_ex(name, value, scanned, retain, line);
 }
 
