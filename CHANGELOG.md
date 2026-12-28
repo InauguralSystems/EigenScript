@@ -4,6 +4,55 @@ All notable changes to EigenScript are documented here.
 
 ## [Unreleased]
 
+## [0.49.2] - 2026-12-28
+
+### Fixed
+
+- A recording made under `EIGS_MAX_HEAP` could replay with different output when the program caught the refusal of a builtin that was building a large list, such as `args` (#3182). The recorded run made the caught error while the unfinished list was still in memory. The replay never builds that list, so it could find the heap 64 KiB below the limit and take back the handler's extra room, which the recorded run kept. What a failed operation held is now released before its error is made.
+
+- Under `EIGS_MAX_HEAP`, what a thread holds while it compiles source (file text, tokens, tree and bytecode) no longer counts in other threads' checks (#3182). Workers whose compilations crossed the limit together could raise a second `limit` inside their own `catch`, which escaped the `try` and failed the join. This covers `eval`, `try_parse`, `load_file`, `import`, `sandbox_run`, REPL input, embedding evaluations, and HTTP code routes and auth sources. What another thread is compiling can now refuse only a source that needs more than 512 KiB to compile (about 10 KB of code), or growth that would take the process past the limit plus 16 MiB.
+  Before the code runs, its text, tokens and tree are released (also those of the program itself), and its bytecode must fit within the limit. So code that fits once compiled is no longer refused at its first instruction, unless it is loaded or evaluated and holds a string literal of 4 KiB or more that does not fit beside its text, tokens and tree. Code that does not fit raises `limit` in the thread that compiled it, before any of it runs. Only its names and string constants stay. In the REPL, once the session holds about 512 KiB more than the limit, every later line can be refused, also one that would release memory; start a new session then. What refused lines leave behind counts towards this, and it can happen after fewer of them than in 0.49.1 (#3386). Threads that each make a large copy of their source can no longer all take the same last room under the front-end stop level.
+  `load_file`, `import` and `eigs_eval_file` raise `limit` for a file that is too large before reading it, and first reclaim values the program has released. So does the import of a package whose `eigs.json` is too large, which was reported as "invalid eigs.json". Loading modules, and calls of functions that only return simple arithmetic, no longer make a replay under a cap refuse at another point than its recording. Tapes recorded under a cap now have format v18. An embedding evaluation refused while compiling now sets the `limit` error, where it only returned `NULL`.
+
+- Under `EIGS_MAX_HEAP`, a program that keeps many lists or dictionaries (about 100,000 and up) is no longer refused because of values that it has already released (#3182). When the tables of a collection do not fit, the collection is given up. It used to keep the released values as well, also those that need no scan. A loop that only makes temporary lists could then raise `limit`, even at a larger cap than one at which it ran, and a handler could be raised again. These values are now freed. A collection that starts more than 8 MiB past the cap also no longer ends the process with status 71. Its first table was the only one that had to fit. `sandbox_run` of a bytecode descriptor whose shared lists copy out to several MiB could start one there.
+
+- While a tape is recorded, `load_file` of a module over 10 MiB now raises `io` before the module is compiled, as `import` does (#3182). It used to compile the module first, so a syntax error in it was reported as `parse`, and the replay printed something else than the recorded run.
+
+- A host's source provider (`eigs_set_source_provider`) can run code of its own (#3182). What happened there used to decide the importer's result. While an isolated evaluation compiled, a good source returned `NULL` without an error after a nested syntax error, or after the provider made a value that went more than 8 MiB past `EIGS_MAX_HEAP`. A source with a compile error ran after a good nested evaluation. Near the cap, a `try` or a `limit` in the provider's code changed how much room the importer had, and a strict replay, which does not ask the provider, could end differently from its recording. Now only what that code keeps or releases counts while the importer compiles, and a source that does not compile no longer asks for its modules. When the import runs, the usual bounds apply to the provider. What its code reads before it returns is no longer recorded. A strict replay ended with status 3 if that code had called a builtin such as `random_int`, and bound the wrong module if it had imported one. Under the cap, the tape now also says which garbage collection that code caused on the importing thread, so that the importer's released values go in the replay as well.
+
+- A shared module that observes many names while workers run now retains fewer copies of its observer table. The previous growth policy could exhaust memory on a few thousand names (#3242).
+
+- Releasing a list, dictionary or function that holds others very deep could end the process with a stack overflow, also from code in `sandbox_run` (#3276). With the usual 8 MiB stack it took about 75,000 levels of functions, or 175,000 of lists or dictionaries. Any depth is now released in a small, fixed part of the stack.
+
+- `prev of`, `state_at` and the other questions about the history of a name now count all assignments that ran on the thread (#3276). Those by a function that another thread had compiled were kept apart from the thread's own: on a worker, from code that it compiled itself, for example with `eval`; on the main thread, when a worker had compiled the function. `state_at` then gave either value.
+
+- `trim` removes vertical tabs and form feeds at either end, matching the ASCII
+  whitespace accepted by numeric parsing. Interior whitespace and other bytes
+  remain unchanged.
+
+### Security
+
+- `regex_find` stops at the end of the text when its last match is empty, as with `$` or `[0-9]*$`, or with an empty text. It went on in the memory behind the text and could return strings from there, also in `sandbox_run`.
+
+- Tensor builtins raise `value` on a list nested more than 200 levels deep, the limit `json_encode` already has. `add`, `subtract`, `multiply`, `divide`, `pow`, `sqrt`, `exp`, `expm1`, `log`, `log1p`, `log2`, `log10`, `negative`, `zeros_like`, `sum`, `mean` and `norm` followed a list to any depth on the C stack, so one nested deep enough, or one that contains itself, ended the process. Neither `catch` nor `sandbox_run` could contain it.
+  A list between 201 levels and that crash used to be answered, and now raises. For `add`, `subtract`, `multiply`, `divide` and `pow` the limit is on the depth of the result, which can be deeper than either operand: two lists of 120 levels can give one of more than 200, and that raises too. Otherwise the answers are the same.
+
+- Tensor builtins no longer write past the end of a result with more than 10,000,000 elements. `add`, `subtract`, `multiply`, `divide` and `pow` of two buffers of different lengths above that size, and `gather` of one element per row of a buffer matrix with more rows, now raise `limit`. Code in `sandbox_run` could end the host process this way.
+  `mean` and `norm` of a list that holds a buffer many times counted its elements in 32 bits. Above 2,147,483,647 elements they could end the process with an out-of-memory error, answer 0.0, or write past their work area. They now raise `limit` there. Below that they no longer copy the elements first, which could also run the process out of memory.
+  Where the operand was too large for `relu`, or was a list too large for `leaky_relu`, `softmax` or `log_softmax`, the answer was `null` with a line on stderr. The `matmul` family, when either operand was a list, reported `type_mismatch`. All of these raise `limit` now. Where an operand of `matmul` is over the limit and the other one is not a valid matrix, the error can now be `limit` where it was `type_mismatch` or `value`: `matmul of [[["t"]], b]` was `type_mismatch`.
+  An element-wise operation on a buffer matrix over the limit and a buffer vector answered `null` and said nothing. It raises `limit` when the vector is as long as the rows or the columns, or is itself over the limit and of another length than the matrix. Otherwise it answers as it does for smaller buffers.
+
+- Text that `sandbox_run` compiles no longer reaches the host's files or its source provider (#3276). A path in `load_file` or a name in `import` made the process look for that file and read it, or ask the provider, although sandboxed code can load neither. What the provider's own code did then counted against the limits of the run, which could cut it short.
+  A host function that sandboxed code calls, such as a replacement for `print`, can now keep a function that it gets there, also one inside a list or dictionary. `sandbox_run` released all names of the run when it returned, so such a function, or a global that the host function had set, could read freed memory later. The names now stay as long as something uses them.
+
+### Documentation
+
+- Document the numeric observer's jitter checks for modulated steps.
+  Outside the half-mean exclusion (|ρ−1| < 1e-6), sampled decay through
+  r = 0.96 with m ≤ 0.85 never reads `diverging`. Sampled growth with
+  ρ ≥ 1+1e-6 reads `diverging` and cannot settle. The band 0.96 < r < 1
+  permits flips. Deep modulation falls outside the guarantee.
+
 ## [0.49.1] - 2026-12-19
 
 ### Fixed
