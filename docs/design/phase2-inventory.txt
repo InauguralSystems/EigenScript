@@ -437,7 +437,7 @@ LOSS (37): abs add ceil db_execute db_query_json db_query_value floor hex http_p
 Q7: geometry=10 bounded=15 magnitude=15
 abs                          builtin_abs                        int-preserving   LOSS  -                        eigs_arithmetic_number,eigs_math_result_named,make_float,make_int,val_is_number
 acos                         builtin_acos                       float-producing  -     -                        eigs_arithmetic_float,eigs_math_result_named,make_float,val_is_number
-add                          builtin_tensor_add                 int-preserving   LOSS  -                        eigs_arithmetic_float,eigs_arithmetic_number,eigs_math_result,make_float,make_int,val_is_number
+add                          builtin_tensor_add                 int-preserving   LOSS  -                        eigs_arithmetic_float,eigs_arithmetic_number,eigs_math_result,eigs_math_result_named,make_float,make_int,val_is_number
 append                       builtin_append                     other            -     -                        VAL_FLOAT
 asin                         builtin_asin                       float-producing  -     -                        eigs_arithmetic_float,eigs_math_result_named,make_float,val_is_number
 assert                       builtin_assert                     other            -     -                        eigs_num_text
@@ -616,7 +616,7 @@ mean                         builtin_tensor_mean                float-producing 
 min                          builtin_min                        int-preserving   LOSS  -                        eigs_number_read,make_float,make_int,val_is_number
 monotonic_ms                 builtin_monotonic_ms               float-producing  -     -                        make_float
 monotonic_ns                 builtin_monotonic_ns               int-preserving   LOSS  -                        make_int
-multiply                     builtin_tensor_multiply            int-preserving   LOSS  -                        eigs_arithmetic_float,eigs_arithmetic_number,eigs_math_result,make_float,make_int,val_is_number
+multiply                     builtin_tensor_multiply            int-preserving   LOSS  -                        eigs_arithmetic_float,eigs_arithmetic_number,eigs_math_result,eigs_math_result_named,make_float,make_int,val_is_number
 nearest_in_range             builtin_nearest_in_range           float-producing  -     -                        eigs_float_arg,eigs_list_float,make_float,make_int,val_is_number
 nearest_in_range_all         builtin_nearest_in_range_all       float-producing  -     -                        eigs_float_arg,eigs_list_float,make_float,make_int,val_is_number
 negative                     builtin_tensor_negative            int-preserving   LOSS  -                        eigs_arithmetic_number,eigs_math_result_named,make_float,make_int,val_is_number
@@ -693,7 +693,7 @@ str                          builtin_str                        other           
 str_from_bytes               builtin_str_from_bytes             int-requiring    -     -                        VAL_FLOAT,VAL_INT,buffer_byte_at,eigs_byte_arg,eigs_slot_byte,val_is_number
 stream_open                  builtin_stream_open                int-requiring    -     -                        eigs_int_arg,val_is_number
 stream_write                 builtin_stream_write               float-producing  -     -                        eigs_arithmetic_float,val_is_number
-subtract                     builtin_tensor_subtract            int-preserving   LOSS  -                        eigs_arithmetic_float,eigs_arithmetic_number,eigs_math_result,make_float,make_int,val_is_number
+subtract                     builtin_tensor_subtract            int-preserving   LOSS  -                        eigs_arithmetic_float,eigs_arithmetic_number,eigs_math_result,eigs_math_result_named,make_float,make_int,val_is_number
 sum                          builtin_tensor_sum                 int-preserving   LOSS  -                        VAL_FLOAT,buffer_read_f64,eigs_arithmetic_number,eigs_math_result,make_float,make_int,val_is_number
 tan                          builtin_tan                        float-producing  -     -                        eigs_arithmetic_float,eigs_math_result_named,make_float,val_is_number
 task_alive                   builtin_task_alive                 other            -     -                        eigs_int_arg,val_is_number
@@ -1163,7 +1163,7 @@ builtins_tensor.c builtin_tensor_mean eigs_math_result GUARD c x3
 builtins_tensor.c builtin_tensor_mean make_float PRODUCE c x5
 builtins_tensor.c builtin_tensor_mean val_is_number TEST a
 builtins_tensor.c builtin_tensor_norm buffer_read_f64 READ b
-builtins_tensor.c builtin_tensor_norm eigs_math_result GUARD c x6
+builtins_tensor.c builtin_tensor_norm eigs_math_result GUARD c x4
 builtins_tensor.c builtin_tensor_norm make_float PRODUCE c x4
 builtins_tensor.c builtin_tensor_norm val_is_number TEST a
 builtins_tensor.c builtin_tensor_relu eigs_arithmetic_float READ b
@@ -1192,8 +1192,6 @@ builtins_tensor.c builtin_tensor_zeros eigs_int_arg READ b
 builtins_tensor.c builtin_tensor_zeros eigs_list_int READ b x2
 builtins_tensor.c builtin_tensor_zeros make_float PRODUCE c
 builtins_tensor.c builtin_tensor_zeros val_is_number TEST a
-builtins_tensor.c builtin_tensor_zeros_like make_float PRODUCE c x2
-builtins_tensor.c builtin_tensor_zeros_like val_is_number TEST a
 builtins_tensor.c flat_index_at buffer_index_at READ b
 builtins_tensor.c flat_index_at eigs_slot_int READ b
 builtins_tensor.c flat_index_is_num VAL_FLOAT TEST a
@@ -1226,6 +1224,10 @@ builtins_tensor.c sgd_list_mixes_row_kinds VAL_FLOAT TEST a
 builtins_tensor.c sgd_list_mixes_row_kinds VAL_INT TEST a
 builtins_tensor.c sgd_row_kind VAL_FLOAT TEST a
 builtins_tensor.c sgd_row_kind VAL_INT TEST a
+builtins_tensor.c tensor_accumulate buffer_read_f64 READ b
+builtins_tensor.c tensor_accumulate eigs_arithmetic_float READ b
+builtins_tensor.c tensor_accumulate eigs_math_result GUARD c x2
+builtins_tensor.c tensor_accumulate val_is_number TEST a
 builtins_tensor.c tensor_cells_numeric VAL_FLOAT TEST a x2
 builtins_tensor.c tensor_cells_numeric VAL_INT TEST a x2
 builtins_tensor.c tensor_cells_numeric eigs_slot_float READ b x2
@@ -1236,9 +1238,6 @@ builtins_tensor.c tensor_elementwise eigs_arithmetic_number READ b x2
 builtins_tensor.c tensor_elementwise make_float PRODUCE c x3
 builtins_tensor.c tensor_elementwise make_int PRODUCE c
 builtins_tensor.c tensor_elementwise val_is_number TEST a x6
-builtins_tensor.c tensor_flatten_recursive buffer_read_f64 READ b
-builtins_tensor.c tensor_flatten_recursive eigs_arithmetic_float READ b
-builtins_tensor.c tensor_flatten_recursive val_is_number TEST a
 builtins_tensor.c tensor_math_results eigs_math_result_named GUARD c
 builtins_tensor.c tensor_sum_has_float VAL_FLOAT TEST a
 builtins_tensor.c tensor_sum_into buffer_read_f64 READ b
@@ -1251,6 +1250,8 @@ builtins_tensor.c tensor_unary eigs_arithmetic_number READ b
 builtins_tensor.c tensor_unary make_float PRODUCE c x6
 builtins_tensor.c tensor_unary make_int PRODUCE c
 builtins_tensor.c tensor_unary val_is_number TEST a
+builtins_tensor.c tensor_zeros_like make_float PRODUCE c x2
+builtins_tensor.c tensor_zeros_like val_is_number TEST a
 chunk.c chunk_add_constant_ex val_is_number TEST a
 chunk.c chunk_disassemble VAL_F64_RAW RAW e
 chunk.c chunk_disassemble VAL_FLOAT TEST e

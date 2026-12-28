@@ -1,0 +1,100 @@
+# A tensor result over the 10,000,000-element cap raises `limit`. It used to
+# get storage for one element and then be written in full.
+# Buffers over the cap are legal (buf_resample_linear, read_bytes_buf), so
+# operations that keep an operand's length still answer.
+load_file of "../lib/test.eigs"
+
+define raises_limit(name, thunk) as:
+    local kind is "nothing raised"
+    try:
+        thunk of null
+    catch e:
+        kind is e.kind
+    assert_eq of [kind, "limit", name]
+
+CAP is 10000000
+one is buffer of 1
+buf_set of [one, 0, 2]
+a is buf_resample_linear of [one, CAP + 1]
+b is buf_resample_linear of [one, CAP + 2]
+
+# Different lengths: the result has the shorter length.
+raises_limit of ["add over the cap", (_) => add of [a, b]]
+raises_limit of ["subtract over the cap", (_) => subtract of [b, a]]
+raises_limit of ["multiply over the cap", (_) => multiply of [a, b]]
+raises_limit of ["divide over the cap", (_) => divide of [a, b]]
+raises_limit of ["pow over the cap", (_) => pow of [a, b]]
+raises_limit of ["relu of a buffer over the cap", (_) => relu of a]
+raises_limit of ["matmul of a buffer over the cap and a list", (_) => matmul of [a, [[1.0]]]]
+
+# The message names the builtin and both numbers.
+message is ""
+try:
+    subtract of [a, b]
+catch e:
+    message is e.message
+assert_true of [contains of [message, "subtract: requested 10000001 elements, over the 10000000-element cap"], "the message names builtin, size and cap"]
+
+# What does not make a new over-cap shape still answers.
+small is add of [b, buf_resample_linear of [one, 3]]
+assert_eq of [[len of small, small[2]], [3, 4.0], "a short operand still truncates"]
+b is null
+edge is add of [a, buf_resample_linear of [one, CAP]]
+assert_eq of [[len of edge, edge[CAP - 1]], [CAP, 4.0], "a result of exactly the cap"]
+edge is null
+same is add of [a, a]
+assert_eq of [[len of same, same[CAP]], [CAP + 1, 4.0], "equal lengths over the cap"]
+same is null
+
+# gather takes one element per row; `picks` is a zero index for every row.
+a is reshape of [a, CAP + 1, 1]
+picks is buf_resample_linear of [buffer of 1, CAP + 1]
+raises_limit of ["gather over the cap", (_) => gather of [a, picks]]
+assert_eq of [[x for x in gather of [a, [0, 0]]], [2.0, 2.0], "gather of two rows of a matrix over the cap"]
+picks is null
+
+# A matrix over the cap with a vector, on either side.
+row is buffer of 1
+raises_limit of ["matrix and row vector", (_) => add of [a, row]]
+raises_limit of ["row vector and matrix", (_) => add of [row, a]]
+short is add of [a, buffer of 3]
+assert_eq of [len of short, 3, "a vector that fits no axis truncates, as for a small matrix"]
+a is null
+
+# Lists over the cap: one row, shared.
+cells is [1.0 for i in range of 1000]
+rows is [cells for i in range of 10001]
+raises_limit of ["relu of a list over the cap", (_) => relu of rows]
+raises_limit of ["leaky_relu of a list over the cap", (_) => leaky_relu of rows]
+raises_limit of ["softmax of a list over the cap", (_) => softmax of rows]
+raises_limit of ["log_softmax of a list over the cap", (_) => log_softmax of rows]
+raises_limit of ["matmul of a list over the cap", (_) => matmul of [rows, rows]]
+raises_limit of ["matmul_at of a list over the cap", (_) => matmul_at of [rows, rows]]
+raises_limit of ["matmul_bt of a list over the cap", (_) => matmul_bt of [rows, rows]]
+
+# mean and norm count every element, also of a buffer that is listed many
+# times. 430 * CAP is over 2^32, where a 32-bit count is a small number.
+part is buffer of CAP
+many is [part for i in range of 430]
+raises_limit of ["mean of more elements than an int counts", (_) => mean of many]
+raises_limit of ["norm of more elements than an int counts", (_) => norm of many]
+many is null
+part is null
+
+# In a sandbox the host gets the error, and goes on.
+define sandboxed(name, source) as:
+    local r is sandbox_run of [source]
+    assert_eq of [r.ok, 0 == 1, name + " is refused"]
+    if not r.ok:
+        assert_eq of [r.error.kind, "limit", name + " gives limit"]
+sandboxed of ["add in a sandbox", "a is buf_resample_linear of [buffer of 1, 10000001]\nb is buf_resample_linear of [buffer of 1, 10000002]\nadd of [a, b]\n"]
+sandboxed of ["norm in a sandbox", "b is buffer of 10000000\nnorm of [b for i in range of 430]\n"]
+
+# The result is still charged: two operands of 80 MB fit 200 MB, the sum does not.
+# The program returns a number, so only the charge can refuse it.
+charge is sandbox_run of ["a is buffer of 10000000\nb is buf_resample_linear of [buffer of 1, 10000001]\nc is add of [a, b]\nlen of c\n", 1000, 200000000]
+assert_eq of [charge.ok, 0 == 1, "the result counts against max_bytes"]
+if not charge.ok:
+    assert_eq of [charge.error.kind, "sandbox", "the refusal names the sandbox budget"]
+
+test_summary of null

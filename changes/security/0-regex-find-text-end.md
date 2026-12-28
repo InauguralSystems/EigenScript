@@ -1,0 +1,1 @@
+- `regex_find` stops at the end of the text when its last match is empty, as with `$` or `[0-9]*$`, or with an empty text. It went on in the memory behind the text and could return strings from there, also in `sandbox_run`.

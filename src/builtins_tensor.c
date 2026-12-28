@@ -172,12 +172,13 @@ static void buf_dims(Value *v, int *r, int *c) {
     if (v->data.buffer.rows > 0) { *r = v->data.buffer.rows; *c = v->data.buffer.cols; }
     else { *r = 1; *c = v->data.buffer.count; }   /* 1-D treated as a row vector */
 }
-static Value* make_shaped_buffer(int rows, int cols) {
-    /* 64-bit product: rows*cols in int overflowed to a tiny allocation while
-     * the matmul kernel wrote rows*cols (int64) elements past it. Callers cap
-     * the product (see builtin_tensor_matmul); clamp here too as defense. */
+static Value* make_shaped_buffer(int rows, int cols, const char *who) {
+    /* Callers write rows * cols elements, so a shape that gets no storage for
+     * them is refused here: NULL, with `limit` raised in the name of `who`.
+     * An operand can be over the cap (buf_resample_linear, read_bytes_buf). */
     int64_t count64 = (rows > 0) ? (int64_t)rows * cols : cols;
-    int count = (count64 >= 0 && count64 <= EIGS_TENSOR_MAX_ELEMENTS) ? EIGS_NARROW(int, count64) : 0;
+    if (!eigs_tensor_count_valid(count64, who)) return NULL;
+    int count = EIGS_NARROW(int, count64);
     /* An outer product can turn two short inputs into a large matrix.
      * Charge the output independently. On refusal callers receive NULL
      * with a sandbox error pending. */
@@ -303,10 +304,7 @@ static double* tensor_to_flat(Value *v, int *rows, int *cols,
     }
     if (ndim == 0 || *rows <= 0 || *cols <= 0) return NULL;
     size_t total = safe_size_mul(EIGS_NARROW(size_t, *rows), EIGS_NARROW(size_t, *cols));
-    if (total > EIGS_TENSOR_MAX_ELEMENTS) {
-        fprintf(stderr, "Error: tensor too large (%d x %d)\n", *rows, *cols);
-        return NULL;
-    }
+    if (!eigs_tensor_count_valid(EIGS_NARROW(int64_t, total), who)) return NULL;
     double *out = xcalloc_array(total, sizeof(double));
     if (v->type == VAL_BUFFER) {          /* #1093: already flat */
         memcpy(out, v->data.buffer.data, total * sizeof(double));
@@ -377,12 +375,12 @@ static Value* flat_to_tensor_1d(double *data, int len) {
 /* --- Tensor helper (#1093): rebuild a shape-preserving result in the SAME
  * container the input arrived in. A buffer input yields a buffer (1-D stays
  * 1-D, shaped stays shaped); anything else yields the nested-list tensor the
- * builtins have always produced. Returns NULL only when the sandbox refuses
- * the buffer allocation (callers hand back make_null). --- */
-static Value* flat_to_like(Value *src, double *data, int rows, int cols) {
+ * builtins have always produced. Returns NULL only when make_shaped_buffer
+ * refuses the buffer (callers hand back make_null). --- */
+static Value* flat_to_like(Value *src, double *data, int rows, int cols, const char *who) {
     if (src && src->type == VAL_BUFFER) {
-        Value *out = (src->data.buffer.rows > 0) ? make_shaped_buffer(rows, cols)
-                                                 : make_shaped_buffer(0, cols);
+        Value *out = (src->data.buffer.rows > 0) ? make_shaped_buffer(rows, cols, who)
+                                                 : make_shaped_buffer(0, cols, who);
         if (!out) return NULL;
         int n = out->data.buffer.count;
         if (n > rows * cols) n = rows * cols;
@@ -406,8 +404,12 @@ static int tensor_math_results(double *data, int64_t count, const char *who) {
 /* --- Reduction helper: validate and count scalar elements recursively.
  * `index` is the zero-based flattened element index, matching the order in
  * which the reduction consumes nested tensors.  Validation belongs in this
- * first pass so allocation and arithmetic never begin for a malformed input. */
-static int tensor_total(Value *v, const char *who, int *index) {
+ * first pass so arithmetic never begins for a malformed input. A list can
+ * hold one buffer many times, so the count does not fit an int. It also
+ * bounds the depth, for itself and for the walks that only run after it
+ * returned without an error: tensor_accumulate, tensor_sum_has_float and
+ * tensor_sum_into. */
+static int64_t tensor_total(Value *v, const char *who, int64_t *index, int depth) {
     if (!v) return 0;
     if (val_is_number(v)) { (*index)++; return 1; }
     if (v->type == VAL_BUFFER) {
@@ -416,36 +418,55 @@ static int tensor_total(Value *v, const char *who, int *index) {
     }
     if (v->type != VAL_LIST) {
         if (!g_has_error)
-            rt_error(EK_TYPE, 0, "%s: element %d is %s (expected a number)",
-                     who, *index, val_type_name(v->type));
+            rt_error(EK_TYPE, 0, "%s: element %lld is %s (expected a number)",
+                     who, (long long)*index, val_type_name(v->type));
         return 0;
     }
-    int total = 0;
+    if (depth >= VALUE_NEST_MAX) { value_depth_error(who); return 0; }
+    int64_t total = 0;
     for (int i = 0; i < v->data.list.count; i++) {
         EIGS_VIEW(child_view);
-        total += tensor_total(list_get_view(v, i, &child_view), who, index);
+        total += tensor_total(list_get_view(v, i, &child_view), who, index, depth + 1);
         if (g_has_error) break;
     }
     return total;
 }
 
-/* --- Reduction helper: flatten any depth, normalizing scalar buffer reads.
- * Return failure at the first raised read; callers own and free the workspace. */
-static int tensor_flatten_recursive(Value *v, double *out, int *idx) {
+/* --- Reduction helper: the element count for mean and norm, or -1 with an
+ * error raised. --- */
+static int64_t tensor_reduction_count(Value *arg, const char *who) {
+    int64_t index = 0;
+    int64_t total = tensor_total(arg, who, &index, 0);
+    if (g_has_error) return -1;
+    if (total > INT_MAX) {
+        rt_error(EK_LIMIT, 0, "%s: %lld elements, over the limit of %d",
+                 who, (long long)total, INT_MAX);
+        return -1;
+    }
+    return total;
+}
+
+/* --- Reduction helper: add up the elements (`square`: their squares) of any
+ * depth in flattened order. There is no flat copy: a few bytes of list can
+ * name gigabytes of elements. Returns 0 with an error raised. mean checks its
+ * final result only; norm checks each step. --- */
+static int tensor_accumulate(Value *v, int square, double *acc) {
     if (!v) return 1;
-    if (val_is_number(v)) { out[(*idx)++] = eigs_arithmetic_float(v, __func__); return !g_has_error; }
-    if (v->type == VAL_BUFFER) {                              /* #1093 */
-        for (int i = 0; i < v->data.buffer.count; i++) {
-            double x = buffer_read_f64(v, i);
+    int is_buffer = v->type == VAL_BUFFER;
+    if (is_buffer || val_is_number(v)) {
+        int count = is_buffer ? v->data.buffer.count : 1;
+        for (int i = 0; i < count; i++) {
+            double x = is_buffer ? buffer_read_f64(v, i) : eigs_arithmetic_float(v, __func__);
             if (g_has_error) return 0;
-            out[(*idx)++] = x;
+            *acc = square ? eigs_math_result(*acc + eigs_math_result(x * x)) : *acc + x;
+            if (g_has_error) return 0;
         }
         return 1;
     }
     if (v->type != VAL_LIST) return 1;
     for (int i = 0; i < v->data.list.count; i++) {
         EIGS_VIEW(child_view);
-        if (!tensor_flatten_recursive(list_get_view(v, i, &child_view), out, idx)) return 0;
+        if (!tensor_accumulate(list_get_view(v, i, &child_view), square, acc)) return 0;
     }
     return 1;
 }
@@ -462,6 +483,11 @@ static double op_div(double a, double b) {
 }
 static double op_pow(double a, double b) {
     return eigs_math_result_named(pow(a, b), "pow");
+}
+
+static const char *binop_name(BinOpFn fn) {
+    return fn == op_add ? "add" : fn == op_sub ? "subtract" :
+           fn == op_mul ? "multiply" : fn == op_div ? "divide" : "pow";
 }
 
 /* #1093: materialise a buffer as the nested-list tensor of the same shape, so
@@ -484,9 +510,8 @@ static Value* buf_elementwise(Value *a, Value *b, BinOpFn fn) {
 
     if (a_mat && !b_mat) {
         int rows = a->data.buffer.rows, cols = a->data.buffer.cols;
-        if ((int64_t)rows * cols > EIGS_TENSOR_MAX_ELEMENTS) return make_null();
         if (bn == cols || bn == rows) {
-            Value *out = make_shaped_buffer(rows, cols);
+            Value *out = make_shaped_buffer(rows, cols, binop_name(fn));
             if (!out) return make_null();
             for (int r = 0; r < rows; r++)
                 for (int c = 0; c < cols; c++) {
@@ -499,9 +524,8 @@ static Value* buf_elementwise(Value *a, Value *b, BinOpFn fn) {
     }
     if (!a_mat && b_mat) {
         int rows = b->data.buffer.rows, cols = b->data.buffer.cols;
-        if ((int64_t)rows * cols > EIGS_TENSOR_MAX_ELEMENTS) return make_null();
         if (an == cols || an == rows) {
-            Value *out = make_shaped_buffer(rows, cols);
+            Value *out = make_shaped_buffer(rows, cols, binop_name(fn));
             if (!out) return make_null();
             for (int r = 0; r < rows; r++)
                 for (int c = 0; c < cols; c++) {
@@ -523,7 +547,7 @@ static Value* buf_elementwise(Value *a, Value *b, BinOpFn fn) {
     }
     /* Mismatched lengths truncate to the shorter operand, as the list path does. */
     int n = an < bn ? an : bn;
-    Value *out = make_shaped_buffer(0, n);
+    Value *out = make_shaped_buffer(0, n, binop_name(fn));
     if (!out) return make_null();
     for (int i = 0; i < n; i++) {
         out->data.buffer.data[i] = fn(ad[i], bd[i]);
@@ -543,8 +567,10 @@ static Value* buf_scalar_elementwise(Value *buf, double sc, BinOpFn fn, int buf_
     return out;
 }
 
-static Value* tensor_elementwise_slots(EigsSlot a, EigsSlot b, BinOpFn fn);
-static Value* tensor_elementwise(Value *a, Value *b, BinOpFn fn) {
+static Value* tensor_elementwise_slots(EigsSlot a, EigsSlot b, BinOpFn fn, int depth);
+/* `depth` counts the lists entered so far, which is the depth of the result: a
+ * broadcast can descend one operand and then the other. */
+static Value* tensor_elementwise(Value *a, Value *b, BinOpFn fn, int depth) {
     /* Shared by add/subtract/multiply/divide/pow (and by its own recursion on
      * nested elements), so the guard names that surface rather than one call.
      * `arg` is what the guard macros test for a bool (#1637): either operand. */
@@ -577,6 +603,11 @@ static Value* tensor_elementwise(Value *a, Value *b, BinOpFn fn) {
         return g_has_error ? make_null() : make_float(result);
     }
 
+    if ((a->type == VAL_LIST || b->type == VAL_LIST) && depth >= VALUE_NEST_MAX) {
+        value_depth_error(binop_name(fn));
+        return make_null();
+    }
+
     /* #1093 buffers are flat numeric tensors. Buffer-only operands compute on
      * the flat doubles and return a buffer; a buffer MIXED with a list is
      * materialised as a list first, so the result follows the list container
@@ -596,14 +627,14 @@ static Value* tensor_elementwise(Value *a, Value *b, BinOpFn fn) {
     if (a->type == VAL_BUFFER && b->type == VAL_LIST) {
         Value *al = buf_as_tensor_list(a);
         if (g_has_error) { val_decref(al); return make_null(); }
-        Value *res = tensor_elementwise(al, b, fn);
+        Value *res = tensor_elementwise(al, b, fn, depth);
         val_decref(al);
         return res;
     }
     if (a->type == VAL_LIST && b->type == VAL_BUFFER) {
         Value *bl = buf_as_tensor_list(b);
         if (g_has_error) { val_decref(bl); return make_null(); }
-        Value *res = tensor_elementwise(a, bl, fn);
+        Value *res = tensor_elementwise(a, bl, fn, depth);
         val_decref(bl);
         return res;
     }
@@ -612,7 +643,7 @@ static Value* tensor_elementwise(Value *a, Value *b, BinOpFn fn) {
     if (val_is_number(a) && b->type == VAL_LIST) {
         Value *out = make_list(b->data.list.count);
         for (int i = 0; i < b->data.list.count; i++) {
-            Value *item = tensor_elementwise_slots(slot_from_heap(a), list_slot(b, i), fn);
+            Value *item = tensor_elementwise_slots(slot_from_heap(a), list_slot(b, i), fn, depth + 1);
             if (g_has_error) {
                 val_decref(item); val_decref(out); return make_null();
             }
@@ -623,7 +654,7 @@ static Value* tensor_elementwise(Value *a, Value *b, BinOpFn fn) {
     if (a->type == VAL_LIST && val_is_number(b)) {
         Value *out = make_list(a->data.list.count);
         for (int i = 0; i < a->data.list.count; i++) {
-            Value *item = tensor_elementwise_slots(list_slot(a, i), slot_from_heap(b), fn);
+            Value *item = tensor_elementwise_slots(list_slot(a, i), slot_from_heap(b), fn, depth + 1);
             if (g_has_error) {
                 val_decref(item); val_decref(out); return make_null();
             }
@@ -648,7 +679,7 @@ static Value* tensor_elementwise(Value *a, Value *b, BinOpFn fn) {
                 Value *out = make_list(rows);
                 for (int i = 0; i < rows; i++) {
                     EIGS_VIEW(ai_view);   /* a ragged row may be a number: view, not get_ref (NULL) */
-                    Value *row = tensor_elementwise(list_get_view(a, i, &ai_view), b, fn);
+                    Value *row = tensor_elementwise(list_get_view(a, i, &ai_view), b, fn, depth + 1);
                     if (g_has_error) {
                         val_decref(row); val_decref(out); return make_null();
                     }
@@ -660,7 +691,7 @@ static Value* tensor_elementwise(Value *a, Value *b, BinOpFn fn) {
             if (b->data.list.count == rows) {
                 Value *out = make_list(rows);
                 for (int i = 0; i < rows; i++) {
-                    Value *row = tensor_elementwise_slots(list_slot(a, i), list_slot(b, i), fn);
+                    Value *row = tensor_elementwise_slots(list_slot(a, i), list_slot(b, i), fn, depth + 1);
                     if (g_has_error) {
                         val_decref(row); val_decref(out); return make_null();
                     }
@@ -678,7 +709,7 @@ static Value* tensor_elementwise(Value *a, Value *b, BinOpFn fn) {
                 Value *out = make_list(rows);
                 for (int i = 0; i < rows; i++) {
                     EIGS_VIEW(bi_view);   /* a ragged row may be a number: view, not get_ref (NULL) */
-                    Value *row = tensor_elementwise(a, list_get_view(b, i, &bi_view), fn);
+                    Value *row = tensor_elementwise(a, list_get_view(b, i, &bi_view), fn, depth + 1);
                     if (g_has_error) {
                         val_decref(row); val_decref(out); return make_null();
                     }
@@ -690,7 +721,7 @@ static Value* tensor_elementwise(Value *a, Value *b, BinOpFn fn) {
             if (a->data.list.count == rows) {
                 Value *out = make_list(rows);
                 for (int i = 0; i < rows; i++) {
-                    Value *row = tensor_elementwise_slots(list_slot(a, i), list_slot(b, i), fn);
+                    Value *row = tensor_elementwise_slots(list_slot(a, i), list_slot(b, i), fn, depth + 1);
                     if (g_has_error) {
                         val_decref(row); val_decref(out); return make_null();
                     }
@@ -705,7 +736,7 @@ static Value* tensor_elementwise(Value *a, Value *b, BinOpFn fn) {
         int n = a->data.list.count < b->data.list.count ? a->data.list.count : b->data.list.count;
         Value *out = make_list(n);
         for (int i = 0; i < n; i++) {
-            Value *item = tensor_elementwise_slots(list_slot(a, i), list_slot(b, i), fn);
+            Value *item = tensor_elementwise_slots(list_slot(a, i), list_slot(b, i), fn, depth + 1);
             if (g_has_error) {
                 val_decref(item); val_decref(out); return make_null();
             }
@@ -721,10 +752,10 @@ static Value* tensor_elementwise(Value *a, Value *b, BinOpFn fn) {
               "numbers, lists or buffers as operands", make_float(0.0));
 }
 
-static Value* tensor_elementwise_slots(EigsSlot a, EigsSlot b, BinOpFn fn) {
+static Value* tensor_elementwise_slots(EigsSlot a, EigsSlot b, BinOpFn fn, int depth) {
     EIGS_VIEW(av);
     EIGS_VIEW(bv);
-    return tensor_elementwise(slot_view(a, &av), slot_view(b, &bv), fn);
+    return tensor_elementwise(slot_view(a, &av), slot_view(b, &bv), fn, depth);
 }
 
 /* ==== BUILTIN: add ==== */
@@ -738,7 +769,7 @@ Value* builtin_tensor_add(Value *arg) {
      * integration by keeping THIS one — a builtin must not have two buffer
      * paths, and this is the one whose shape rules are the list path's,
      * container for container. */
-    return tensor_elementwise_slots(list_slot(arg, 0), list_slot(arg, 1), op_add);
+    return tensor_elementwise_slots(list_slot(arg, 0), list_slot(arg, 1), op_add, 0);
 }
 
 /* ==== BUILTIN: subtract ==== */
@@ -746,7 +777,7 @@ Value* builtin_tensor_subtract(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "subtract");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "subtract", "[left, right]", make_null());
-    return tensor_elementwise_slots(list_slot(arg, 0), list_slot(arg, 1), op_sub);
+    return tensor_elementwise_slots(list_slot(arg, 0), list_slot(arg, 1), op_sub, 0);
 }
 
 /* ==== BUILTIN: multiply ==== */
@@ -754,7 +785,7 @@ Value* builtin_tensor_multiply(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "multiply");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "multiply", "[left, right]", make_null());
-    return tensor_elementwise_slots(list_slot(arg, 0), list_slot(arg, 1), op_mul);
+    return tensor_elementwise_slots(list_slot(arg, 0), list_slot(arg, 1), op_mul, 0);
 }
 
 /* ==== BUILTIN: divide ==== */
@@ -762,7 +793,7 @@ Value* builtin_tensor_divide(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "divide");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "divide", "[left, right]", make_null());
-    return tensor_elementwise_slots(list_slot(arg, 0), list_slot(arg, 1), op_div);
+    return tensor_elementwise_slots(list_slot(arg, 0), list_slot(arg, 1), op_div, 0);
 }
 
 /* ==== BUILTIN: pow ==== */
@@ -770,7 +801,7 @@ Value* builtin_tensor_pow(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "pow");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "pow", "[left, right]", make_null());
-    return tensor_elementwise_slots(list_slot(arg, 0), list_slot(arg, 1), op_pow);
+    return tensor_elementwise_slots(list_slot(arg, 0), list_slot(arg, 1), op_pow, 0);
 }
 
 /* ---- Element-wise unary op ---- */
@@ -780,7 +811,7 @@ static double op_expm1(double x);
 static double op_log1p(double x);
 static double op_log2(double x);
 static double op_log10(double x);
-static Value* tensor_unary(Value *v, UnaryOpFn fn) {
+static Value* tensor_unary(Value *v, UnaryOpFn fn, const char *who, int depth) {
     if (val_is_number(v)) {
         EigsNum n = eigs_arithmetic_number(v, fn == op_neg ? "negative" : "sqrt/exp/log");
         if (g_has_error) return make_null();
@@ -805,10 +836,11 @@ static Value* tensor_unary(Value *v, UnaryOpFn fn) {
         return out;
     }
     if (v->type == VAL_LIST) {
+        if (depth >= VALUE_NEST_MAX) { value_depth_error(who); return make_null(); }
         Value *out = make_list(v->data.list.count);
         for (int i = 0; i < v->data.list.count; i++) {
             EIGS_VIEW(child_view);
-            Value *item = tensor_unary(list_get_view(v, i, &child_view), fn);
+            Value *item = tensor_unary(list_get_view(v, i, &child_view), fn, who, depth + 1);
             if (g_has_error) {
                 val_decref(item); val_decref(out); return make_null();
             }
@@ -863,28 +895,28 @@ static double op_log1p(double x) {
 static double op_neg(double x) { return eigs_math_result_named(-x, "negative"); }
 
 /* ==== BUILTIN: sqrt ==== */
-Value* builtin_tensor_sqrt(Value *arg) { return tensor_unary(arg, op_sqrt); }
+Value* builtin_tensor_sqrt(Value *arg) { return tensor_unary(arg, op_sqrt, "sqrt", 0); }
 
 /* ==== BUILTIN: exp ==== */
-Value* builtin_tensor_exp(Value *arg) { return tensor_unary(arg, op_exp); }
+Value* builtin_tensor_exp(Value *arg) { return tensor_unary(arg, op_exp, "exp", 0); }
 
 /* ==== BUILTIN: expm1 ==== */
-Value* builtin_tensor_expm1(Value *arg) { return tensor_unary(arg, op_expm1); }
+Value* builtin_tensor_expm1(Value *arg) { return tensor_unary(arg, op_expm1, "expm1", 0); }
 
 /* ==== BUILTIN: log1p ==== */
-Value* builtin_tensor_log1p(Value *arg) { return tensor_unary(arg, op_log1p); }
+Value* builtin_tensor_log1p(Value *arg) { return tensor_unary(arg, op_log1p, "log1p", 0); }
 
 /* ==== BUILTIN: log ==== */
-Value* builtin_tensor_log(Value *arg) { return tensor_unary(arg, op_log_safe); }
+Value* builtin_tensor_log(Value *arg) { return tensor_unary(arg, op_log_safe, "log", 0); }
 
 /* ==== BUILTIN: log2 ==== */
-Value* builtin_tensor_log2(Value *arg) { return tensor_unary(arg, op_log2); }
+Value* builtin_tensor_log2(Value *arg) { return tensor_unary(arg, op_log2, "log2", 0); }
 
 /* ==== BUILTIN: log10 ==== */
-Value* builtin_tensor_log10(Value *arg) { return tensor_unary(arg, op_log10); }
+Value* builtin_tensor_log10(Value *arg) { return tensor_unary(arg, op_log10, "log10", 0); }
 
 /* ==== BUILTIN: negative ==== */
-Value* builtin_tensor_negative(Value *arg) { return tensor_unary(arg, op_neg); }
+Value* builtin_tensor_negative(Value *arg) { return tensor_unary(arg, op_neg, "negative", 0); }
 
 /* ==== BUILTIN: matmul ==== */
 Value* builtin_tensor_matmul(Value *arg) {
@@ -917,8 +949,8 @@ Value* builtin_tensor_matmul(Value *arg) {
             return make_null();
         }
         /* a 1-D left operand yields a 1-D result (mirrors flat_to_tensor_1d) */
-        Value *res = (a->data.buffer.rows == 0) ? make_shaped_buffer(0, bc)
-                                                : make_shaped_buffer(ar, bc);
+        Value *res = (a->data.buffer.rows == 0) ? make_shaped_buffer(0, bc, "matmul")
+                                                : make_shaped_buffer(ar, bc, "matmul");
         if (!res) return make_null();
         ne_matmul_buf(a->data.buffer.data, ar, ac, b->data.buffer.data, bc, res->data.buffer.data);
         /* Retain every work-area IEEE payload. Arithmetic status and the
@@ -1000,7 +1032,7 @@ Value* builtin_tensor_matmul_at(Value *arg) {
         }
         /* The result is aᵀ·b = (k x n): always 2-D, since k is the column
          * count of `a` (its length when 1-D) — the shape of a weight matrix. */
-        Value *res = make_shaped_buffer(ac, bc);
+        Value *res = make_shaped_buffer(ac, bc, "matmul_at");
         if (!res) return make_null();
         ne_matmul_at_buf(a->data.buffer.data, ar, ac, b->data.buffer.data, bc, res->data.buffer.data);
         for (int i = 0; i < res->data.buffer.count; i++) {
@@ -1066,8 +1098,8 @@ Value* builtin_tensor_matmul_bt(Value *arg) {
             rt_error(EK_LIMIT, 0, "matmul_bt: result too large (%dx%d)", ar, br);
             return make_null();
         }
-        Value *res = (a->data.buffer.rows == 0) ? make_shaped_buffer(0, br)
-                                                : make_shaped_buffer(ar, br);
+        Value *res = (a->data.buffer.rows == 0) ? make_shaped_buffer(0, br, "matmul_bt")
+                                                : make_shaped_buffer(ar, br, "matmul_bt");
         if (!res) return make_null();
         ne_matmul_bt_buf(a->data.buffer.data, ar, ac, b->data.buffer.data, br, res->data.buffer.data);
         for (int i = 0; i < res->data.buffer.count; i++) {
@@ -1260,7 +1292,7 @@ Value* builtin_tensor_softmax(Value *arg) {
     if (!tensor_math_results(flat, (int64_t)rows * cols, "softmax")) {
         free(flat); return make_null();
     }
-    Value *result = flat_to_like(arg, flat, rows, cols);   /* #1093 */
+    Value *result = flat_to_like(arg, flat, rows, cols, "softmax");   /* #1093 */
     free(flat);
     return result ? result : make_null();
 }
@@ -1312,7 +1344,7 @@ Value* builtin_tensor_log_softmax(Value *arg) {
     if (!tensor_math_results(flat, (int64_t)rows * cols, "log_softmax")) {
         free(flat); return make_null();
     }
-    Value *result = flat_to_like(tensor, flat, rows, cols);   /* #1093 */
+    Value *result = flat_to_like(tensor, flat, rows, cols, "log_softmax");   /* #1093 */
     free(flat);
     return result ? result : make_null();
 }
@@ -1340,7 +1372,7 @@ Value* builtin_tensor_relu(Value *arg) {
     if (!tensor_math_results(flat, (int64_t)rows * cols, "relu")) {
         free(flat); return make_null();
     }
-    Value *result = flat_to_like(arg, flat, rows, cols);
+    Value *result = flat_to_like(arg, flat, rows, cols, "relu");
     free(flat);
     return result ? result : make_null();
 }
@@ -1377,7 +1409,7 @@ Value* builtin_tensor_leaky_relu(Value *arg) {
     if (!tensor_math_results(flat, (int64_t)rows * cols, "leaky_relu")) {
         free(flat); return make_null();
     }
-    Value *result = flat_to_like(arg, flat, rows, cols);   /* #1093 */
+    Value *result = flat_to_like(arg, flat, rows, cols, "leaky_relu");   /* #1093 */
     free(flat);
     return result ? result : make_null();
 }
@@ -1405,23 +1437,15 @@ Value* builtin_tensor_mean(Value *arg) {
     ARG_GUARD(arg && !val_is_number(arg) && arg->type != VAL_LIST
               && arg->type != VAL_BUFFER,   /* #1093 */
               "mean", "a number, a list of numbers or a buffer", make_float(0.0));
-    int element_index = 0;
-    int total = tensor_total(arg, "mean", &element_index);
-    if (g_has_error) return make_null();
+    int64_t total = tensor_reduction_count(arg, "mean");
+    if (total < 0) return make_null();
     /* nothing to average, and the division below would be 0/0. The
      * non-tensor case is gone (guarded above), so this line now carries one
      * verdict only: `mean of []` is the empty mean and strict must not raise. */
     if (total == 0) return make_float(0.0);
-    double *flat = xcalloc(total, sizeof(double));
-    int idx = 0;
-    if (!tensor_flatten_recursive(arg, flat, &idx)) {
-        free(flat);
-        return make_null();
-    }
     double sum = 0.0;
-    for (int i = 0; i < total; i++) sum += flat[i];
-    free(flat);
-    return make_float(eigs_math_result(sum / total));
+    if (!tensor_accumulate(arg, 0, &sum)) return make_null();
+    return make_float(eigs_math_result(sum / (double)total));
 }
 
 /* ==== BUILTIN: sum ==== */
@@ -1479,8 +1503,8 @@ Value* builtin_tensor_sum(Value *arg) {
               "sum", "a number, a list of numbers or a buffer", make_float(0.0));
     /* #1649: validate every leaf before either kind selection or arithmetic,
      * so a malformed tail cannot be hidden by an overflowing int prefix. */
-    int element_index = 0;
-    (void)tensor_total(arg, "sum", &element_index);
+    int64_t element_index = 0;
+    (void)tensor_total(arg, "sum", &element_index, 0);
     if (g_has_error) return make_null();
     EigsNum sum = { .is_int = !tensor_sum_has_float(arg), .value = { .i64 = 0 } };
     if (g_has_error) return make_null();
@@ -1508,23 +1532,13 @@ Value* builtin_tensor_norm(Value *arg) {
     ARG_GUARD(arg && !val_is_number(arg) && arg->type != VAL_LIST
               && arg->type != VAL_BUFFER,   /* #1093 */
               "norm", "a number, a list of numbers or a buffer", make_float(0.0));
-    int element_index = 0;
-    int total = tensor_total(arg, "norm", &element_index);
-    if (g_has_error) return make_null();
+    int64_t total = tensor_reduction_count(arg, "norm");
+    if (total < 0) return make_null();
     /* the L2 norm over zero elements is sqrt(0) = 0, exactly what the
      * loop below would produce. The non-tensor case is guarded above. */
     if (total == 0) return make_float(0.0);
-    double *flat = xcalloc(total, sizeof(double));
-    int idx = 0;
-    if (!tensor_flatten_recursive(arg, flat, &idx)) {
-        free(flat);
-        return make_null();
-    }
     double s = 0.0;
-    for (int i = 0; i < total && !g_has_error; i++)
-        s = eigs_math_result(s + eigs_math_result(flat[i] * flat[i]));
-    free(flat);
-    if (g_has_error) return make_null();
+    if (!tensor_accumulate(arg, 1, &s)) return make_null();
     return make_float(eigs_math_result(sqrt(s)));
 }
 
@@ -1550,7 +1564,7 @@ Value* builtin_tensor_zeros(Value *arg) {
         int64_t n64 = eigs_int_arg(arg, "zeros");
         if (g_has_error) return make_null();
         if (!eigs_tensor_count_valid(n64, "zeros")) return make_null();
-        Value *out = make_shaped_buffer(0, EIGS_NARROW(int, n64));
+        Value *out = make_shaped_buffer(0, EIGS_NARROW(int, n64), "zeros");
         return out ? out : make_null();
     }
     /* zeros of [rows, cols] → 2D */
@@ -1584,17 +1598,19 @@ Value* builtin_tensor_zeros(Value *arg) {
 
 /* ==== BUILTIN: zeros_like ==== */
 /* zeros_like of t → zeros matching t's shape AND container (buffer→buffer) */
-Value* builtin_tensor_zeros_like(Value *arg) {
+static Value* tensor_zeros_like(Value *arg, int depth) {
     if (!arg) return make_null();
     /* a number is a valid argument and this IS the value being
      * constructed — the zero of the same shape, which for a scalar is 0.0.
      * It is the scalar leaf of the recursion below, not a guard. */
     if (val_is_number(arg)) return make_float(0.0);
     if (arg->type == VAL_LIST) {
+        if (depth >= VALUE_NEST_MAX) { value_depth_error("zeros_like"); return make_null(); }
         Value *out = make_list(arg->data.list.count);
         for (int i = 0; i < arg->data.list.count; i++) {
             EIGS_VIEW(child_view);
-            list_append_owned(out, builtin_tensor_zeros_like(list_get_view(arg, i, &child_view)));
+            list_append_owned(out, tensor_zeros_like(list_get_view(arg, i, &child_view), depth + 1));
+            if (g_has_error) { val_decref(out); return make_null(); }
         }
         return out;
     }
@@ -1608,6 +1624,8 @@ Value* builtin_tensor_zeros_like(Value *arg) {
      * (a string, a dict, a function). */
     ARG_GUARD(1, "zeros_like", "a number, a list or a buffer", make_float(0.0));
 }
+
+Value* builtin_tensor_zeros_like(Value *arg) { return tensor_zeros_like(arg, 0); }
 
 /* Index vectors accept lists and buffers. N5 checks exactness before the
  * caller applies its bounds policy; retain int64 until that check. */
@@ -1742,7 +1760,7 @@ Value* builtin_tensor_gather(Value *arg) {
                 rt_error(EK_TYPE, 0, "gather: row 0 requires a matrix (got a 1-D buffer)");
                 return make_null();
             }
-            Value *out = make_shaped_buffer(0, n);
+            Value *out = make_shaped_buffer(0, n, "gather");
             if (!out) return make_null();
             for (int i = 0; i < n; i++) {
                 if (!flat_index_is_num(indices, i)) {

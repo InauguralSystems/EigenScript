@@ -1,0 +1,40 @@
+# regex_find must stop at the end of the text when the last match is empty.
+# The rows with a dropped string read its remains without a sanitizer; the
+# others need AddressSanitizer to show a read past the end.
+load_file of "../lib/test.eigs"
+
+letters is "abcdefghijklmnopqrstuvwxyz"
+for n in range of 23:
+    # Fill a block with capitals and drop it, then take a text of n letters.
+    print of (len of (str_upper of "abcdefghijklmnopqrstuvw"))
+    text is letters[0:n]
+    assert_eq of [regex_find of [text, "$|[A-Z]+"], [""], f"only the empty match at the end of {n} letters"]
+
+assert_eq of [regex_find of ["", "[0-9]*"], [""], "an empty text"]
+assert_eq of [regex_find of ["", "$"], [""], "the end of an empty text"]
+assert_eq of [regex_find of ["ab", "$"], [""], "the end of a text"]
+assert_eq of [regex_find of ["ab", "[0-9]*$"], [""], "nothing before the end of a text"]
+
+# Empty matches before the end still step by one.
+assert_eq of [regex_find of ["abc", "[0-9]*"], ["", "", ""], "an empty match for each letter"]
+assert_eq of [regex_find of ["a1b22", "[0-9]*"], ["", "1", "", "22"], "empty and full matches"]
+assert_eq of [regex_find of ["", "a"], [], "no match in an empty text"]
+
+# regex_replace and regex_match on the same patterns.
+assert_eq of [regex_replace of ["", "[0-9]*", "-"], "-", "replace in an empty text"]
+assert_eq of [regex_replace of ["ab", "$", "-"], "ab-", "replace at the end"]
+assert_eq of [regex_replace of ["ab", "[0-9]*", "-"], "-a-b-", "replace each empty match"]
+assert_eq of [regex_match of ["ab", "$"], [""], "match at the end"]
+
+define sandboxed(text, pattern) as:
+    local source is "str_upper of \"abcdefghijklmnopqrstuvw\"\ntext is \"" + letters + "\"[0:" + (str of (len of text)) + "]\njoin of [regex_find of [text, \"" + pattern + "\"], \"|\"]\n"
+    local r is sandbox_run of [source]
+    assert_eq of [r.ok, 1 == 1, "sandboxed " + pattern + " runs"]
+    if r.ok:
+        assert_eq of [r.result, "", "sandboxed " + pattern + " stays inside the text"]
+sandboxed of ["abcdefghijklmno", "$|[A-Z]+"]
+sandboxed of ["", "[0-9]*"]
+sandboxed of ["ab", "$"]
+sandboxed of ["ab", "[0-9]*$"]
+
+test_summary of null

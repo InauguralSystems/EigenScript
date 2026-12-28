@@ -87,8 +87,8 @@ for certificate, configuration and diagnostic settings.
 
 | Version | Supported |
 |---------|-----------|
-| 0.33.x  | Yes      |
-| < 0.33  | No       |
+| 0.49.x  | Yes      |
+| < 0.49  | No       |
 
 ## Contact Routing
 
