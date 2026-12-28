@@ -86,4 +86,35 @@ catch e:
 assert_true of [contains of [import_err.message, "not found"], "missing module raises"]
 assert_true of [contains of [import_err.message, "surely_does_not_exist_zz.eigs"], "error names tried path"]
 
+# A failed module body must not publish a partial namespace (#3254).
+write_text of [(_module_test_dir + "/tmp_failed_import.eigs"), "first is 1\nboom is [1, 2][9]\nsecond is 2\n"]
+failed_imports is 0
+for turn in range of 2:
+    try:
+        import tmp_failed_import
+    catch e:
+        assert_eq of [e.kind, "index_range", "failed import preserves the error"]
+        failed_imports is failed_imports + 1
+assert_eq of [failed_imports, 2, "failed module executes again rather than returning a partial cache entry"]
+remove_file of (_module_test_dir + "/tmp_failed_import.eigs")
+
+# A failed import in a worker must not publish its partial namespace globally.
+write_text of [(_module_test_dir + "/tmp_worker_failed_import.eigs"), "first is 1\nboom is [1, 2][9]\nsecond is 2\n"]
+define worker_failed_import(n) as:
+    try:
+        import tmp_worker_failed_import
+    catch e:
+        return e.kind
+    return "unexpected success"
+worker is spawn of [worker_failed_import, 0]
+assert_eq of [thread_join of worker, "index_range", "worker import fails"]
+worker_retry_failed is false
+try:
+    import tmp_worker_failed_import
+catch e:
+    worker_retry_failed is true
+    assert_eq of [e.kind, "index_range", "main thread retries the worker's failed import"]
+assert_true of [worker_retry_failed, "worker failure did not cache an incomplete module"]
+remove_file of (_module_test_dir + "/tmp_worker_failed_import.eigs")
+
 test_summary of null

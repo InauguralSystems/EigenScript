@@ -1036,6 +1036,8 @@ module 'list' has no member 'fliter'
 An imported module's builtin names are the builtins: rebinding `len` or `str`
 in your program changes them for your code, never inside a module you import
 ([SPEC, Modules](docs/reference/SPEC.md#modules), #1388).
+If an imported module raises while running its body, retrying the import runs
+the body again. The failed, incomplete namespace is not cached.
 Imported modules are otherwise isolated too: they resolve only their own
 bindings, their own imports, and the standard library, never the importing
 program's incidental globals. Pass configuration as a function argument or

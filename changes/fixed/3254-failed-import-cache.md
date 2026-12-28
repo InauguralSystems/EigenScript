@@ -1,0 +1,1 @@
+- Retry a module import after its body raises instead of returning a partially initialized cached namespace.

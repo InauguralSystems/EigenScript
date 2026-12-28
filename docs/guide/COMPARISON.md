@@ -1218,6 +1218,8 @@ When `import` finds a package in the `eigs_modules` walk, it checks the
 package's [runtime requirements](../reference/PACKAGE_SPEC.md#runtime-requirements).
 An incompatible version or missing extension raises `io` before the
 module runs. Direct file loads skip this package check.
+An import caches its namespace only after the module body completes. If the
+body raises, a later import retries it instead of returning partial bindings.
 
 A skipped branch creates no binding. At module scope and inside functions,
 reading the name raises `undefined variable` unless it was already bound.

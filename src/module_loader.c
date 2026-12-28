@@ -168,6 +168,13 @@ static Value *execute_import(const char *name, int current_line,
     if (mod_result) val_decref(mod_result);
     chunk_free(mod_chunk);   /* creator ref; module fns hold their own */
 
+    /* A runtime error leaves only a partial module environment. Let the
+     * caller catch it and retry later without publishing that environment. */
+    if (g_has_error) {
+        env_decref(mod_env);
+        return make_null();
+    }
+
     /* Export public bindings from the executed module. */
     Value *mod_dict = make_dict(mod_env->count);
     for (int mi = 0; mi < mod_env->count; mi++) {
