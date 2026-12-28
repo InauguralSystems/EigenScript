@@ -441,8 +441,14 @@ void trace_arm_history_name(const char *name) {
 
 void trace_history_disable(void) {
     trace_flag_store(history_requested, 0);
-    trace_flag_store(g_trace_hist_storage, 0);
-    trace_flag_store(g_trace_obs_hist_storage, 0);
+    if (!g_trace_enabled && !g_replay_enabled) {
+        trace_flag_store(g_trace_hist_storage, 0);
+        trace_flag_store(g_trace_obs_hist_storage, 0);
+    }
+}
+
+int trace_history_requested(void) {
+    return __atomic_load_n(&history_requested, __ATOMIC_RELAXED);
 }
 
 /* g_prev_tab / g_prev_cap / g_prev_count are bridge macros onto EigsThread

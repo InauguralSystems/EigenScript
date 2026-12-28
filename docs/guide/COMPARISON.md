@@ -217,7 +217,7 @@ owner added the field to its own dictionary.
 
 `recv_timeout` rounds milliseconds half away from zero and raises beyond the
 C long range, with no one-year cap. `usleep` rounds microseconds and raises
-beyond the C int range. `record_history` returns its previous flag as an int;
+beyond the C int range. `record_history` returns the previous request for in-memory history as an int; an open tape does not change that return value.
 nonzero numeric flags still enable history. `task_detach` and sandbox error lines return ints.
 `read_bytes` produces int bytes; `write_bytes` requires exact bytes in 0..255
 and returns an int count. File caps and corpus/stream counts follow N5; an

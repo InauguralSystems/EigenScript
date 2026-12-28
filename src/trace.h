@@ -139,8 +139,8 @@ extern int g_trace_hist_storage;
  * Retained history is a strong root. The arming set can only grow within
  * a session because earlier assignments cannot be recovered later.
  *
- * trace_history_disable() — the `record_history of 0` opt-out; clears both
- * g_trace_hist and g_trace_obs_hist.
+ * trace_history_disable() — the `record_history of 0` opt-out; stops retaining
+ * history, while an open tape or replay keeps the assignment hooks armed.
  *
  * trace_arm_history_all_mt() — widen to the wildcard WITHOUT enabling
  * recording. `spawn` calls this as its last single-threaded act: the armed-name
@@ -167,6 +167,7 @@ void trace_arm_history_all(void);
 void trace_arm_history_all_mt(void);
 void trace_arm_history_name(const char *name);
 void trace_history_disable(void);
+int trace_history_requested(void);
 
 /* #868: arm the OCCURRENCE RING for `name` — a third, strictly narrower tier
  * than the two above.

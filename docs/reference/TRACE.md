@@ -1123,8 +1123,10 @@ in-run time travel.
   ever calls from taxing every assignment in the program. The wildcard
   covers `state_at` and explicit recording without a named target (the REPL,
   `record_history of 1`). Opening a tape enables assignment output without
-  retaining extra history, so recording cannot keep weak targets alive. Arming only ever widens
-  within a session — a name armed mid-run by `eval` starts recording from
+  retaining extra history, so recording cannot keep weak targets alive. Tape
+  output stays armed after `record_history of 0` stops requesting in-memory
+  history. Its return value reports only the preceding in-memory request.
+  Arming only ever widens within a session — a name armed mid-run by `eval` starts recording from
   that point, the same edge the whole-program gate already had.
 - **History demand and name filtering are separate.** The VM and JIT
   check for temporal demand before retaining a store. Opening a tape

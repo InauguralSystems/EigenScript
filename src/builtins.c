@@ -4415,7 +4415,7 @@ Value* builtin_record_history(Value *arg) {
                       arg ? val_type_name(arg->type) : "null");
         return make_null();
     }
-    int prev = g_trace_hist;
+    int prev = trace_history_requested();
     double flag = eigs_float_arg(arg, "record_history");
     if (g_has_error) return make_null();
     int on = flag != 0.0;
