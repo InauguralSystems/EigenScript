@@ -1210,7 +1210,8 @@ executable. This includes both `src/eigenscript` and a directly invoked
 A module namespace is a **live view** of that module's bindings, not a
 snapshot (#1057): `m.x` reads the module's current `x` and `m.x is v`
 writes it, for a number or string exactly as for a dict or list. There is
-no "box module state in a container or importers go stale" rule. Names
+no "box module state in a container or importers go stale" rule. If a module
+body raises, its partial namespace is not cached; a later import retries it. Names
 starting with `_` stay private to the module. Builtin names in module code
 are always the builtins (#1388): rebinding `len` in your program changes your
 code's `len`, never an imported module's, and a module's own `define len`

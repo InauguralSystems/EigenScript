@@ -2659,6 +2659,8 @@ A module's body executes **once** per program. Repeated `import name`s
 the same dict and reuse the same module state — top-level side effects
 fire on the first import only. The cache is keyed on the canonicalized
 absolute path of the resolved file.
+If the module body raises, the module is not cached. A later import runs its
+body again, so it cannot return a namespace containing only earlier bindings.
 
 ```eigenscript
 write_text of ["spec_cached.eigs", "print of \"side effect\"\nn is 1\n"]
