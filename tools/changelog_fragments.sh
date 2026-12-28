@@ -63,6 +63,10 @@ assemble() {   # <root> <version> <date>: the whole cut, on <root> (the real tre
                 ins[p] = ins[p] txt
             }
             for (i = 1; i <= NR; i++) {
+                # The two 0.16.0 links predate the reference move (#3172). Keep their labels.
+                if (L[i] ~ /^## \[/) v016 = (L[i] ~ /^## \[0\.16\.0\]/)
+                if (v016) sub(/\[docs\/PREDICATES\.md\]\(docs\/PREDICATES\.md\)/,
+                              "[docs/PREDICATES.md](docs/reference/PREDICATES.md)", L[i])
                 print L[i]
                 if (i == u) { print ""; print "## [" v "] - " d }
                 if (i in ins) printf "%s", ins[i]

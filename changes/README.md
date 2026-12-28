@@ -32,8 +32,9 @@ The gate is `tools/changelog_fragments.sh check`, a row in `tools/precheck.sh` (
     bash tools/changelog_fragments.sh cut <version> <YYYY-MM-DD>
 
 It adds a `## [<version>] - <date>` section below `## [Unreleased]` and moves everything that was under
-`[Unreleased]` into it. Every existing line stays, unchanged and in order; the cut only inserts. A category whose
-`###` heading is already there gets its fragments at the end of that heading's block; missing headings follow, in the
+`[Unreleased]` into it. All lines in that block stay unchanged and in order. In the 0.16.0 section the cut also
+repairs the destinations of two links to `docs/reference/PREDICATES.md` without changing their labels (#3172).
+A category whose `###` heading is already there gets its fragments at the end of that block. Missing headings follow in the
 table's order. The cut bumps `VERSION` and deletes the fragments. Within a heading the order is the issue number
 (numeric), then the slug, so the same fragments always give the same file.
 
