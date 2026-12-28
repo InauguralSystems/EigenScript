@@ -2293,8 +2293,10 @@ exit codes. Integral floats are accepted; fractions and values outside the
 receiving C type raise `value` before indexing or effects.
 `recv_timeout` rounds milliseconds half away from zero and raises beyond the
 C long range, with no one-year cap. `usleep` rounds microseconds and raises
-beyond the C int range. `record_history` returns its previous flag as an int;
-nonzero numeric flags still enable history. `task_detach` and sandbox error lines return ints.
+beyond the C int range. `record_history` returns the previous in-memory history
+setting as an int. Nonzero numeric flags enable history. An open tape records
+assignments even when history is off and does not affect the return value.
+`task_detach` and sandbox error lines return ints.
 `read_bytes` produces int bytes; `write_bytes` requires exact bytes in 0..255
 and returns an int count. File caps and corpus/stream counts follow N5; an
 integral stream count outside its cap still raises `limit`. Subprocess exit

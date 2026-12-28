@@ -4402,20 +4402,22 @@ Value* builtin_sandbox_run(Value *arg) {
     return sandbox_finish_run(out);
 }
 
-/* record_history of flag — enable (nonzero) or disable (0) per-assignment
+/* record_history of flag — enable (nonzero) or disable (0) in-memory
  * history recording, which the temporal queries read: `prev of x` and
  * `<kw> is x at <line>` (value history via g_trace_hist) plus the observer-state
  * forms `where/why/how is x at <line>` (entropy/dH history via g_trace_obs_hist).
  * Both are enabled together. The C compiler turns these on automatically when it
  * compiles a temporal query; a self-hosted compiler (whose output runs via
- * vm_run_bytecode) calls this to do the same. Returns the previous setting. */
+ * vm_run_bytecode) calls this to do the same. A tape keeps its assignment
+ * hooks armed when this history is disabled. Returns the previous in-memory
+ * request, independent of tape recording. */
 Value* builtin_record_history(Value *arg) {
     if (!arg || !val_is_number(arg)) {
         rt_error(EK_TYPE, 0, "record_history requires a number flag (nonzero=on, 0=off), got %s",
                       arg ? val_type_name(arg->type) : "null");
         return make_null();
     }
-    int prev = g_trace_hist;
+    int prev = trace_history_requested();
     double flag = eigs_float_arg(arg, "record_history");
     if (g_has_error) return make_null();
     int on = flag != 0.0;

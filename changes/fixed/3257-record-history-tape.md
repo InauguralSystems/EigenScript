@@ -1,0 +1,1 @@
+- Keep tape assignment records after `record_history of 0` and return the same prior history setting during recording and replay.
