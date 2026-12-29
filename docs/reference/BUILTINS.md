@@ -3551,6 +3551,7 @@ first use, so no SDL2 headers or link-time SDL dependency are needed.
 | `gfx_clip` | `gfx_clip of [x, y, w, h]` / `gfx_clip of null` | Intersect the continuous clip rectangle with the drawable area, then round; `null` clears it |
 | `gfx_close` | `gfx_close of null` | Destroy window and quit SDL |
 | `gfx_delay` | `gfx_delay of ms` | Sleep for continuous milliseconds, rounded half away from zero. A rounded delay outside 0..4294967295 raises `value`. |
+| `gfx_driver` | `gfx_driver of null` | Return the SDL video driver name for the current window, such as "x11", "wayland", "dummy" or "offscreen". Return `null` without an open window or if SDL cannot report a name. Replay returns the recorded result. |
 | `gfx_fb` | `gfx_fb of [buf, w, h, x, y, scale]` | Blit a palette buffer; `w` and `h` require exact integers in the C `int` range. The continuous destination is clipped before rounding and retains the original source-pixel mapping |
 | `gfx_font_close` | `gfx_font_close of font` | Release a font and its bytes. Returns `null`. A closed handle raises `value` on use, including another close. |
 | `gfx_font_open` | `gfx_font_open of [path, pixels]` | Open a TrueType file at an exact integer size of 1 to 65535 pixels per em. Returns an opaque string handle. An unreadable file or missing SDL2_ttf raises `io`. Invalid font data or a size outside the allowed integers raises `value`. |
@@ -3560,7 +3561,7 @@ first use, so no SDL2 headers or link-time SDL dependency are needed.
 | `gfx_image_load` | `gfx_image_load of path` | Load a PNG from traced bytes using dynamically loaded libpng 1.6. Returns an opaque texture handle. A missing decoder or unreadable file raises `io`. Invalid PNG data or dimensions above 4096 raise `value`. |
 | `gfx_image_size` | `gfx_image_size of image` | Return integer pixel dimensions `[width, height]`. |
 | `gfx_line` | `gfx_line of [x1, y1, x2, y2, r, g, b]` or `[..., a]` | Line segment; clip with Liang-Barsky in float space, then round |
-| `gfx_open` | `gfx_open of [number width, number height, string title]` | Open window and renderer. Continuous sizes round half away from zero; a rounded size outside the C int range raises `value`. Returns `true` on success or `false` when libSDL2 is unavailable. A non-numeric size raises in every `EIGS_STRICT` state. |
+| `gfx_open` | `gfx_open of [number width, number height, string title]` | Returns `true` when SDL creates a window and renderer, even if no display is reachable. Check `gfx_driver of null` for "dummy" or "offscreen" before waiting for user input. Returns `false` if libSDL2 is unavailable or setup fails. Continuous sizes round half away from zero. A rounded size outside the C int range raises `value`. A non-numeric size raises in every `EIGS_STRICT` state. |
 | `gfx_point` | `gfx_point of [x, y, r, g, b]` or `[..., a]` | Single pixel; an outside point draws nothing, and a surviving coordinate rounds half away from zero |
 | `gfx_poll` | `gfx_poll of null` | Return next event as dict (`quit`, `keydown`, `keyup`, `mousemove`, `mousedown`, `mouseup`, `wheel`, `resize`), or null. Key, mouse, and wheel events carry `shift`/`ctrl`/`alt` (bools); event coordinates, dimensions, scancodes and button codes are ints. Wheel `x`/`y` are scroll deltas |
 | `gfx_polygon` | `gfx_polygon of [vertices, r, g, b]` or `[..., a]` | Fill a path of finite `[x, y]` pairs. The last vertex connects to the first. Concave and self-intersecting paths use the even–odd rule. Fewer than three vertices draw nothing. Alpha defaults to 255. Drawing requires `SDL_RenderGeometry` (SDL 2.0.18 or later). A missing symbol raises `io`. |
@@ -3616,6 +3617,12 @@ define example() as:
 ```eigenscript fragment
 define example() as:
     return gfx_delay of 16
+```
+
+**`gfx_driver`** · `null` → string or null
+
+```eigenscript fragment
+print of (gfx_driver of null)
 ```
 
 **`gfx_fb`** · `[buf, w, h, x, y, scale]` → null

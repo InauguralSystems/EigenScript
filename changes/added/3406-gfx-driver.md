@@ -1,0 +1,1 @@
+- `gfx_driver of null` reports the SDL video driver for an open window or `null` without one. Programs can detect `dummy` and `offscreen` before waiting for input. The result is recorded and replayed (#3406).
