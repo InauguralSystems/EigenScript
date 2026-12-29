@@ -2850,7 +2850,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_mousedown_combobox(hit, root, mx, my, ev)` | Internal: enabled press opens/reset filter or selects actual clicked row, closes and invokes callback. |
 | `_clear_hover_spinbox(widget)` | Internal: clear outer hover and minus/plus hover. |
 | `_clear_hover_combobox(widget)` | Internal: clear outer hover and row hover. |
-| `_handle_text_key(widget, ev)` | Internal: apply keyboard editing, selection and clipboard events. Left and right move by one UTF-8 code point, including during selection. Backspace and delete remove a selection or one adjacent code point. Cursor and selection positions are byte offsets. |
+| `_handle_text_key(widget, ev)` | Ctrl and Alt shortcuts never type their key. Copy and cut require a nonempty selection. Left and Right collapse a selection to the corresponding edge or move one UTF-8 code point. Shift extends the selection. If the text changes, selection edges inside a code point expand to include it whole. Backspace and Delete remove a nonempty selection or one adjacent code point. Cursor and selection positions are byte offsets. |
 | `_insert_char(widget, ch)` | Internal: replace selection if present, insert character at caret and notify change callback. |
 | `_get_selected_text(widget)` | Internal: return selected substring with normalized endpoints, or empty string when no valid selection. |
 | `_delete_selection(widget)` | Internal: remove normalized selected interval and reset caret/selection. |
