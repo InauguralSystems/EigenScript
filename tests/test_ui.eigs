@@ -4816,7 +4816,7 @@ assert_true of [(_clear_pressed of coverage_main_root) == null and not coverage_
 coverage_main_scroll is scroll_panel of ["coverage-main-scroll", 0, 0, 100, 20]
 coverage_main_scroll.content_h is 80
 assert_true of [(_scroll_panels of [coverage_main_scroll, 0, 7]) == null and coverage_main_scroll.scroll_y == 7, "scroll routing invokes registry handler"]
-assert_eq of [(_find_scrollable_at of [coverage_main_scroll, 0, 0, 1, 1]).id, "coverage-main-scroll", "scroll target is actual bounded widget"]
+assert_true of [(ui_dispatch of [coverage_main_scroll, {"type": "wheel", "x": 0, "y": -1, "mx": 1, "my": 1}]) == null and coverage_main_scroll.scroll_y == 27, "a scrollable root receives the wheel inside its bounds"]
 coverage_main_input is text_input of ["coverage-main-input", 0, 0, 100, "A", null]
 coverage_main_input.focused is true
 assert_true of [(_unfocus_all of coverage_main_input) == null and not coverage_main_input.focused, "unfocus clears input state"]
@@ -5593,8 +5593,12 @@ assert_true of [(len of draw2668.texts) == 1 and (ends_with of [draw2668.texts[0
 _scroll_code_view of [cv2668, -500, 0]
 assert_eq of [cv2668.scroll_x, 0, "negative scroll clamps to the left edge"]
 _layout of [cv2668, 0, 0]
-ui_dispatch of [cv2668, {"type": "wheel", "x": -3, "y": 0, "mx": 10, "my": 10}]
+ui_dispatch of [cv2668, {"type": "wheel", "x": 3, "y": 0, "mx": 10, "my": 10}]
 assert_eq of [cv2668.scroll_x, 60, "horizontal wheel advances twenty pixels per unit"]
+ui_dispatch of [cv2668, {"type": "wheel", "x": -1, "y": 0, "mx": 10, "my": 10}]
+assert_eq of [cv2668.scroll_x, 40, "#3359 a left wheel step moves code left"]
+ui_dispatch of [cv2668, {"type": "wheel", "x": 1, "y": 0, "mx": 10, "my": 10}]
+assert_eq of [cv2668.scroll_x, 60, "#3359 a right wheel step moves code right"]
 _scroll_code_view of [cv2668, -500, 0]
 
 focus2668 is [_ui.focused_widget, _ui.focused_input]
@@ -6666,5 +6670,209 @@ define _test_combobox_selection_3341() as:
         _ui[field] is saved_ui[field]
 
 _test_combobox_selection_3341 of []
+
+# #3359 — route wheel steps through the same tree as a pointer press.
+define _test_wheel_routing_3359() as:
+    local saved_ui is {}
+    for field in keys of _ui:
+        saved_ui[field] is _ui[field]
+    _ui.modal_stack is []
+    _ui.drag_widget is null
+    _ui.dnd_state is {"active": false}
+    _ui.focus_list is []
+    _ui.focused_widget is null
+    _ui.focused_input is null
+    _ui.edit_root is null
+
+    local root is panel of ["root3359", 0, 0, 900, 300]
+    define area(id, x) as:
+        local pane is scroll_panel of [id, x, 0, 200, 200]
+        pane.content_w is 400
+        pane.content_h is 600
+        add_child of [root, pane]
+        return pane
+
+    define wheel(x, y, mx, my) as:
+        ui_dispatch of [root, {"type": "wheel", "x": x, "y": y, "mx": mx, "my": my}]
+
+    local a is area of ["a", 0]
+    local b is area of ["b", 200]
+    local c is area of ["c", 400]
+    local rows is [f"row {i}" for i in range of 50]
+    local long is item_list of ["long", 0, 250, 150, 100, rows, null]
+    local short is item_list of ["short", 0, 0, 150, 100, ["one", "two"], null]
+    local level is vslider of ["level", 20, 100, 100, 0, 100, 50, null]
+    add_child of [a, long]
+    add_child of [b, short]
+    add_child of [c, level]
+    render of [root, 0, 0]
+
+    a.scroll_x is 100
+    wheel of [1, 0, 180, 50]
+    assert_eq of [a.scroll_x, 120, "#3359 a right wheel step increases the panel offset"]
+    wheel of [-1, 0, 180, 50]
+    assert_eq of [a.scroll_x, 100, "#3359 a left wheel step decreases the panel offset"]
+
+    b.visible is false
+    wheel of [0, -1, 800, 50]
+    wheel of [1, 0, 250, 50]
+    assert_eq of [[a.scroll_x, b.scroll_x, c.scroll_x], [100, 0, 0], "#3359 a hidden panel is not a horizontal wheel target"]
+    assert_eq of [[a.scroll_y, b.scroll_y, c.scroll_y], [0, 0, 0], "#3359 a miss leaves every panel alone"]
+    b.visible is true
+    b.scroll_y is 0
+    wheel of [0, -1, 250, 50]
+    assert_eq of [[short.scroll_y, b.scroll_y], [0, 20], "#3359 a list that fits passes the step to its parent"]
+
+    # A second list used to occupy this spot. It is now above the viewport.
+    local previous is item_list of ["previous", 0, 50, 150, 100, rows, null]
+    add_child of [a, previous]
+    a.scroll_x is 0
+    a.scroll_y is 200
+    render of [root, 0, 0]
+    assert_eq of [[previous._ay, long._ay], [-150, 50], "#3359 only the lower list is painted at y 100"]
+    wheel of [0, -1, 50, 100]
+    assert_eq of [[previous.scroll_y, long.scroll_y, a.scroll_y], [0, 20, 200], "#3359 a scrolled panel routes to the visible list"]
+    wheel of [0, -100, 50, 100]
+    assert_eq of [a.scroll_y, 200, "#3359 a partially consumed step stays with the list"]
+    wheel of [0, -1, 50, 100]
+    assert_eq of [a.scroll_y, 220, "#3359 a list at the bottom passes the next step up"]
+
+    define press_level() as:
+        for kind in ["mousedown", "mouseup"]:
+            ui_dispatch of [root, {"type": kind, "x": 425, "y": 50, "button": 1}]
+        return level.value
+
+    c.scroll_y is 0
+    render of [root, 0, 0]
+    for step in range of 4:
+        wheel of [0, -1, 500, 50]
+    local immediate is press_level of []
+    assert_near of [immediate, 72.22222222222221, 0.000001, "#3359 a press before the next frame uses the scrolled origin"]
+    level.value is 0
+    render of [root, 0, 0]
+    assert_eq of [press_level of [], immediate, "#3359 the same press after rendering agrees"]
+
+    long.x is 120
+    a.scroll_x is 100
+    long.scroll_y is 0
+    render of [root, 0, 0]
+    wheel of [0, -1, 50, 80]
+    assert_eq of [long.scroll_y, 20, "#3359 both axes of a scrolled origin affect targeting"]
+    wheel of [1, 0, 50, 80]
+    assert_eq of [[a.scroll_x, long._ax], [120, 0], "#3359 a vertical list passes horizontal input up and its origin refreshes"]
+    long.y is 380
+    render of [root, 0, 0]
+    wheel of [0, -1, 50, 220]
+    assert_eq of [[long.scroll_y, a.scroll_y], [20, 220], "#3359 a list extending below its panel is clipped there"]
+    long.y is 250
+
+    local cover is button of ["cover", 10, 50, 100, 50, "Top", null]
+    add_child of [root, cover]
+    render of [root, 0, 0]
+    wheel of [0, -1, 50, 80]
+    assert_eq of [long.scroll_y, 20, "#3359 a later sibling covers a scroll target"]
+    cover.visible is false
+    a.enabled is false
+    wheel of [0, -1, 50, 80]
+    assert_eq of [[long.scroll_y, a.scroll_y], [20, 220], "#3359 a disabled panel blocks wheel input to its subtree"]
+    a.enabled is true
+
+    local host is panel of ["host", 0, 10, 100, 24]
+    local popup is dropdown of ["popup", 0, 0, 100, ["One", "Two"], 0, null]
+    popup.open is true
+    add_child of [host, popup]
+    add_child of [root, host]
+    render of [root, 0, 0]
+    wheel of [0, -1, 50, 50]
+    assert_eq of [long.scroll_y, 20, "#3359 the open popup owns its overlay"]
+    local received is []
+    popup.on_wheel is (_w, ev) => append of [received, ev.y]
+    host.enabled is false
+    wheel of [0, -1, 50, 50]
+    assert_eq of [[received, long.scroll_y], [[], 20], "#3359 a disabled host blocks popup callbacks and scrolling underneath"]
+    host.enabled is true
+    wheel of [0, -1, 50, 50]
+    assert_eq of [[received, long.scroll_y], [[-1], 20], "#3359 enabling the host delivers the raw event once"]
+    popup.open is false
+
+    local modal is dialog of ["modal", 300, 200, "Title", "", [], null]
+    local inside is item_list of ["inside", 0, 40, 150, 100, rows, null]
+    add_child of [modal, inside]
+    push_modal of [modal, root.w, root.h]
+    wheel of [0, -1, 50, 80]
+    assert_eq of [[inside.scroll_y, long.scroll_y], [0, 20], "#3359 a wheel outside the modal scrolls neither tree"]
+    wheel of [0, -1, 350, 100]
+    assert_eq of [inside.scroll_y, 20, "#3359 a modal child can still scroll"]
+    pop_modal of null
+
+    # A floating menu has a stored height of zero. Its items determine
+    # which part of the window it covers, even when it is disabled.
+    local floating is menu of ["floating", ["One", "Two"], null]
+    floating.enabled is false
+    add_child of [root, floating]
+    show_menu of [floating, 300, 40]
+    wheel of [0, -1, 50, 80]
+    assert_eq of [long.scroll_y, 40, "#3359 a disabled menu allows scrolling beside it"]
+    wheel of [0, -1, 360, 50]
+    assert_eq of [b.scroll_y, 20, "#3359 a disabled menu still covers the panel under its items"]
+    floating.visible is false
+
+    # The left pane overlaps the right in content coordinates. Only
+    # the active tab on the right is visible beyond the divider.
+    local divider is splitter of ["split", 600, 0, 300, 200, 100, null]
+    local pages is tabs of ["pages", 0, 0, 196, 200, ["A", "B"], null]
+    local left is item_list of ["left", 0, 0, 300, 190, rows, null]
+    local first is item_list of ["first", 0, 0, 180, 160, rows, null]
+    local second is item_list of ["second", 0, 0, 180, 160, rows, null]
+    pages.tab_panels is [first, second]
+    pages.active is 1
+    divider.panel_a is left
+    divider.panel_b is pages
+    add_child of [root, divider]
+    render of [root, 0, 0]
+    wheel of [0, -1, 740, 100]
+    assert_eq of [[left.scroll_y, first.scroll_y, second.scroll_y], [0, 0, 20], "#3359 the active tab receives the step on the right side of the splitter"]
+
+    # A custom container with no hit handler uses ordinary child geometry.
+    root.children is []
+    local outer is area of ["outer", 20]
+    outer.scroll_x is 80
+    outer.scroll_y is 120
+    local wrapper is panel of ["wrapper", 100, 150, 140, 130]
+    wrapper.type is "wrapper3359"
+    _widget_registry[wrapper.type] is {"container": true, "render": _render_panel}
+    local inner is scroll_panel of ["inner", 10, 10, 110, 80]
+    inner.content_h is 100
+    local marker is button of ["marker", 5, 30, 80, 24, "Test", null]
+    add_child of [outer, wrapper]
+    add_child of [wrapper, inner]
+    add_child of [inner, marker]
+    render of [root, 0, 0]
+    wheel of [0, -1, 70, 65]
+    assert_eq of [[inner.scroll_y, outer.scroll_y, marker._ax, marker._ay], [20, 120, 55, 50], "#3359 nested scrolling refreshes the child at its composed origin"]
+    wheel of [0, -1, 70, 65]
+    assert_eq of [[inner.scroll_y, outer.scroll_y, marker._ay], [20, 140, 30], "#3359 a second step at the inner limit moves only the outer panel"]
+
+    # A five-argument hit handler and a scroll callback can keep their
+    # own state without exposing either scroll offset on the widget.
+    local calls is []
+    define custom_hit(w, ax, ay, mx, my) as:
+        append of [calls, [ax, ay, mx, my]]
+        return w
+
+    define custom_scroll(w, dx, dy) as:
+        append of [calls, [w.id, dx, dy]]
+
+    _widget_registry[wrapper.type].hit_test is custom_hit
+    _widget_registry[wrapper.type].scroll is custom_scroll
+    wheel of [1, -1, 70, 65]
+    assert_eq of [calls, [[40, 10, 70, 65], ["wrapper", 20, 20]], "#3359 custom hit and scroll handlers run once each"]
+    assert_eq of [[outer.scroll_x, outer.scroll_y], [80, 140], "#3359 a handler with private state consumes the step"]
+    dict_remove of [_widget_registry, wrapper.type]
+
+    for field in keys of saved_ui:
+        _ui[field] is saved_ui[field]
+
+_test_wheel_routing_3359 of []
 
 test_summary of null

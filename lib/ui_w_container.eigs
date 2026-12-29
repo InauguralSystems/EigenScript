@@ -170,25 +170,33 @@ define _render_scroll_panel(widget, ax, ay) as:
 
 # ---- Hit test functions ----
 
-define _hit_test_container(widget, ax, ay, mx, my) as:
+define _hit_test_container(widget, ax, ay, mx, my, wheel_path is null) as:
     # Test children in reverse order (topmost first)
     i is (len of widget.children) - 1
     loop while i >= 0:
-        hit is _hit_test of [widget.children[i], ax, ay, mx, my]
+        hit is _hit_test of [widget.children[i], ax, ay, mx, my, wheel_path]
         if hit != null:
             return hit
         i is i - 1
+    if wheel_path != null and (widget.bg != null or widget.on_wheel != null):
+        return widget
     return null
 
-define _hit_test_scroll_panel(widget, ax, ay, mx, my) as:
+define _hit_test_scroll_panel(widget, ax, ay, mx, my, wheel_path is null) as:
     if _point_in_rect of [mx, my, ax, ay, widget.w, widget.h]:
         # Check if clicking on vertical scrollbar area (right 8px)
         if widget.content_h > widget.h and mx >= ax + widget.w - 8:
             return widget
+        # The inset content clip and horizontal scrollbar cover children.
+        if wheel_path != null:
+            if not (_point_in_rect of [mx, my, ax + 1, ay + 1, widget.w - 2, widget.h - 2]):
+                return widget
+            if widget.content_w > widget.w and my >= ay + widget.h - 8:
+                return widget
         # Check children with scroll offset
         i is (len of widget.children) - 1
         loop while i >= 0:
-            hit is _hit_test of [widget.children[i], ax - widget.scroll_x, ay - widget.scroll_y, mx, my]
+            hit is _hit_test of [widget.children[i], ax - widget.scroll_x, ay - widget.scroll_y, mx, my, wheel_path]
             if hit != null:
                 return hit
             i is i - 1
@@ -238,6 +246,7 @@ define _scroll_scroll_panel(widget, dx, dy) as:
 _register_widget of ["panel", {
     "render": _render_panel,
     "hit_test": _hit_test_container,
+    "hit_path": true,
     "on_mousedown": null,
     "on_mousemove": null,
     "clear_hover": null,
@@ -250,6 +259,7 @@ _register_widget of ["panel", {
 _register_widget of ["hbox", {
     "render": _render_hbox,
     "hit_test": _hit_test_container,
+    "hit_path": true,
     "on_mousedown": null,
     "on_mousemove": null,
     "clear_hover": null,
@@ -262,6 +272,7 @@ _register_widget of ["hbox", {
 _register_widget of ["vbox", {
     "render": _render_vbox,
     "hit_test": _hit_test_container,
+    "hit_path": true,
     "on_mousedown": null,
     "on_mousemove": null,
     "clear_hover": null,
@@ -274,6 +285,7 @@ _register_widget of ["vbox", {
 _register_widget of ["toolbar", {
     "render": _render_toolbar,
     "hit_test": _hit_test_container,
+    "hit_path": true,
     "on_mousedown": null,
     "on_mousemove": null,
     "clear_hover": null,
@@ -298,6 +310,7 @@ _register_widget of ["statusbar", {
 _register_widget of ["scroll_panel", {
     "render": _render_scroll_panel,
     "hit_test": _hit_test_scroll_panel,
+    "hit_path": true,
     "on_mousedown": _mousedown_scroll_panel,
     "on_mousemove": null,
     "clear_hover": null,

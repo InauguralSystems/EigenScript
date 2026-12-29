@@ -22,8 +22,7 @@ load_file of "lib/keys.eigs"
 #     terminating mouseup. Branch on ev.type.
 #   - on_wheel(w, ev): set the field on any widget to consume wheel
 #     input under the cursor (ev.x/ev.y are the scroll deltas;
-#     ev.mx/ev.my the pointer position, #822) before the scroll_panel
-#     walk sees it.
+#     ev.mx/ev.my the pointer position, #822) before scrolling.
 #   - registry "on_drag" entry: per-type drag handler `fn(w, ev)` used
 #     by the built-in draggable types; a registered custom type may
 #     provide its own instead of on_mouse.
@@ -296,21 +295,44 @@ define _render_tooltip() as:
 
 # Hit testing — registry-driven ui_dispatch
 
-define _hit_test(widget, ox, oy, mx, my) as:
+# A wheel needs the scrollable ancestors of the hit, innermost first.
+# Collect them on the way back from the same hit test that chooses the
+# raw event recipient. Only recursive handlers opt into the extra argument.
+define _hit_test(widget, ox, oy, mx, my, wheel_path is null) as:
     if widget.visible != null and not widget.visible:
         return null
-    ax is ox + widget.x
-    ay is oy + widget.y
-    entry is _widget_registry[widget.type]
+    local ax is ox + widget.x
+    local ay is oy + widget.y
+    local entry is _widget_registry[widget.type]
     if entry == null:
         return null
-    # Custom hit_test (for containers, dropdowns, etc.)
-    if entry.hit_test != null:
-        return entry.hit_test of [widget, ax, ay, mx, my]
-    # Default: simple bounds check
-    if _point_in_rect of [mx, my, ax, ay, widget.w, widget.h]:
-        return widget
-    return null
+    # Match the ancestor clips in _draw_widget. Unclipped widgets such as
+    # a floating menu compute their own hit area, even when disabled.
+    if wheel_path != null and (entry.clip == null or entry.clip):
+        if not (_point_in_rect of [mx, my, ax, ay, widget.w, widget.h]):
+            return null
+    local disabled is wheel_path != null and widget.enabled != null and not widget.enabled
+    if disabled:
+        # Keep the actual hit geometry but discard targets in this subtree.
+        wheel_path is []
+    local hit is null
+    if wheel_path != null and entry.hit_path:
+        hit is entry.hit_test of [widget, ax, ay, mx, my, wheel_path]
+    elif entry.hit_test != null:
+        hit is entry.hit_test of [widget, ax, ay, mx, my]
+    elif wheel_path != null and entry.container:
+        # A registered container can rely on ordinary child traversal.
+        hit is _hit_test_container of [widget, ax, ay, mx, my, wheel_path]
+        if hit == null and entry.scroll != null:
+            hit is widget
+    elif _point_in_rect of [mx, my, ax, ay, widget.w, widget.h]:
+        hit is widget
+    if wheel_path != null and hit != null:
+        if disabled:
+            return widget
+        if entry.scroll != null:
+            append of [wheel_path, {"widget": widget, "ox": ox, "oy": oy}]
+    return hit
 
 # Clear hover — registry-driven
 
@@ -380,44 +402,6 @@ define _scroll_panels(widget, dx, dy) as:
             _scroll_panels of [widget.panel_a, dx, dy]
         if widget.panel_b != null:
             _scroll_panels of [widget.panel_b, dx, dy]
-
-# Find scrollable at point — registry-driven
-
-define _find_scrollable_at(widget, ox, oy, mx, my) as:
-    if widget.visible != null and not widget.visible:
-        return null
-    ax is ox + widget.x
-    ay is oy + widget.y
-    # Recurse into containers depth-first (children on top)
-    if _is_container of widget.type:
-        i is (len of widget.children) - 1
-        loop while i >= 0:
-            hit is _find_scrollable_at of [widget.children[i], ax, ay, mx, my]
-            if hit != null:
-                return hit
-            i is i - 1
-    if widget.type == "tabs":
-        if widget.active < (len of widget.tab_panels):
-            if widget.tab_panels[widget.active] != null:
-                hit is _find_scrollable_at of [widget.tab_panels[widget.active], ax, ay + 28, mx, my]
-                if hit != null:
-                    return hit
-    if widget.type == "splitter":
-        if widget.panel_a != null:
-            hit is _find_scrollable_at of [widget.panel_a, ax, ay, mx, my]
-            if hit != null:
-                return hit
-        if widget.panel_b != null:
-            sp is floor of widget.split_pos
-            hit is _find_scrollable_at of [widget.panel_b, ax + sp + widget.bar_width, ay, mx, my]
-            if hit != null:
-                return hit
-    # Check if this widget is scrollable and the point is inside it
-    entry is _widget_registry[widget.type]
-    if entry != null and entry.scroll != null:
-        if _point_in_rect of [mx, my, ax, ay, widget.w, widget.h]:
-            return widget
-    return null
 
 # DnD render overlay
 
@@ -890,10 +874,7 @@ define ui_dispatch(root, ev) as:
             return null
         return null
 
-    # Scroll wheel — a widget under the cursor exposing on_wheel gets
-    # first crack at the raw event (#569: ev.x/ev.y are the scroll
-    # deltas; #822: ev.mx/ev.my the pointer; shift/ctrl/alt ride
-    # along); otherwise the scrollable walk handles it as before.
+    # The hit widget's on_wheel consumes the raw event (#569).
     if ev.type == "wheel":
         # #822: a wheel event from gfx_poll carries the pointer as
         # ev.mx/ev.my. Prefer it over the tracked position — which is
@@ -904,15 +885,30 @@ define ui_dispatch(root, ev) as:
             _ui.last_mouse_x is ev.mx
         if ev.my != null:
             _ui.last_mouse_y is ev.my
-        local whit is _hit_test of [root, 0, 0, _ui.last_mouse_x, _ui.last_mouse_y]
-        if whit != null and whit.on_wheel != null:
+        local wheel_path is []
+        local whit is _find_open_popup_at of [root, _ui.last_mouse_x, _ui.last_mouse_y, true]
+        if whit == null:
+            whit is _hit_test of [root, 0, 0, _ui.last_mouse_x, _ui.last_mouse_y, wheel_path]
+        if whit != null and whit.on_wheel != null and (whit.enabled == null or whit.enabled):
             whit.on_wheel of [whit, ev]
             return null
-        scroll_target is _find_scrollable_at of [root, 0, 0, _ui.last_mouse_x, _ui.last_mouse_y]
-        if scroll_target != null:
-            _scroll_panels of [scroll_target, ev.x * -20, ev.y * -20]
-        else:
-            _scroll_panels of [root, ev.x * -20, ev.y * -20]
+
+        # SDL x points right and y points up. Let each widget apply its
+        # own limits. If it cannot move, try only its ancestors (#3359).
+        for target in wheel_path:
+            local scroller is target.widget
+            local old_x is scroller.scroll_x
+            local old_y is scroller.scroll_y
+            _scroll_panels of [scroller, ev.x * 20, ev.y * -20]
+            # A custom handler without public offsets owns its own state.
+            if old_x == null and old_y == null:
+                break
+            if scroller.scroll_x != old_x or scroller.scroll_y != old_y:
+                # The next event can arrive before another frame. Refresh
+                # only the subtree whose children changed position.
+                if scroller.type == "scroll_panel":
+                    _layout of [scroller, target.ox, target.oy, not (same_object of [scroller, root]), true]
+                break
         return null
 
     return null

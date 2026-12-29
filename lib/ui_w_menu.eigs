@@ -393,12 +393,12 @@ define _hit_test_dropdown(widget, ax, ay, mx, my) as:
         return widget
     return null
 
-define _hit_test_tabs(widget, ax, ay, mx, my) as:
+define _hit_test_tabs(widget, ax, ay, mx, my, wheel_path is null) as:
     tab_h is 28
     if widget.active < (len of widget.tab_panels):
         tp is widget.tab_panels[widget.active]
         if tp != null:
-            hit is _hit_test of [tp, ax, ay + tab_h, mx, my]
+            hit is _hit_test of [tp, ax, ay + tab_h, mx, my, wheel_path]
             if hit != null:
                 return hit
     # Tab bar hit — return the tabs widget itself
@@ -600,7 +600,7 @@ define _close_menu_bars(widget, keep) as:
 # and lets a later sibling win, which would hand a click that visually
 # landed on the menu to whatever the menu is covering.
 
-define _find_open_popup_at(widget, mx, my) as:
+define _find_open_popup_at(widget, mx, my, for_wheel is false) as:
     if widget.visible != null and not widget.visible:
         return null
     if widget.type == "menu_bar":
@@ -625,31 +625,30 @@ define _find_open_popup_at(widget, mx, my) as:
             if _point_in_rect of [mx, my, cr[0], cr[1], cr[2], cr[3]]:
                 return widget
         return null
+    local popup is null
     if _is_container of widget.type:
         for i in range of (len of widget.children):
-            r is _find_open_popup_at of [widget.children[i], mx, my]
-            if r != null:
-                return r
-    if widget.type == "tabs":
+            popup is _find_open_popup_at of [widget.children[i], mx, my, for_wheel]
+            if popup != null:
+                break
+    elif widget.type == "tabs":
         # ACTIVE panel only — render and _hit_test both show just that one,
         # so an overlay from a hidden tab would be a popup with nothing
         # behind it (#859).
         if widget.active < (len of widget.tab_panels):
-            tp is widget.tab_panels[widget.active]
+            local tp is widget.tab_panels[widget.active]
             if tp != null:
-                r is _find_open_popup_at of [tp, mx, my]
-                if r != null:
-                    return r
-    if widget.type == "splitter":
+                popup is _find_open_popup_at of [tp, mx, my, for_wheel]
+    elif widget.type == "splitter":
         if widget.panel_a != null:
-            r is _find_open_popup_at of [widget.panel_a, mx, my]
-            if r != null:
-                return r
-        if widget.panel_b != null:
-            r is _find_open_popup_at of [widget.panel_b, mx, my]
-            if r != null:
-                return r
-    return null
+            popup is _find_open_popup_at of [widget.panel_a, mx, my, for_wheel]
+        if popup == null and widget.panel_b != null:
+            popup is _find_open_popup_at of [widget.panel_b, mx, my, for_wheel]
+    # The popup still covers the tree when its parent is disabled. Return
+    # the disabled owner so the wheel cannot reach either callback.
+    if for_wheel and popup != null and widget.enabled != null and not widget.enabled:
+        return widget
+    return popup
 
 define _render_popups(widget) as:
     if widget.visible != null and not widget.visible:
@@ -745,6 +744,7 @@ _register_widget of ["radio_group", {
 _register_widget of ["tabs", {
     "render": _render_tabs,
     "hit_test": _hit_test_tabs,
+    "hit_path": true,
     "on_mousedown": _mousedown_tabs,
     "on_mousemove": _mousemove_tabs,
     "clear_hover": _clear_hover_tabs,

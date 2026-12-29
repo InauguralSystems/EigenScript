@@ -1316,7 +1316,7 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   `gap`. Set **`auto_size`** to false to own the box yourself — a fixed-width
   slot for changing text, a padded caption, or a label used as a plain
   sized rect (an invisible full-window click-catcher backing an overlay,
-  since containers are hit-transparent where no child sits). The
+  since containers pass clicks through where no child sits). The
   constructor measures once either way, so a `null` size never reaches
   the layout engine. **Overflow is defined (#823, #1683)**: text wider
   than the label's OWN box (an app-owned box, or one a dock stamped)
@@ -1439,7 +1439,15 @@ mousedown handler claims the pointer with `claim_drag of w` — every
 drag mousemove plus the terminating mouseup (branch on `ev.type`;
 `release_drag of null` abandons a capture early). Setting `on_wheel`
 (`fn(w, ev)`, `ev.x`/`ev.y` are scroll deltas) on any widget consumes
-wheel input under the cursor before the `scroll_panel` walk sees it.
+the raw wheel event under the cursor. Otherwise, a positive horizontal
+step scrolls 20 pixels right and a positive vertical step scrolls 20 pixels
+up. If the innermost widget cannot move in that direction, its enclosing
+`scroll_panel` gets a turn. Routing stops as soon as one widget moves.
+A wheel over empty space leaves every scroll position unchanged.
+A container with a painted background covers lower siblings even between
+its children. Disabled widgets and their popups still cover the controls
+underneath, but cannot take the wheel.
+
 Wheel events from `gfx_poll` also carry the pointer position as
 `ev.mx`/`ev.my` (#822), so a widget can zoom about the cursor without
 shadowing `mousemove`; `ui_dispatch` prefers them for its own hit test and
@@ -2883,7 +2891,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_render_radio_group(widget, ax, ay)` | Internal: Emits widget-specific primitive geometry and colors; an item label whose ink runs past the group's edge (`_text_edge_room`) ends in an ellipsis or is not drawn (#1714). |
 | `_render_tabs(widget, ax, ay)` | Internal: Emits widget-specific primitive geometry and colors; a tab name whose ink runs past the widget's edge (`_text_edge_room`) ends in an ellipsis or is not drawn (#1714). |
 | `_hit_test_dropdown(widget, ax, ay, mx, my)` | Internal: Returns this widget for its specified hit rectangle, otherwise null; overlays are handled separately where applicable. |
-| `_hit_test_tabs(widget, ax, ay, mx, my)` | Internal: Returns this widget for its specified hit rectangle, otherwise null; overlays are handled separately where applicable. |
+| `_hit_test_tabs(widget, ax, ay, mx, my, wheel_path?)` | Internal: Returns this widget for its specified hit rectangle, otherwise null; overlays are handled separately where applicable. |
 | `_hit_test_menu(widget, ax, ay, mx, my)` | Internal: Returns this widget for its specified hit rectangle, otherwise null; overlays are handled separately where applicable. |
 | `_dropdown_item_at(widget, my)` | Internal: Returns the 24px popup row from absolute y, or -1. |
 | `_mousemove_dropdown(hit, root, mx, my)` | Internal: Updates the widget hover row/title/segment from actual absolute pointer coordinates. |
@@ -2903,7 +2911,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_close_dropdowns(widget)` | Internal: Recursively closes dropdown and combobox leaves. |
 | `_close_dropdowns_except(widget, keep)` | Internal: Recursively closes lists except the matching target id. |
 | `_close_menu_bars(widget, keep)` | Internal: Recursively closes bars except the matching target id. |
-| `_find_open_popup_at(widget, mx, my)` | Internal: Returns the visible overlay widget under absolute pointer coordinates. |
+| `_find_open_popup_at(widget, mx, my, for_wheel?)` | Internal. Returns the overlay at the pointer. For wheel input, a disabled ancestor stands in for its popup to block callbacks. |
 | `_render_popups(widget)` | Internal: Emits widget-specific primitive geometry and colors; popup renderers honor open/visible state. |
 | `_close_menus(widget)` | Internal: Recursively hides popup menu leaves. |
 
@@ -2919,7 +2927,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_render_color_picker(widget, ax, ay)` | Internal: Draws SV/hue gradients, cursor marks and the actual RGB preview; an RGB readout whose ink runs past the widget's edge (`_text_edge_room`) ends in an ellipsis (#1714). |
 | `_mousedown_color_picker(hit, root, mx, my, ev)` | Internal: Selects the SV or hue drag region and calls the change callback. |
 | `_drag_color_picker(w, ev)` | Internal: Clamps dragged HSV coordinates, recomputes RGB and calls the callback. |
-| `_hit_test_dialog(widget, ax, ay, mx, my)` | Internal: Hit-tests children topmost-first, then visible dialog chrome. |
+| `_hit_test_dialog(widget, ax, ay, mx, my, wheel_path?)` | Internal: Hit-tests children topmost-first, then visible dialog chrome. |
 | `_mousedown_dialog(hit, root, mx, my, ev)` | Internal: Hides a dialog after a valid button click and reports its index. |
 | `_mousemove_dialog(hit, root, mx, my)` | Internal: Sets hovered button from the shared button geometry. |
 | `_clear_hover_dialog(widget)` | Internal: Clears the hovered button sentinel. |
@@ -2964,7 +2972,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_piano_note_at(widget, rel_x, rel_y)` | Internal: Checks black-key overlap before mapping white-key pitch. |
 | `_render_splitter(widget, ax, ay)` | Internal: Renders clipped panes and the divider bar. |
 | `_render_piano_kb(widget, ax, ay)` | Internal: Renders white keys, black overlays and octave labels. |
-| `_hit_test_splitter(widget, ax, ay, mx, my)` | Internal: Returns divider or child hit, otherwise null. |
+| `_hit_test_splitter(widget, ax, ay, mx, my, wheel_path?)` | Internal: Returns divider or child hit, otherwise null. |
 | `_mousemove_piano_kb(hit, root, mx, my)` | Internal: Updates hovered note using absolute pointer coordinates. |
 | `_mousedown_splitter(hit, root, mx, my, ev)` | Internal: Starts divider drag and records its absolute origin. |
 | `_drag_splitter(w, ev)` | Internal: Clamps split position and invokes resize callback. |
@@ -2985,8 +2993,8 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_render_toolbar(widget, ax, ay)` | Internal: Renders toolbar strip then children. |
 | `_render_statusbar(widget, ax, ay)` | Internal: Renders fixed/flexible text sections and separators; section text whose ink runs past the bar's edge (`_text_edge_room`) ends in an ellipsis or is not drawn (#1714). |
 | `_render_scroll_panel(widget, ax, ay)` | Internal: Clips scrolled children and draws proportional scroll thumbs. |
-| `_hit_test_container(widget, ax, ay, mx, my)` | Internal: Hit-tests children in reverse paint order. |
-| `_hit_test_scroll_panel(widget, ax, ay, mx, my)` | Internal: Returns scrollbar, scrolled child or container within bounds. |
+| `_hit_test_container(widget, ax, ay, mx, my, wheel_path?)` | Internal: Hit-tests children in reverse paint order. |
+| `_hit_test_scroll_panel(widget, ax, ay, mx, my, wheel_path?)` | Internal: Returns scrollbar, scrolled child or container within bounds. |
 | `_mousedown_scroll_panel(hit, root, mx, my, ev)` | Internal: Maps scrollbar click fraction to clamped scroll offset. |
 | `_scroll_scroll_panel(widget, dx, dy)` | Internal: Adds deltas and clamps both offsets to content extents. |
 
@@ -3002,7 +3010,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_render_dock(widget, ax, ay)` | Internal: Draws region chrome, theme-scale titles using `_text_ellipsize` for overflow (a bar with no room for the ellipsis beside the collapse marker shows the marker alone, and one narrower than the marker shows no title text; a bar with no room in its region is not drawn), clipped hosted content, handles and borders. |
 | `_dock_in(r, mx, my)` | Internal: Checks a finite rectangle, returning false for null. |
 | `_dock_in_handle(r, mx, my, horiz)` | Internal: Checks thin handle bounds with axis-specific three-pixel hit slop. |
-| `_hit_test_dock(widget, ax, ay, mx, my)` | Internal: Routes handles/titles to the dock and bodies to hosted widgets; a title with a null rect is not hit. |
+| `_hit_test_dock(widget, ax, ay, mx, my, wheel_path?)` | Internal: Routes handles/titles to the dock and bodies to hosted widgets; a title with a null rect is not hit. |
 | `_mousedown_dock(hit, root, mx, my, ev)` | Internal: Claims a region drag or toggles a title, honoring interactive state. |
 | `_drag_dock(w, ev)` | Internal: Resizes the held region with minimum-region and minimum-center constraints. |
 | `_clear_pressed_dock(widget)` | Internal: Clears the active drag region. |
@@ -3169,12 +3177,11 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_text_fractional_edge_room(x, own, edge, text, scale)` | Internal. Selects a width budget for a fractional bitmap scale by checking the ink of the text that would actually be drawn, including a possible ellipsis, against the clip edge. |
 | `_text_edge_room(x, own, edge, text, scale)` | Internal. Returns the room for text drawn at `x`, using its ink to test the clip edge and its advance to respect the slot width `own` when supplied. |
 | `_text_centred_room(cw, left, right, text, scale)` | Internal. Computes the room for text centred on a span of width `cw`, allowing the full string when its ink fits between the left and right clip edges at its drawing position. |
-| `_find_scrollable_at(widget, ox, oy, mx, my)` | Internal: find the deepest visible registered scroll target containing the pointer. |
 | `_find_visible_dialog(widget)` | Internal: recursively locate the first visible dialog in a widget tree. |
 | `_focus_next(root, reverse)` | Internal: rebuild the visible focus order and move forward or backward with wraparound. |
 | `_handle_focus_key(root, ev)` | Internal: consume supported focus navigation and activation keys, updating the selected control. |
 | `_has_open_popup(widget)` | Internal: report whether a dropdown, combobox or menu bar currently exposes its popup. |
-| `_hit_test(widget, ox, oy, mx, my)` | Internal: resolve the visible widget under a point through the widget registry. |
+| `_hit_test(widget, ox, oy, mx, my, wheel_path?)` | Internal. Resolves a pointer hit. For wheel input, `wheel_path` collects enabled scroll targets and parent origins from the hit outward. Containers without a hit handler use ordinary child traversal. |
 | `_is_container(t)` | Internal: read the authoritative registered container flag, including custom widget types. |
 | `_is_focusable(widget)` | Internal: require a registered focusable type and an enabled, visible widget. |
 | `_measure_widget(widget)` | Internal: measure the intrinsic size of an auto-sized label or grid. |
@@ -3182,7 +3189,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_layout_box(widget, horizontal)` | Internal: arrange horizontal or vertical children using padding, gaps, alignment and flex. |
 | `_layout_toolbar(widget)` | Internal: place toolbar children left to right and center them vertically. |
 | `_match_hotkey(ev)` | Internal: invoke the first registered callback matching the event key and exact modifiers. |
-| `_register_widget(type_name, opts)` | Internal: install a widget type's rendering, event and container options in the registry. |
+| `_register_widget(type_name, opts)` | Internal. Installs the widget type's rendering and input handlers. Hit handlers take five arguments by default. Recursive handlers can set `opts.hit_path` to true and forward an optional sixth argument to `_hit_test` when visiting children. |
 | `_remove_tween(widget, field)` | Internal: remove an active tween for one widget id and field while retaining other fields. |
 | `_render_button(widget, ax, ay)` | Internal: draw themed or custom fill, enabled feedback and the label through `_draw_button_label`. |
 | `_draw_button_label(widget, ax, ay, tc)` | Internal: ellipsize the label to the button width less 4px and centre the string drawn, less its trailing spaces (`_text_centre_width`), not the whole label; a button too narrow for `...` draws no label (#1714). |
@@ -3192,7 +3199,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_render_toggle(widget, ax, ay)` | Internal: paint the pill background and position its thumb according to the current value. |
 | `_render_toggle_button(widget, ax, ay)` | Internal: draw the active or inactive button palette and the label through `_draw_button_label`. |
 | `_render_tooltip()` | Internal: paint a delayed tooltip near its pointer, clamped to window bounds. |
-| `_scroll_panels(widget, dx, dy)` | Internal: route scroll deltas to registered handlers or recurse through nested containers. |
+| `_scroll_panels(widget, dx, dy)` | Internal. Routes deltas to registered handlers or recurses through containers. Wheel dispatch calls a handler on the hit path and tries its parent only if the widget exposes `scroll_x` or `scroll_y` and neither changes. A handler with private offsets consumes the event. |
 | `_sync_focus_to(widget)` | Internal: set the focused widget and locate its index in the current focus list. |
 | `_tween_get(widget, field)` | Internal: read one supported numeric widget field for animation interpolation. |
 | `_tween_set(widget, field, val)` | Internal: write one supported numeric widget field during an animation update. |

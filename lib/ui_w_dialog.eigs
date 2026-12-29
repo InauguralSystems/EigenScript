@@ -320,12 +320,12 @@ define _drag_color_picker(w, ev) as:
 # it modal: a click on its chrome lands on the dialog rather than
 # reaching the tree behind it.
 
-define _hit_test_dialog(widget, ax, ay, mx, my) as:
+define _hit_test_dialog(widget, ax, ay, mx, my, wheel_path is null) as:
     if widget.visible != null and not widget.visible:
         return null
     i is (len of widget.children) - 1
     loop while i >= 0:
-        hit is _hit_test of [widget.children[i], ax, ay, mx, my]
+        hit is _hit_test of [widget.children[i], ax, ay, mx, my, wheel_path]
         if hit != null:
             return hit
         i is i - 1
@@ -357,6 +357,7 @@ _register_widget of ["dialog", {
     "clip": false,
     "render": _render_dialog,
     "hit_test": _hit_test_dialog,
+    "hit_path": true,
     "on_mousedown": _mousedown_dialog,
     "on_mousemove": _mousemove_dialog,
     "clear_hover": _clear_hover_dialog,
