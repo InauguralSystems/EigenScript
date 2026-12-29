@@ -1,0 +1,144 @@
+# #3404 — drive the real app_loop with input waiting before its first frame.
+load_file of "lib/test.eigs"
+
+# No window or clock. Null metric probes select ui_draw's bitmap metrics.
+define _ignore_draw(_args) as:
+    return null
+
+gfx_clear is _ignore_draw
+gfx_rect is _ignore_draw
+gfx_rrect is _ignore_draw
+gfx_line is _ignore_draw
+gfx_point is _ignore_draw
+gfx_circle is _ignore_draw
+gfx_text is _ignore_draw
+gfx_clip is _ignore_draw
+gfx_delay is _ignore_draw
+gfx_text_width is _ignore_draw
+gfx_text_ink is _ignore_draw
+gfx_ticks is (_args) => 1000
+
+_batch is {"events": [], "frames": 0}
+
+define gfx_poll(_args) as:
+    if (len of _batch.events) == 0:
+        throw of "app_loop polled past the end of the queued frame"
+    local event is _batch.events[0]
+    list_remove_at of [_batch.events, 0]
+    return event
+
+define gfx_present(_args) as:
+    _batch.frames += 1
+
+load_file of "lib/ui.eigs"
+
+define _play(root, events, on_key) as:
+    # Each first click starts without capture, focus or a previous click.
+    local saved is {}
+    for field in keys of _ui:
+        saved[field] is _ui[field]
+    _ui.modal_stack is []
+    _batch.frames is 0
+    _batch.events is events
+    append of [events, {"type": "quit"}]
+    append of [events, null]
+    app_loop of [root, on_key, null]
+    assert_eq of [[len of events, _batch.frames], [0, 1], root.id + " drains one batch in one frame"]
+    for field in keys of saved:
+        _ui[field] is saved[field]
+
+define _press(entry, widget, x, y) as:
+    local root is panel of [widget.type + "-root", 0, 0, 500, 240]
+    local parent is panel of ["offset", 10, 20, 480, 200]
+    add_child of [root, parent]
+    add_child of [parent, widget]
+    # Even a single click with no visible effect (editable_label) must
+    # reach its real handler once, with the parent's offset already applied.
+    local handler is entry.on_mousedown
+    local calls is []
+    define record_press(hit, owner, mx, my, ev) as:
+        append of [calls, [hit.id, hit._ax, hit._ay, _batch.frames]]
+        handler of [hit, owner, mx, my, ev]
+
+    entry.on_mousedown is record_press
+    _play of [root, [{"type": "mousedown", "x": x + 10, "y": y + 20, "button": 1}], null]
+    entry.on_mousedown is handler
+    assert_eq of [calls, [[widget.id, 10, 20, 0]], widget.type + " receives the queued press before the first presentation"]
+
+define _test_registry() as:
+    local level is slider of ["level", 0, 0, 100, 0, 100, 0, null]
+    local choice is radio_group of ["choice", 0, 0, ["A", "B"], 1, null]
+    local scroll is scroll_panel of ["scroll", 0, 0, 100, 60]
+    scroll.content_h is 120
+    local popup is menu of ["popup", ["Open"], null]
+    show_menu of [popup, 0, 0]
+    local box is dialog of ["box", 200, 100, "Confirm", "", ["OK"], null]
+    box.visible is true
+    local tools is dock of ["tools", 0, 0, 360, 120]
+    dock_add of [tools, "west", dock_panel of ["Files", panel of ["files", 0, 0, 100, 60]]]
+
+    # Widget and local click coordinates. Exercise the divider, scroll
+    # track, dialog button and other targets with nontrivial hit tests.
+    local cases is [
+        [level, 50, 10], [choice, 8, 8], [scroll, 96, 30], [popup, 8, 8], [box, 180, 70], [tools, 8, 8],
+        [button of ["b", 0, 0, 80, 24, "OK", null], 8, 8],
+        [toggle_button of ["tb", 0, 0, 80, 24, "Mute", null], 8, 8],
+        [checkbox of ["check", 0, 0, "Loop", false, null], 8, 8],
+        [toggle of ["toggle", 0, 0, false, null], 8, 8],
+        [text_input of ["name", 0, 0, 100, "Bob", null], 8, 8],
+        [editable_label of ["title", 0, 0, "Title", null], 8, 8],
+        [spinbox of ["spin", 0, 0, 100, 0, 10, 5, 1, null], 90, 8],
+        [combobox of ["combo", 0, 0, 100, ["A"], null], 8, 8],
+        [vslider of ["v", 0, 0, 100, 0, 100, 0, null], 8, 50],
+        [knob of ["knob", 0, 0, 32, 0, 10, 5, null], 16, 16],
+        [scrollbar of ["bar", 0, 0, 100, false, null], 50, 6],
+        [dropdown of ["drop", 0, 0, 100, ["A"], 0, null], 8, 8],
+        [menu_bar of ["menus", 0, 0, 180, [{"title": "File", "items": ["Open"]}]], 8, 8],
+        [tabs of ["tabs", 0, 0, 160, 80, ["A", "B"], null], 44, 8],
+        [table of ["table", 0, 0, 120, 80, [{"name": "Name", "width": 100}], null], 8, 8],
+        [tree of ["tree", 0, 0, 120, 80, [{"id": "a", "text": "A"}], null], 40, 8],
+        [item_list of ["list", 0, 0, 120, 80, ["A"], null], 8, 8],
+        [grid of ["grid", 0, 0, 2, 2, 20, 20, null], 8, 8],
+        [hex_view of ["hex", 0, 0, 420, 80, (addr) => addr, 16], 40, 8],
+        [color_picker of ["color", 0, 0, null], 75, 60],
+        [splitter of ["split", 0, 0, 160, 80, 80, null], 82, 8],
+        [piano_keyboard of ["keys", 0, 0, 1, null], 8, 60],
+        [chart of ["chart", 0, 0, 200, 120], 80, 40],
+        [bar_chart of ["bars", 0, 0, 120, 80, ["A"], [1], null], 40, 20],
+        [canvas of ["canvas", 0, 0, 100, 80, null, null], 8, 8],
+        [waveform_view of ["wave", 0, 0, 120, 80], 40, 8],
+        [timeline of ["time", 0, 0, 200, 80], 90, 8]
+    ]
+    local by_type is {}
+    for sample in cases:
+        by_type[sample[0].type] is sample
+    local tested is 0
+    for kind in keys of _widget_registry:
+        local entry is _widget_registry[kind]
+        if entry.on_mousedown != null:
+            local row is by_type[kind]
+            if row == null:
+                throw of ("missing first-click case for " + kind)
+            _press of [entry, row[0], row[1], row[2]]
+            tested += 1
+    assert_eq of [tested, len of cases, "every fixture has a registered mouse-down handler"]
+    assert_eq of [level.value, 50, "the queued slider click sets the midpoint"]
+    assert_eq of [choice.selected, 0, "the queued radio click selects A"]
+    assert_eq of [scroll.scroll_y, 30, "the queued press scrolls to the middle"]
+
+define _test_modal() as:
+    local root is panel of ["modal-root", 0, 0, 400, 240]
+    local dlg is dialog of ["settings", 200, 120, "Settings", "", ["OK"], null]
+    local volume is slider of ["volume", 10, 40, 100, 0, 100, 0, null]
+    add_child of [dlg, volume]
+    define open_settings(ev) as:
+        if ev.key == "s":
+            push_modal of [dlg, root.w, root.h]
+
+    # The centered dialog starts at (100, 60). No frame separates these events.
+    _play of [root, [{"type": "keydown", "key": "s"}, {"type": "mousedown", "x": 160, "y": 108, "button": 1}], open_settings]
+    assert_eq of [volume.value, 50, "a dialog opened by the preceding key receives the queued click"]
+
+_test_registry of []
+_test_modal of []
+test_summary of null
