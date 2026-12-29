@@ -1,0 +1,1 @@
+- The CLI now overwrites every `EIGS_HASH_KEY` value when a launcher supplies the variable more than once, so a child cannot read a leftover copy from the CLI's initial environment (#3198).

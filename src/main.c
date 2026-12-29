@@ -332,13 +332,18 @@ int main(int argc, char **argv) {
         fprintf(stderr, "%s\n", hash_error);
         return 1;
     }
-    /* The pin is parsed into the process key above. Overwrite its bytes
-     * in place first: unsetenv only unlinks the entry, and the original
-     * string stays readable to a child through /proc/<ppid>/environ.
-     * Then drop it, so the script cannot read it (env_get) and a child
-     * process draws its own random key instead of inheriting the pin. */
-    if (hash_pin)
-        for (volatile char *p = hash_pin; *p; p++) *p = '0';
+    /* getenv returns one pin, but execve can supply several (#3198).
+     * Overwrite every value in place before unsetenv unlinks the entries:
+     * a child can still read the original bytes via /proc/<ppid>/environ. */
+    if (hash_pin) {
+        extern char **environ;
+        static const char prefix[] = "EIGS_HASH_KEY=";
+        const size_t len = sizeof prefix - 1;
+        for (char **entry = environ; *entry; entry++) {
+            if (strncmp(*entry, prefix, len) != 0) continue;
+            for (volatile char *p = *entry + len; *p; p++) *p = '0';
+        }
+    }
     unsetenv("EIGS_HASH_KEY");
     if (eigs_hash_key_ensure() != 0) {
         fprintf(stderr, "eigenscript: cannot initialize hashing: no entropy from /dev/urandom\n");

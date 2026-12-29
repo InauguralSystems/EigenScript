@@ -34,6 +34,8 @@ TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 SRC_DIR="$(cd "$TESTS_DIR/.." && pwd)/src"
 EIGS="${EIGS:-$SRC_DIR/eigenscript}"
 CC="${CC:-cc}"
+WERROR_FLAGS_FILE="$TESTS_DIR/../tools/werror_flags.txt"
+. "$TESTS_DIR/../tools/read_werror_flags.sh" || exit 1
 PASS=0
 FAIL=0
 ok()   { echo "  PASS: $1"; PASS=$((PASS + 1)); }
@@ -96,13 +98,47 @@ fi
 # unsetenv alone leaves the original bytes in the process's starting
 # environment, which a child can read back through /proc/<ppid>/environ.
 if [ -r /proc/self/environ ]; then
-    printf 'r is exec_capture of ["sh", "-c", "tr \\"\\\\0\\" \\"\\\\n\\" < /proc/$PPID/environ"]\nprint of (r[1])\n' > "$WORK/proc_env.eigs"
+    printf 'r is exec_capture of ["sh", "-c", "tr \\"\\\\0\\" \\"\\\\n\\" < /proc/$PPID/environ"]\nprint of (r[1])\nexit of (r[0])\n' > "$WORK/proc_env.eigs"
     procenv=$(EIGS_HASH_KEY="$fixed" "$EIGS" "$WORK/proc_env.eigs" 2>&1); procenv_rc=$?
     if [ "$(lsan_classify_name "$procenv")" = none ] && [ "$procenv_rc" = 0 ] &&
        printf '%s' "$procenv" | grep -q '^PATH=' && ! printf '%s' "$procenv" | grep -qF "$fixed"; then
         ok "pinned key is not readable from the parent's /proc environ"
     else
         fail "pinned key readable from /proc environ" "rc=$procenv_rc"
+    fi
+
+    # #3198: use execve to pass duplicate names through to the CLI.
+    # A similarly named entry between the pins must survive unchanged.
+    cat > "$WORK/duplicate_pin.c" <<'EOF'
+#include <unistd.h>
+int main(int argc, char **argv) {
+    char *envp[] = {
+        "EIGS_HASH_KEY=0123456789abcdef0011223344556677",
+        "EIGS_HASH_KEY_EXTRA=kept",
+        "EIGS_HASH_KEY=fedcba9876543210fedcba9876543210",
+        "PATH=/usr/bin:/bin",
+        NULL
+    };
+    if (argc != 3) return 1;
+    execve(argv[1], argv + 1, envp);
+    return 127;
+}
+EOF
+    # shellcheck disable=SC2086  # WERROR_FLAGS is a flag list
+    if ! "$CC" $WERROR_FLAGS -o "$WORK/duplicate_pin" "$WORK/duplicate_pin.c" 2> "$WORK/cc.err"; then
+        fail "build duplicate_pin" "$(cat "$WORK/cc.err")"
+        finish
+    fi
+    # execve needs a path even if EIGS is a bare command name.
+    cli=$(command -v -- "$EIGS") || { fail "locate CLI"; finish; }
+    procenv=$("$WORK/duplicate_pin" "$cli" "$WORK/proc_env.eigs" 2>&1); procenv_rc=$?
+    cleared=EIGS_HASH_KEY=00000000000000000000000000000000
+    expected=$(printf '%s\n' "$cleared" EIGS_HASH_KEY_EXTRA=kept "$cleared" PATH=/usr/bin:/bin)
+    if [ "$(lsan_classify_name "$procenv")" = none ] && [ "$procenv_rc" = 0 ] &&
+       [ "$procenv" = "$expected" ]; then
+        ok "CLI overwrites both copies of a duplicate hash pin"
+    else
+        fail "duplicate hash pin cleanup" "rc=$procenv_rc"
     fi
 else
     echo "  SKIP: /proc environ read-back (no /proc on this platform)"
