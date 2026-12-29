@@ -797,19 +797,32 @@ define ui_dispatch(root, ev) as:
         # Universal disabled check
         if hit.enabled != null and not hit.enabled:
             return null
+        # Both buttons focus the target before any callback (#3403).
+        _sync_focus_to of hit
         # Right-click context menu
         btn is 1
         if ev.button != null:
             btn is ev.button
         if btn == 3:
+            # handle_key checks focused_input before keyboard navigation.
+            # Transfer that focus without activating a button or starting a drag.
+            if _is_focusable of hit:
+                if hit.type == "text_input":
+                    _mousedown_text_input of [hit, root, mx, my, ev]
+                elif hit.type == "editable_label" and hit.editing:
+                    # Resume the edit in place. _start_editing would commit it
+                    # and move the caret to the end.
+                    _unfocus_all of root
+                    _ui.focused_input is hit
+                elif _ui.focused_input != null:
+                    _unfocus_all of root
+                    _ui.focused_input is null
             _close_menus of root
             if hit.context_menu != null:
                 show_menu of [hit.context_menu, mx, my]
             elif hit.on_right_click != null:
                 hit.on_right_click of [hit, mx, my]
             return null
-        # Sync focus to clicked widget
-        _sync_focus_to of hit
         # Double-click detection. A widget showing a popup is exempt
         # (#577, #565): the popup extends the widget's bounds, so the
         # click that opens it and the click that picks an item report the
