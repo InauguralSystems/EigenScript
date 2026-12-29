@@ -78,12 +78,23 @@ cut_deletes_readme() {
     if [ "${CHANGELOG_SELFTEST_PLANT:-}" = intermediate-setup-failure ]; then
         bash -c 'echo planted-setup-failure >&2; exit 42'
     fi
+    # Use a fixture so the test still exercises the repair after the next release.
+    local old='[docs/PREDICATES.md](docs/PREDICATES.md)'
+    local new='[docs/PREDICATES.md](docs/reference/PREDICATES.md)'
+    local release='## [0.16.0] — 2026-06-18'
+    test -f docs/reference/PREDICATES.md
     find changes -mindepth 2 -type f -delete
-    # --allow-empty: right after a release cut there are no fragments to remove.
+    printf '%s\n' '# Changelog' '## [Unreleased]' '## [0.17.0]' "$old" "$release" \
+        "  $old for the full spec." "  Spec: $old." '## [0.15.3]' "$old" > CHANGELOG.md
     git add -A
-    git commit -q --allow-empty -m 'remove pre-existing fragments'
+    git commit -qm 'two historical predicate links with adjacent controls'
     base=$(git rev-parse HEAD)
     bash tools/changelog_fragments.sh cut 99.99.99 2099-01-01 >/dev/null
+    printf '%s\n' '# Changelog' '## [Unreleased]' '' '## [99.99.99] - 2099-01-01' \
+        '## [0.17.0]' "$old" "$release" "  $new for the full spec." "  Spec: $new." \
+        '## [0.15.3]' "$old" > .git/expected
+    cmp .git/expected CHANGELOG.md
+    bash tools/changelog_fragments.sh check "$base"
     rm changes/README.md
     git add -A
     git commit -qm 'release cut plus README deletion'
