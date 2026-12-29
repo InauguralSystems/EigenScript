@@ -84,12 +84,17 @@ define extract_count(output, label) as:
                         return num of (trim of kv[1])
     return 0 - 1
 
-# Escape a string as a JSON string literal (paths/messages are ASCII).
+# Include paths with tabs or line breaks in the JSON report.
 # @api {"name": "json_str", "section": "test_runner", "signature": "`json_str of s`", "summary": "Quote a string for the JSON report", "args": "`s`", "returns": "JSON string", "example": "define example(test_runner, s) as:\n    return test_runner.json_str of s"}
 define json_str(s) as:
-    out is str_replace of [s, "\\", "\\\\"]
-    out is str_replace of [out, "\"", "\\\""]
-    return "\"" + out + "\""
+    return json_encode of s
+
+# Keep ordinary replay paths bare. Quote shell metacharacters, including
+# spaces in TMPDIR, only in the printed command, never in the JSON report.
+define _replay_word(path) as:
+    if regex_match of [path, "^[a-zA-Z0-9_./-]+$"]:
+        return path
+    return "'" + (str_replace of [path, "'", "'\\''"]) + "'"
 
 # ---- run each file in its own process ----
 interp is exe_path of null
@@ -177,7 +182,7 @@ else:
                         print of ("        " + ln)
                 # every failure is a tape: print the exact byte-identical replay
                 if trace_on_fail == 1 and rec.tape != "":
-                    print of ("        replay: EIGS_REPLAY=" + rec.tape + " " + interp + " " + rec.file)
+                    print of ("        replay: EIGS_REPLAY=" + (_replay_word of rec.tape) + " " + (_replay_word of interp) + " " + (_replay_word of rec.file))
         print of ""
         print of ("Files: " + (str of total_files) + " | Passed: " + (str of passed_files) + " | Failed: " + (str of failed_files))
         if (asserts_pass + asserts_fail) > 0:

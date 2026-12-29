@@ -471,15 +471,28 @@ Value* builtin_mktemp(Value *arg) {
         rt_error(EK_IO, 0,
                  "mktemp: not replayable under EIGS_REPLAY (filesystem "
                  "boundary; see docs/reference/TRACE.md)");
-        return make_str("");
+        return make_null();
     }
-    char tmpl[] = "/tmp/eigen_XXXXXX";
+    const char *dir = getenv("TMPDIR");
+    if (!dir || !*dir) dir = "/tmp";
+    static const char suffix[] = "/eigen_XXXXXX";
+    size_t len = strlen(dir);
+    if (dir[len - 1] == '/') len--;
+    if (!sandbox_charge(len + sizeof suffix)) return make_null();
+    char *tmpl = xmalloc(len + sizeof suffix);
+    memcpy(tmpl, dir, len);
+    memcpy(tmpl + len, suffix, sizeof suffix);
+
     int fd = mkstemp(tmpl);
-    /* the argument was checked before mkstemp(3). An empty
-     * path here reports that the host could not create the file. */
-    if (fd < 0) return make_str("");
-    close(fd);
-    return make_str(tmpl);
+    if (fd < 0 || close(fd) != 0) {
+        int err = errno;
+        if (fd >= 0) unlink(tmpl);
+        free(tmpl);
+        /* Keep the reason visible even if a long directory fills the diagnostic. */
+        rt_error(EK_IO, 0, "mktemp: %s (directory '%s')", strerror(err), dir);
+        return make_null();
+    }
+    return make_str_owned(tmpl);
 }
 
 /* ================================================================
@@ -1664,7 +1677,7 @@ void register_host_builtins(Env *env) {
     env_set_local_owned(env, "getcwd", make_builtin(builtin_getcwd));
     /* @api {"name": "exe_path", "section": "file-i-o-load_file", "signature": "`exe_path of null`", "summary": "Absolute path of the running interpreter binary. Lets a script re-invoke the same interpreter (e.g. `exec_capture of [exe_path of null, file]`) without assuming `eigenscript` is on PATH. Trace-recorded, so replay is deterministic (#585)", "args": "`null`", "returns": "str", "example": "print of (exe_path of null)"} */
     env_set_local_owned(env, "exe_path", make_builtin(builtin_exe_path));
-    /* @api {"name": "mktemp", "section": "file-i-o-load_file", "signature": "`mktemp of null`", "summary": "Create a temporary file and return its path. Under `EIGS_REPLAY`, raises a catchable filesystem-boundary error before creating a file", "args": "`null`", "returns": "string", "example": "define example() as:\n    return mktemp of null"} */
+    /* @api {"name": "mktemp", "section": "file-i-o-load_file", "signature": "`mktemp of null`", "summary": "Create a temporary file in `TMPDIR` (or `/tmp` if unset or empty) and return its path. Failure raises a catchable `io` error with the directory and OS reason. Under `EIGS_REPLAY`, raises a filesystem-boundary error before creating a file.", "args": "`null`", "returns": "string", "example": "define example() as:\n    return mktemp of null"} */
     env_set_local_owned(env, "mktemp", make_builtin(builtin_mktemp));
     /* @api {"name": "stream_open", "section": "streaming-tensor-i-o-stream_open", "signature": "`stream_open of [\"path\", count]`", "summary": "Open file, write header for an integral `count` from 1 through 10,000,000 float64 values. Fractional counts raise `value` (N5); integral floats convert. Integral counts outside the cap raise a catchable `limit` error naming the path and cap, including under `EIGS_STRICT=0`. Returns `true` on success. Each thread owns one stream. Opening another closes the first before opening the replacement. A file error on the old stream, opening the file, or writing its header raises `io` with the failing path and system reason, leaving no stream open.", "args": "`[\"path\", count]`", "returns": "boolean", "example": "define example(path) as:\n    return stream_open of [path, 1]"} */
     env_set_local_owned(env, "stream_open", make_builtin(builtin_stream_open));
