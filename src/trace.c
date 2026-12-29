@@ -2162,6 +2162,7 @@ static const struct {
     {"exe_path",             TK_STR_, REPLAY_CHECKED},
     {"file_exists",          TK_BOOL_, REPLAY_CHECKED},
     {"getcwd",               TK_STR_, REPLAY_CHECKED},
+    {"gfx_driver",           TK_STR_ | TK_NULL_, REPLAY_CHECKED},
     {"gfx_image_handle",     TK_STR_, REPLAY_CHECKED},
     {"gfx_font_open",        TK_STR_, REPLAY_CHECKED},
     /* gfx_present has no input to record. Its optional filesystem

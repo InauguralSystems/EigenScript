@@ -163,3 +163,4 @@ vm_run_bytecode write write_bytes write_text zeros zeros_like
 | `identity_key` | The runtime assigns replay-stable keys without exposing addresses or retaining objects in a user registry. |
 | `weak_ref` | A non-owning handle must be cleared by the runtime when reference counting or cycle collection destroys its target. |
 | `weak_get` | The runtime drains pending collection candidates and acquires a strong reference before the target can disappear. |
+| `gfx_driver` | Only the runtime can query the video driver SDL selected for its window and replay that choice. |

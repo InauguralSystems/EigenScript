@@ -398,7 +398,7 @@ something nothing records (#2200).
 | Observer gate sources | `observer_source`, `observer_source_chunk` (#915) |
 | HTTP extension | `http_fetch`, `http_post`, `http_request_body`, `http_session_id`, `http_request_header`, `http_request_headers` |
 | Network extension | `net_listen`, `net_port`, `net_accept`, `net_dial`, `net_recv`, `net_send` (#414) |
-| Graphics extension | `gfx_image_handle`, `gfx_font_open`, `gfx_read` (#823), `gfx_ticks` |
+| Graphics extension | `gfx_driver`, `gfx_image_handle`, `gfx_font_open`, `gfx_read` (#823), `gfx_ticks` |
 | Audio (graphics extension) | `audio_capture_open`, `audio_capture_read` (#579), `audio_stream_queued`, `audio_noise` (#1803) |
 
 Numeric record domains (RULING R25-1) are checked separately from the
@@ -548,6 +548,9 @@ Notes on the families:
   so suppressing it would be meaningless. (`net_close` is deterministic
   and untraced — under replay no socket exists and it is a natural
   no-op, the `audio_capture_close` shape.)
+- **`gfx_driver`** records the SDL video driver name or `null` (#3406).
+  Window creation runs live, so replay can return a recorded driver name
+  even when `gfx_open` fails on the replay host.
 - **Rendered pixels (gfx extension, #823):** `gfx_read`. Renderer output
   depends on the font rasteriser, the driver and the backend, so the pixel
   a render-decode oracle reads back is a device input and takes the

@@ -1,0 +1,24 @@
+try:
+    open_window is gfx_open
+catch err:
+    if err.kind == "undefined_name":
+        print of "SKIP: built without gfx"
+        exit of 0
+    throw of err
+
+assert of [(gfx_driver of null) == null, "driver before open"]
+opened is open_window of [16, 16, "Video driver"]
+
+# A rejected call must leave the next driver record untouched.
+probe is gfx_driver
+rejected is false
+try:
+    probe of 1
+catch err:
+    rejected is err.kind == "type_mismatch"
+assert of [rejected, "gfx_driver expects no argument"]
+
+driver is gfx_driver of null
+gfx_close of null
+assert of [(gfx_driver of []) == null, "driver after close"]
+print of f"opened={opened} driver={driver}"

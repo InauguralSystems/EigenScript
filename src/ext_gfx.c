@@ -2,7 +2,7 @@
  * EigenScript Graphics Extension — SDL2 builtins.
  * Dynamically loads libSDL2 at runtime (no dev headers needed).
  *
- * Builtins: gfx_open, gfx_close, gfx_clear, gfx_blend_mode, gfx_rect, gfx_line,
+ * Builtins: gfx_open, gfx_driver, gfx_close, gfx_clear, gfx_blend_mode, gfx_rect, gfx_line,
  *           gfx_point, gfx_circle, gfx_polygon, gfx_present, gfx_poll, gfx_ticks, gfx_delay,
  *           gfx_image_load, gfx_image_draw, gfx_image_capture, gfx_image_size, gfx_image_free,
  *           gfx_font_open, gfx_font_close,
@@ -123,6 +123,7 @@ static int (*p_SDL_GetRendererOutputSize)(SDL_Renderer*, int*, int*);
 static int (*p_SDL_Init)(Uint32);
 static void (*p_SDL_Quit)(void);
 static const char* (*p_SDL_GetError)(void);
+static const char* (*p_SDL_GetCurrentVideoDriver)(void);
 static SDL_Window* (*p_SDL_CreateWindow)(const char*, int, int, int, int, Uint32);
 static void (*p_SDL_DestroyWindow)(SDL_Window*);
 static void (*p_SDL_SetWindowTitle)(SDL_Window*, const char*);
@@ -219,6 +220,7 @@ static int load_sdl2(void) {
     LOAD(SDL_GetTicks); LOAD(SDL_Delay);
     #undef LOAD
     /* Optional symbols — NULL is fine */
+    p_SDL_GetCurrentVideoDriver = dlsym(g_sdl_lib, "SDL_GetCurrentVideoDriver");
     p_SDL_GetRendererOutputSize = dlsym(g_sdl_lib, "SDL_GetRendererOutputSize");
     p_SDL_GetModState = dlsym(g_sdl_lib, "SDL_GetModState");
     p_SDL_GetMouseState = dlsym(g_sdl_lib, "SDL_GetMouseState");
@@ -779,6 +781,16 @@ Value* builtin_gfx_open(Value *arg) {
     }
     gfx_set_window_title(title);
     return make_bool(1);
+}
+
+/* gfx_driver of null — SDL can be loaded for audio alone. */
+Value* builtin_gfx_driver(Value *arg) {
+    REQUIRE_NO_ARG(arg, "gfx_driver");
+    TRACE_NONDET_TAKE("gfx_driver");
+    GFX_LOCK();
+    const char *driver = g_window && p_SDL_GetCurrentVideoDriver
+                         ? p_SDL_GetCurrentVideoDriver() : NULL;
+    TRACE_NONDET_RECORD("gfx_driver", driver ? make_str(driver) : make_null());
 }
 
 /* Q7 helpers shared by the geometry builtins below. Output dimensions are

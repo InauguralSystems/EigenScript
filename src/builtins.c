@@ -7141,6 +7141,7 @@ const char *const eigs_no_arg_builtins[] = {
     "get_observer_thresholds",  /* the current observer settings */
     "getcwd",                   /* the process working directory */
     "gfx_close",                /* the active window */
+    "gfx_driver",               /* the active video driver */
     "gfx_poll",                 /* the next window event */
     "gfx_present",              /* the current backbuffer */
     "gfx_ticks",                /* the SDL timer */
