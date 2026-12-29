@@ -102,6 +102,7 @@ typedef struct {
 #define MY_SDL_MOUSEBUTTONUP    0x402u
 #define MY_SDL_MOUSEWHEEL       0x403u
 #define MY_SDL_WINDOWEVENT      0x200u
+#define MY_SDL_WINDOWEVENT_FOCUS_LOST 13
 #define MY_SDL_WINDOWPOS_CENTERED 0x2FFF0000
 #define MY_SDL_WINDOW_RESIZABLE 0x00000020u
 #define MY_SDL_RENDERER_ACCELERATED 0x02u
@@ -118,6 +119,13 @@ static int g_ctype_locale_warned = 0;
 #endif
 static SDL_Window *g_window = NULL;
 static SDL_Renderer *g_renderer = NULL;
+static struct {
+    Uint32 down;     /* Presses already delivered to the caller. */
+    Uint32 check;    /* Buttons held across a loss of focus. */
+    Uint32 stale;    /* SDL still thinks a released button is down. */
+    Uint32 queued;   /* SDL already has the release we delivered early. */
+    SDL_Event pending;
+} g_drag;
 static int (*p_SDL_GetRendererOutputSize)(SDL_Renderer*, int*, int*);
 
 static int (*p_SDL_Init)(Uint32);
@@ -144,6 +152,8 @@ static void (*p_SDL_RenderPresent)(SDL_Renderer*);
 static int (*p_SDL_PollEvent)(SDL_Event*);
 static int (*p_SDL_GetModState)(void);
 static Uint32 (*p_SDL_GetMouseState)(int*, int*);
+static Uint32 (*p_SDL_GetGlobalMouseState)(int*, int*);
+static SDL_Window* (*p_SDL_GetMouseFocus)(void);
 static Uint32 (*p_SDL_GetTicks)(void);
 static void (*p_SDL_Delay)(Uint32);
 static int (*p_SDL_RenderSetClipRect)(SDL_Renderer*, const SDL_Rect*);
@@ -224,6 +234,8 @@ static int load_sdl2(void) {
     p_SDL_GetRendererOutputSize = dlsym(g_sdl_lib, "SDL_GetRendererOutputSize");
     p_SDL_GetModState = dlsym(g_sdl_lib, "SDL_GetModState");
     p_SDL_GetMouseState = dlsym(g_sdl_lib, "SDL_GetMouseState");
+    p_SDL_GetGlobalMouseState = dlsym(g_sdl_lib, "SDL_GetGlobalMouseState");
+    p_SDL_GetMouseFocus = dlsym(g_sdl_lib, "SDL_GetMouseFocus");
     p_SDL_RenderSetClipRect = dlsym(g_sdl_lib, "SDL_RenderSetClipRect");
     p_SDL_RenderReadPixels = dlsym(g_sdl_lib, "SDL_RenderReadPixels");
     p_SDL_RenderGeometry = dlsym(g_sdl_lib, "SDL_RenderGeometry");
@@ -779,6 +791,7 @@ Value* builtin_gfx_open(Value *arg) {
         g_window = NULL;
         return make_bool(0); /* renderer setup failed. */
     }
+    memset(&g_drag, 0, sizeof(g_drag));
     gfx_set_window_title(title);
     return make_bool(1);
 }
@@ -1207,6 +1220,7 @@ Value* builtin_gfx_image_draw(Value *arg) {
 Value* builtin_gfx_close(Value *arg) {
     REQUIRE_NO_ARG(arg, "gfx_close");
     GFX_LOCK();
+    memset(&g_drag, 0, sizeof(g_drag));
     /* Release every texture while its renderer and SDL entry points are live. */
     while (images) release_image(&images);
     ttf_teardown();
@@ -1600,15 +1614,92 @@ static int poll_mod_state(void) {
     return p_SDL_GetModState ? p_SDL_GetModState() : 0;
 }
 
+/* SDL buttons are numbered from 1. Only the three primary buttons have
+ * independent state in the X11 backend. */
+static Uint8 first_mouse_button(Uint32 mask) {
+    return (mask & 1u) ? 1 : (mask & 2u) ? 2 : 3;
+}
+
+/* X11 drops SDL's mouse grab on focus loss. A release in a different
+ * window then never reaches SDL, including the cached motion.state.
+ * Keep the interrupted motion until all missing releases have gone out. */
+static int poll_drag_event(SDL_Event *ev) {
+    if (g_drag.pending.type) {
+        *ev = g_drag.pending;
+        g_drag.pending.type = 0;
+    } else if (!p_SDL_PollEvent(ev)) {
+        /* Until SDL sees a real release it can also swallow the next
+         * press of that button. Only recover a press in our own window. */
+        if (!g_drag.stale || !p_SDL_GetMouseFocus || !p_SDL_GetMouseState ||
+            p_SDL_GetMouseFocus() != g_window) return 0;
+        Uint32 new_press = p_SDL_GetGlobalMouseState(NULL, NULL) & g_drag.stale;
+        if (!new_press) return 0;
+        memset(ev, 0, sizeof(*ev));
+        ev->type = MY_SDL_MOUSEBUTTONDOWN;
+        ev->button.button = first_mouse_button(new_press);
+        p_SDL_GetMouseState(&ev->button.x, &ev->button.y);
+    }
+
+    if (ev->type == MY_SDL_WINDOWEVENT && ev->window.event == MY_SDL_WINDOWEVENT_FOCUS_LOST && g_drag.down) {
+        const char *driver = p_SDL_GetCurrentVideoDriver ? p_SDL_GetCurrentVideoDriver() : NULL;
+        if (driver && strcmp(driver, "x11") == 0 && p_SDL_GetGlobalMouseState && p_SDL_GetMouseState)
+            g_drag.check = g_drag.down;
+    }
+    if (ev->type == MY_SDL_MOUSEBUTTONDOWN || ev->type == MY_SDL_MOUSEBUTTONUP) {
+        int button = ev->button.button;
+        if (ev->button.which == UINT32_MAX || button < 1 || button > 3) return 1;
+        Uint32 bit = 1u << (button - 1);
+        if (ev->type == MY_SDL_MOUSEBUTTONUP) {
+            if (g_drag.queued & bit) {
+                g_drag.queued &= ~bit;
+                return 0;
+            }
+            if (!(g_drag.stale & bit)) {
+                g_drag.check &= ~bit;
+                g_drag.down &= ~bit;
+                return 1;
+            }
+            /* A whole click between polls: SDL dropped the press and
+             * queued only the release. Return them in their original order. */
+            g_drag.pending = *ev;
+            ev->type = MY_SDL_MOUSEBUTTONDOWN;
+        }
+        g_drag.stale &= ~bit;
+        g_drag.queued &= ~bit;
+        g_drag.down |= bit;
+    }
+    if (g_drag.check && ev->type == MY_SDL_MOUSEMOTION && ev->motion.which != UINT32_MAX) {
+        Uint32 missing = g_drag.check & ~p_SDL_GetGlobalMouseState(NULL, NULL);
+        if (missing) {
+            Uint8 button = first_mouse_button(missing);
+            Uint32 bit = 1u << (button - 1);
+            g_drag.down &= ~bit;
+            g_drag.check &= ~bit;
+            if (p_SDL_GetMouseState(NULL, NULL) & bit)
+                g_drag.stale |= bit;
+            else
+                g_drag.queued |= bit;
+            /* Return one release per poll, then deliver this same motion. */
+            g_drag.pending = *ev;
+            ev->type = MY_SDL_MOUSEBUTTONUP;
+            ev->button.button = button;
+            ev->button.x = g_drag.pending.motion.x;
+            ev->button.y = g_drag.pending.motion.y;
+        }
+    }
+    return 1;
+}
+
 /* gfx_poll of null — return next event as dict, or null if none.
  * {"type": "keydown", "key": "up"} / {"type": "quit"} /
  * {"type": "mousemove", "x": 100, "y": 200} / etc.
  * Key, mouse, and wheel events all carry shift/ctrl/alt (0/1). */
 Value* builtin_gfx_poll(Value *arg) {
     REQUIRE_NO_ARG(arg, "gfx_poll");
+    GFX_LOCK();
     if (!g_window) return make_null(); /* no window open means no event queue, which is the same "no event" null this builtin answers for an empty queue */
     SDL_Event ev;
-    if (!p_SDL_PollEvent(&ev)) return make_null(); /* SDL_PollEvent found nothing: "no event pending" is gfx_poll's documented answer */
+    if (!poll_drag_event(&ev)) return make_null();
 
     Value *d = make_dict(4);
     switch (ev.type) {

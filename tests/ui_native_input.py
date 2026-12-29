@@ -161,6 +161,45 @@ def run(binary, output):
         require(changed.getbbox() is not None, "native drag changes slider pixels")
         changed_pixels = sum(pixel != (0, 0, 0) for pixel in changed.convert("RGB").getdata())
         require(changed_pixels > 100, "native drag paints a visible slider change")
+
+        # Focus the root of our private display to make SDL release its grab.
+        root_window = command("xwininfo", "-root", "-int").stdout.split("Window id: ")[1].split()[0]
+        for outside in ((1,), (1, 3), (3,)):
+            held = 1 not in outside
+            motion(70, 40)
+            start = len(records())
+            drive("mousedown", 1)
+            wait_for(lambda: event(dict(type="mousedown", button=1), start), "drag before focus loss")
+            motion(95, 40)
+            if 3 in outside:
+                drive("mousedown", 3)
+                wait_for(lambda: event(dict(type="mousedown", button=3), start), "second button down")
+            drive("windowfocus", "--sync", root_window)
+            leaving = len(records())
+            drive("mousemove", "--sync", 420, 40)
+            wait_for(lambda: event(dict(type="mousemove"), leaving), "pointer leaves the window")
+            for button in outside:
+                drive("mouseup", button)
+            drive("windowfocus", "--sync", window)
+            motion(150, 40)
+            motion(170, 40)
+            if held:
+                drive("mouseup", 1)
+                wait_for(lambda: event(dict(type="mouseup", button=1, x=170), start), "held button released inside")
+            motion(190, 40)
+            rows = records()[start:]
+            downs = [row["event"]["button"] for row in rows if row["event"]["type"] == "mousedown"]
+            require(downs == ([1, 3] if 3 in outside else [1]), "one press per button")
+            ups = [(i, row["event"]["button"]) for i, row in enumerate(rows) if row["event"]["type"] == "mouseup"]
+            back = next(i for i, row in enumerate(rows)
+                        if row["event"]["type"] == "mousemove" and row["event"]["x"] == 150)
+            require(sorted(button for i, button in ups if i < back) == list(outside),
+                    "one release per outside button before re-entry")
+            require([button for i, button in ups if i > back] == ([1] if held else []),
+                    "only a button still held on re-entry may come up later")
+            if not held:
+                require(rows[back]["slider"] == rows[-1]["slider"], "slider stays put after release")
+
         start = len(records())
         drive("keydown", "shift", "ctrl", "alt")
         drive("key", "a")
