@@ -3823,6 +3823,7 @@ coverage_el.editing is true
 assert_ui_transition1 of [_unfocus_all_editable, coverage_el, {"editing": false}, "unfocus commits active editable leaf"]
 assert_eq of [coverage_input_log.commits, 2, "unfocus invokes commit path"]
 coverage_cb.open is true
+assert_ui_transition2 of [_select_combobox_row, coverage_cb, -1, {"open": true, "selected": 1}, "combobox ignores a cleared hover index"]
 assert_ui_transition2 of [_handle_combobox_key, coverage_cb, {"type": "keydown", "key": "a", "shift": 0}, {"filter_text": "Betaa", "cursor": 5, "hover_index": 0}, "combobox key updates filter state"]
 assert_eq of [len of coverage_cb.filtered, 0, "combobox filtering removes nonmatching rows"]
 _ui.focused_input is coverage_input_saved.focus
@@ -6474,5 +6475,74 @@ define _test_right_click_focus_3403() as:
         _ui[field] is saved_ui[field]
 
 _test_right_click_focus_3403 of []
+
+# #3341 — observe the index and both labels inside on_change, through
+# the same public key and pointer paths an application uses.
+define _test_combobox_selection_3341() as:
+    local saved_ui is {}
+    for field in keys of _ui:
+        saved_ui[field] is _ui[field]
+    _ui.modal_stack is []
+    _ui.hotkeys is []
+    _ui.drag_widget is null
+    _ui.dnd_state is {"active": false}
+    _ui.focus_list is []
+    _ui.focused_widget is null
+    _ui.focused_input is null
+
+    local form is panel of ["root3341", 0, 0, 400, 300]
+    local scales is ["Major", "Minor", "Dorian", "Mixolydian"]
+    local changes is []
+    define changed(w) as:
+        append of [changes, [w.selected, scales[w.selected], w.filter_text]]
+
+    local box is combobox of ["scale3341", 10, 10, 160, scales, changed]
+    add_child of [form, box]
+    render of [form, 0, 0]
+
+    define click(y) as:
+        for kind in ["mousedown", "mouseup"]:
+            ui_dispatch of [form, {"type": kind, "x": 20, "y": y, "button": 1}]
+
+    define pick(key_names, click_y) as:
+        list_truncate of [changes, 0]
+        _ui.last_click_id is ""
+        click of 20
+        for name in key_names:
+            handle_key of [form, {"type": "keydown", "key": name}]
+        if click_y != null:
+            click of click_y
+        return changes
+
+    assert_eq of [pick of [["d", "o", "r", "return"], null], [[2, "Dorian", "Dorian"]], "#3341 Return on the only match"]
+    assert_eq of [pick of [["d", "o", "r"], 40], [[2, "Dorian", "Dorian"]], "#3341 click on the only match"]
+    assert_eq of [pick of [["d", "down", "return"], null], [[3, "Mixolydian", "Mixolydian"]], "#3341 Down selects the second match"]
+
+    # The two matching rows now have the same label and lie apart in items.
+    scales[3] is "Minor"
+    assert_eq of [pick of [["m", "i", "return"], null], [[1, "Minor", "Minor"]], "#3341 Return on the first duplicate"]
+    assert_eq of [pick of [["m", "i", "down", "return"], null], [[3, "Minor", "Minor"]], "#3341 Return on the second duplicate"]
+    assert_eq of [pick of [["m", "i"], 40], [[1, "Minor", "Minor"]], "#3341 click on the first duplicate"]
+    assert_eq of [pick of [["m", "i"], 64], [[3, "Minor", "Minor"]], "#3341 click on the second duplicate without a mousemove"]
+    assert_eq of [[box.filtered, box.hover_index], [["Minor", "Minor"], 1], "#3341 filtered labels and hover still describe popup rows"]
+
+    assert_eq of [pick of [["down", "return"], null], [[1, "Minor", "Minor"]], "#3341 reopening restores unfiltered indices"]
+    pick of [["z", "return"], null]
+    assert_eq of [[changes, box.open, box.selected], [[], true, 1], "#3341 Return without matches preserves the selection without a callback"]
+
+    # A caller changes items while the popup still shows Dorian at row 0.
+    handle_key of [form, {"type": "keydown", "key": "escape"}]
+    pick of [["d", "o", "r"], null]
+    scales[2] is "Minor"
+    scales[3] is "Dorian"
+    click of 40
+    list_truncate of [scales, 2]
+    handle_key of [form, {"type": "keydown", "key": "return"}]
+    assert_eq of [[changes, box.open, box.selected, box.filter_text], [[], true, 1, "dor"], "#3341 ignore a stale click after reorder and Return after shrink"]
+
+    for field in keys of saved_ui:
+        _ui[field] is saved_ui[field]
+
+_test_combobox_selection_3341 of []
 
 test_summary of null

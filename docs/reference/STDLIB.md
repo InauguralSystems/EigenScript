@@ -2846,6 +2846,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_mousedown_text_input(hit, root, mx, my, ev)` | Internal: enabled press clears root focus, focuses input and records it in UI state. |
 | `_mousedown_editable_label(hit, root, mx, my, ev)` | Internal: single mouse press leaves editing unchanged; editing starts elsewhere. |
 | `_mousedown_spinbox(hit, root, mx, my, ev)` | Internal: enabled minus/plus press applies step, clamps range and calls change callback. |
+| `_select_combobox_row(widget, row)` | Ignore missing rows and rows whose source index no longer holds the displayed label. Otherwise set `widget.selected` to the index in `widget.items`, copy the label to `widget.filter_text`, close the popup and invoke `widget.on_change` if present. |
 | `_mousedown_combobox(hit, root, mx, my, ev)` | Internal: enabled press opens/reset filter or selects actual clicked row, closes and invokes callback. |
 | `_clear_hover_spinbox(widget)` | Internal: clear outer hover and minus/plus hover. |
 | `_clear_hover_combobox(widget)` | Internal: clear outer hover and row hover. |
