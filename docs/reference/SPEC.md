@@ -452,20 +452,20 @@ there is no possible sender.
 ### Equality
 
 **Promise:** Structural for collections, by-value for scalars, by-identity
-for functions. No cross-type coercion: operands of different types are
-never equal (and it is never an error to compare them, except bool vs number, below).
+for functions and weak handles. Operands of different types are never
+coerced. They compare unequal except for bool vs number, which raises.
 
 - Numbers, strings, null: by value (`3 == 3.0`, `"a" == "a"`).
 - Lists: equal iff same length and elementwise-equal (recursive).
 - Dicts: equal iff same keys with equal values (order-independent).
 - Buffers / text-builders: by contents.
-- Functions, builtins: by identity.
+- Functions, builtins and weak handles compare by identity.
 - Mixed types: `"3" == 3` is `false`, never an error.
 - The one exception: `bool` vs number raises at any depth, e.g. `true == 1` and `[true] == [1]` (#1637). A bool
   is never numerically equal to anything, and the raise keeps `(pred of x) == 1` from silently going false.
 
-**Status:** Enforced — `tests/test_equality.eigs`, `values_equal()` in
-`eigenscript.c`.
+**Status:** Enforced — `tests/test_equality.eigs`, `tests/test_identity_weak.eigs`,
+`values_equal()` in `eigenscript.c`.
 
 ### Ordering
 
@@ -1264,7 +1264,20 @@ decimal keys on first request and never reuses them. Replaying the same
 requests in order needs no addresses or additional tape records. Keys
 do not retain objects. Scalar arguments to `identity_key` raise a type error.
 
-A weak handle has type `weak`. Only the same handle compares equal.
+Each call to `weak_ref` creates a new handle of type `weak`. Under `==`
+and `same_object`, a handle equals only itself. Two names for one handle
+compare equal. Two handles for one target compare unequal, even after the
+target expires. The same rule applies to `list_contains` and to handles
+compared as dict values.
+
+For live targets, `same_object of [weak_get of one, weak_get of two]`
+tests whether both handles refer to the same object. If both targets have
+expired, this compares two `null` values and returns `true` even if the
+targets were different. To require a live match, check both results for
+`null` before comparing them. A successful read holds a strong reference.
+The helper in [BUILTINS.md](BUILTINS.md) keeps both results local so it
+releases those references when it returns.
+
 The last strong drop clears an acyclic target unless a collector pin
 delays reclamation. Unreachable cycles and objects held only through
 such pins clear at collection. A read first looks for a chain of owning

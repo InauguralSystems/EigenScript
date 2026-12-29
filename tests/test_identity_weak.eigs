@@ -20,6 +20,45 @@ assert of (same_object of [null, null])
 assert of (not (same_object of [false, 0]))
 assert of (not (same_object of ["a", "b"]))
 
+# Handle identity stays the same when the target expires (#3411).
+define check_handle_identity(one, two) as:
+    local alias is one
+    assert of (one == alias)
+    assert of (not (one == two))
+    assert of (same_object of [one, alias])
+    assert of (not (same_object of [one, two]))
+    assert of (list_contains of [[one], alias])
+    assert of (not (list_contains of [[one], two]))
+    assert of ({"handle": one} == {"handle": alias})
+    assert of ({"handle": one} != {"handle": two})
+
+define same_live_target(one, two) as:
+    local a is weak_get of one
+    local b is weak_get of two
+    return a != null and b != null and (same_object of [a, b])
+
+# Empty dicts are falsy and structurally equal but have distinct identities.
+left is {}
+right is {}
+one is weak_ref of left
+two is weak_ref of left
+separate is weak_ref of right
+check_handle_identity of [one, two]
+assert of (same_live_target of [one, two])
+assert of (weak_get of one == weak_get of separate)
+assert of (not (same_live_target of [one, separate]))
+left is null
+check_handle_identity of [one, two]
+assert of (weak_get of one == null)
+assert of (weak_get of two == null)
+assert of (not (same_live_target of [one, two]))
+assert of (same_object of [weak_get of separate, right])
+assert of (not (same_live_target of [one, separate]))
+right is null
+assert of (weak_get of separate == null)
+assert of (same_object of [weak_get of one, weak_get of separate])
+assert of (not (same_live_target of [one, separate]))
+
 define read_handle() as:
     local handle is task_recv of null
     return identity_key of (weak_get of handle)
