@@ -92,6 +92,7 @@ void chunk_decref(EigsChunk *chunk) {
     }
     gc_weak_forget(chunk);
     jit_unregister_chunk(chunk);   /* drop the hotness registry's bare ptr */
+    free(chunk->recurrence);
     free(chunk->code);
     for (int i = 0; i < chunk->const_count; i++)
         val_decref(chunk->constants[i]);

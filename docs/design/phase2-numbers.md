@@ -786,6 +786,7 @@ result).**
 | `vm_internal.h:vm_index_set` | smi-arm | Lists preserve the immediate value kind and buffers convert an SMI exactly to double. The fallback transfers all three owned slots through `slot_bridge_unwrap` (D1) |
 | `vm_jit.c:jit_helper_iter_next` | guarded | state must be a pointer; index and snapshot metadata use the exact checked iterator readers, matching CASE(ITER_NEXT) (R1.3) (D1) |
 | `vm_jit.c:jit_helper_local_idx_dot_get` | guarded | as `jit_helper_dot_get` (D3) |
+| `vm.c:vm_try_recurrence` | smi-arm | only a nonnegative immediate integer can enter the checked window. All boxed inputs including task handles use the original call. Results use slot_from_int with an owned box if needed (#3240) (D1) |
 | `vm.c:loop_counter_load` | smi-arm | private stack counters use slot_int_value: an SMI or a boxed int is exact; any non-int is an internal error (sync 10 #1906) (D1) |
 | `vm.c:loop_counter_store` | smi-arm | exact int64 counter updates use slot_from_int; SMI writes need no ownership work, otherwise the prior slot is released and the new SMI or int box is owned (sync 10 #1906) (D1) |
 | `vm.c:loop_iter_store` | smi-arm | public loop counts are exact ints; a same-kind in-range SMI update avoids boxing, while other counts publish make_int through the environment setter, with shared writes locked (S9-K1/sync 10 #1906) (D1) |

@@ -155,6 +155,43 @@ chunk until execution leaves the generated thunk.
   how many hottest rows are printed; all-chunk totals use the complete
   retained population.
 
+### Checked integer recurrences
+
+Set `EIGS_RECURRENCE=1` to opt in for the entry script. The default is off.
+With `EIGS_RECURRENCE_STATS=1` also set, the CLI writes one summary to stderr.
+`plans` counts eligible definitions, `calls` counts completed substitutions
+and `steps` counts the updates in those successful calls. A plan can have
+zero calls. Neither flag changes the language syntax or the embedding API.
+
+The compiler checks the entire definition after allocating local slots
+(`src/recurrence.h`). It recognizes a single argument, two to four consecutive
+literal seeds starting at zero, and an ordered sum of calls at lags 1 through
+the seed count. Each term can have an integer weight. The sum can begin with
+a literal bias plus a literal slope times the argument. Each literal must
+be in the range −INT_MAX through INT_MAX. Accepted forms
+include a `match` with a final wildcard, an `if`/`elif` chain with an
+`else`, and identity seeds returned by an initial upper-bound test.
+The checker accepts fresh locals used once in order and a single local
+result initialized to zero. Extra branches, effects, defaults, unresolved
+locals and reordered terms leave the original code in place.
+
+Both the VM and native call helper use `vm_try_recurrence`. The recursive
+name must still resolve to the same closure. The argument must be a
+nonnegative immediate integer within the frame bound. Task handles and
+other boxed values take the original call path. Observation,
+tracing, replay, sandboxing, heap caps, task scheduling and multithreading
+prevent substitution. The guard also checks the depth of the original
+longest path and a conservative operand-stack bound. Checked arithmetic
+preserves the order of the sum. On a miss, including overflow, the original
+call runs with its stack intact so the source determines the diagnostic.
+
+For order k and input n, a successful call performs max(0, n − k + 1)
+updates using at most four 64-bit values. A fresh window per call avoids
+keeping argument histories or cached results. The compiler retains only
+integer coefficients, seeds and counters in the function chunk. No prefix
+of runtime answers can authorize a substitution. The differential cases
+in `tests/test_recurrence.py` include a function that changes rule at 13.
+
 ### Observer
 
 The observer is keyed to a binding's environment slot. Numeric assignments
