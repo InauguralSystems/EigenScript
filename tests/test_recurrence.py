@@ -41,35 +41,35 @@ FIB = """define fib as:
 """
 
 
-def run(source, expected, enabled, flags=(), **settings):
-    path.write_text(source)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("EIGS_")}
-    env.update(EIGS_STRICT="1", EIGS_RECURRENCE_STATS="1", **settings)
-    if enabled:
-        env["EIGS_RECURRENCE"] = "1"
-    p = subprocess.run([sys.argv[1], *flags, path], env=env, capture_output=True,
-                       text=True, timeout=30)
-    if p.returncode or p.stdout != expected:
-        raise AssertionError((source, enabled, settings, p.returncode, p.stdout, p.stderr))
-    if not enabled:
-        if p.stderr:
-            raise AssertionError(p.stderr)
-        return None
-    stats = re.fullmatch(r"eigs-recurrence: plans=(\d+) calls=(\d+) steps=(\d+)\n", p.stderr)
-    if not stats:
-        raise AssertionError(f"Missing recurrence counters or unexpected stderr: {p.stderr!r}")
-    return tuple(map(int, stats.groups()))
+def check_cases(path, mode):
+    # The runner removes inherited EIGS_* settings. Select the JIT here
+    # so the fallback cases get the same coverage as the fast path.
+    def run(source, expected, enabled, flags=(), **settings):
+        path.write_text(source)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("EIGS_")}
+        env.update(EIGS_STRICT="1", EIGS_RECURRENCE_STATS="1", **mode, **settings)
+        if enabled:
+            env["EIGS_RECURRENCE"] = "1"
+        p = subprocess.run([sys.argv[1], *flags, path], env=env, capture_output=True,
+                           text=True, timeout=30)
+        if p.returncode or p.stdout != expected:
+            raise AssertionError((source, enabled, mode, settings, p.returncode, p.stdout, p.stderr))
+        if not enabled:
+            if p.stderr:
+                raise AssertionError(p.stderr)
+            return None
+        stats = re.fullmatch(r"eigs-recurrence: plans=(\d+) calls=(\d+) steps=(\d+)\n", p.stderr)
+        if not stats:
+            raise AssertionError(f"Missing recurrence counters or unexpected stderr: {p.stderr!r}")
+        return tuple(map(int, stats.groups()))
 
 
-def compare(source, expected, counts, **settings):
-    run(source, expected, False, **settings)
-    got = run(source, expected, True, **settings)
-    if any(want is not None and want != actual for want, actual in zip(counts, got)):
-        raise AssertionError((source, settings, counts, got))
+    def compare(source, expected, counts, **settings):
+        run(source, expected, False, **settings)
+        got = run(source, expected, True, **settings)
+        if any(want is not None and want != actual for want, actual in zip(counts, got)):
+            raise AssertionError((source, mode, settings, counts, got))
 
-
-with tempfile.TemporaryDirectory() as tmp:
-    path = Path(tmp) / "recurrence.eigs"
     values = [-3, -3, 4]
     for i in range(3, 21):
         values.append(i - 2 - values[-1] + values[-2] - 2 * values[-3])
@@ -80,9 +80,7 @@ print of (invoke of 20)
 """
     for definition in (MATCH, CHAIN):
         for driver in ("print of (sample of 20)\n", caller):
-            for jit_off in ("0", "1"):
-                compare(definition + driver, f"{values[20]}\n", (1, 1, 18),
-                        EIGS_JIT_OFF=jit_off, EIGS_JIT_ENTRY_THRESHOLD="1")
+            compare(definition + driver, f"{values[20]}\n", (1, 1, 18))
 
     call = "print of (fib of 12)\n"
     no_plan = (0, 0, 0)
@@ -93,7 +91,10 @@ print of (invoke of 20)
     compare(FIB + call + """saved is fib
 fib is (x) => x + 100
 print of (saved of 14)
-""", "144\n225\n", (1, 1, 11))
+define via_alias(n) as:
+    return 0 + (saved of n)
+print of (via_alias of 14)
+""", "144\n225\n225\n", (1, 1, 11))
 
     # A task handle can carry the integer payload zero. Preserve its type.
     compare(FIB + """print of (fib of 6.0)
@@ -201,3 +202,8 @@ print of [r.ok, r.error.kind]
         raise AssertionError("recurrence opt-in changed recorded execution")
     tape.write_bytes(recorded)
     compare(FIB + call, "144\n", no_calls, EIGS_REPLAY=str(tape))
+
+
+for mode in ({}, {"EIGS_JIT_OFF": "1"}, {"EIGS_JIT_OFF": "0", "EIGS_JIT_ENTRY_THRESHOLD": "1"}):
+    with tempfile.TemporaryDirectory() as tmp:
+        check_cases(Path(tmp) / "recurrence.eigs", mode)
