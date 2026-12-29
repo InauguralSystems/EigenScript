@@ -70,6 +70,7 @@ define combobox(id, x, y, w, items, on_change) as:
         "items": items,
         "filter_text": "",
         "filtered": items,
+        "_filtered_indices": null,
         "selected": -1,
         "open": false,
         "hover_index": -1,
@@ -280,30 +281,40 @@ define _mousedown_spinbox(hit, root, mx, my, ev) as:
             if hit.on_change != null:
                 hit.on_change of hit
 
+# Filtered rows can have identical labels. Keep their source indices
+# alongside the labels, or null when the popup shows items directly.
+define _select_combobox_row(widget, row) as:
+    if row < 0 or row >= (len of widget.filtered):
+        return null
+    local item_index is row
+    if widget._filtered_indices != null:
+        item_index is widget._filtered_indices[row]
+    # The caller may have reordered or shortened items since filtering.
+    if item_index >= (len of widget.items) or widget.items[item_index] != widget.filtered[row]:
+        return null
+    widget.hover_index is row
+    widget.selected is item_index
+    widget.filter_text is widget.filtered[row]
+    widget.open is false
+    if widget.on_change != null:
+        widget.on_change of widget
+
 define _mousedown_combobox(hit, root, mx, my, ev) as:
     if hit.enabled:
         if hit.open:
             # Select the item the click actually landed on (#577) — under
             # plain dispatch no mousemove need precede the click, so
             # hover_index cannot be trusted as the selection.
-            idx is _combobox_item_at of [hit, my]
-            if idx >= 0:
-                hit.hover_index is idx
-                hit.filter_text is hit.filtered[idx]
-                # Find original index
-                sel_text is hit.filtered[idx]
-                for oi in range of (len of hit.items):
-                    if hit.items[oi] == sel_text:
-                        hit.selected is oi
-                hit.open is false
-                if hit.on_change != null:
-                    hit.on_change of hit
+            local row is _combobox_item_at of [hit, my]
+            if row >= 0:
+                _select_combobox_row of [hit, row]
             else:
                 hit.open is false
         else:
             hit.open is true
             hit.filter_text is ""
             hit.filtered is hit.items
+            hit._filtered_indices is null
             hit.hover_index is 0
             hit.cursor is 0
 
@@ -499,12 +510,7 @@ define _handle_combobox_key(widget, ev) as:
         widget.open is false
         return null
     if k == "return":
-        if widget.hover_index >= 0 and widget.hover_index < (len of widget.filtered):
-            widget.filter_text is widget.filtered[widget.hover_index]
-            widget.selected is widget.hover_index
-            widget.open is false
-            if widget.on_change != null:
-                widget.on_change of widget
+        _select_combobox_row of [widget, widget.hover_index]
         return null
     if k == "up":
         widget.hover_index is widget.hover_index - 1
@@ -532,9 +538,11 @@ define _handle_combobox_key(widget, ev) as:
         widget.cursor is len of widget.filter_text
     # Re-filter
     widget.filtered is []
+    widget._filtered_indices is []
     for i in range of (len of widget.items):
         if (len of widget.filter_text) == 0 or (contains of [str_lower of widget.items[i], str_lower of widget.filter_text]):
             append of [widget.filtered, widget.items[i]]
+            append of [widget._filtered_indices, i]
     widget.hover_index is 0
 
 _register_widget of ["text_input", {

@@ -1,0 +1,1 @@
+- Choosing a filtered `ui.combobox` row with Return or a click now sets `selected` to its original index in `items`, even when labels repeat (#3341).
