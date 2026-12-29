@@ -327,58 +327,80 @@ define _clear_hover_combobox(widget) as:
     widget.hover_index is -1
 
 define _handle_text_key(widget, ev) as:
-    # A caller may replace text without moving the caret.
-    widget.cursor is max of [0, min of [widget.cursor, len of widget.text]]
-    k is ev.key
-    shift is _ev_flag of ev.shift   # #1637: gfx_poll delivers bools
-    ctrl is _ev_flag of ev.ctrl
-    # Ctrl+key shortcuts
-    if ctrl:
+    # A caller may replace text without moving the caret or selection.
+    local size is len of widget.text
+    widget.cursor is max of [0, min of [widget.cursor, size]]
+    local has_selection is false
+    if widget.sel_start != null and widget.sel_start >= 0 and widget.sel_end != null and widget.sel_end >= 0:
+        widget.sel_start is min of [widget.sel_start, size]
+        widget.sel_end is min of [widget.sel_end, size]
+        has_selection is widget.sel_start != widget.sel_end
+        if not has_selection:
+            _clear_selection of widget
+        else:
+            # A replacement can put an edge inside a UTF-8 character.
+            # Its lead is at most three bytes back. Expand only a split
+            # character, keeping the anchor and active end in their order.
+            local lower is min of [widget.sel_start, widget.sel_end]
+            for endpoint in ["sel_start", "sel_end"]:
+                local edge is widget[endpoint]
+                if edge == 0 or edge == size:
+                    continue
+                local pos is max of [0, edge - 3]
+                loop while pos < edge:
+                    local next_offset is _text_next_offset of [widget.text, pos]
+                    if next_offset > edge and edge == lower:
+                        break
+                    pos is next_offset
+                widget[endpoint] is pos
+            widget.cursor is widget.sel_end
+
+    local k is ev.key
+    local shift is _ev_flag of ev.shift   # #1637: gfx_poll delivers bools
+    local ctrl is _ev_flag of ev.ctrl
+    local alt is _ev_flag of ev.alt
+    if ctrl and not alt:
         if k == "a":
             widget.sel_start is 0
-            widget.sel_end is len of widget.text
-            widget.cursor is len of widget.text
+            widget.sel_end is size
+            widget.cursor is size
             return null
-        if k == "c":
+        if k == "c" or k == "x":
+            if not has_selection:
+                return null
             _ui.clipboard is _get_selected_text of widget
-            return null
-        if k == "x":
-            _ui.clipboard is _get_selected_text of widget
-            if (len of _ui.clipboard) > 0:
+            if k == "x":
                 _delete_selection of widget
                 if widget.on_change != null:
                     widget.on_change of widget
             return null
         if k == "v":
             if (len of _ui.clipboard) > 0:
-                if widget.sel_start != null and widget.sel_start >= 0 and widget.sel_end != null and widget.sel_end >= 0:
-                    _delete_selection of widget
-                before is widget.text[:widget.cursor]
-                after is widget.text[widget.cursor:]
-                widget.text is before + _ui.clipboard + after
-                widget.cursor is widget.cursor + (len of _ui.clipboard)
-                if widget.on_change != null:
-                    widget.on_change of widget
+                _insert_char of [widget, _ui.clipboard]
             return null
     if k == "left" or k == "right" or k == "home" or k == "end":
-        if shift:
-            if widget.sel_start == null or widget.sel_start < 0:
-                widget.sel_start is widget.cursor
-        else:
-            _clear_selection of widget
-        if k == "left" and widget.cursor > 0:
+        if shift and not has_selection:
+            widget.sel_start is widget.cursor
+        # An unshifted arrow collapses the range without taking another step.
+        if not shift and has_selection and k == "left":
+            widget.cursor is min of [widget.sel_start, widget.sel_end]
+        elif not shift and has_selection and k == "right":
+            widget.cursor is max of [widget.sel_start, widget.sel_end]
+        elif k == "left" and widget.cursor > 0:
             widget.cursor is (_text_last_char of [widget.text, widget.cursor])[0]
-        elif k == "right" and widget.cursor < (len of widget.text):
+        elif k == "right" and widget.cursor < size:
             widget.cursor is _text_next_offset of [widget.text, widget.cursor]
         elif k == "home":
             widget.cursor is 0
         elif k == "end":
-            widget.cursor is len of widget.text
-        if shift:
+            widget.cursor is size
+        if shift and widget.sel_start != widget.cursor:
             widget.sel_end is widget.cursor
+        else:
+            _clear_selection of widget
         return null
     if k == "backspace":
-        if widget.sel_start != null and widget.sel_start >= 0 and widget.sel_end != null and widget.sel_end >= 0:
+        if has_selection:
             _delete_selection of widget
             if widget.on_change != null:
                 widget.on_change of widget
@@ -391,11 +413,11 @@ define _handle_text_key(widget, ev) as:
             if widget.on_change != null:
                 widget.on_change of widget
     elif k == "delete":
-        if widget.sel_start != null and widget.sel_start >= 0 and widget.sel_end != null and widget.sel_end >= 0:
+        if has_selection:
             _delete_selection of widget
             if widget.on_change != null:
                 widget.on_change of widget
-        elif widget.cursor < (len of widget.text):
+        elif widget.cursor < size:
             local end is _text_next_offset of [widget.text, widget.cursor]
             local before is widget.text[:widget.cursor]
             local after is widget.text[end:]
@@ -418,8 +440,8 @@ define _handle_text_key(widget, ev) as:
     elif k == "tab":
         # Tab navigates focus in single-line editors; it is never text here.
         return null
-    else:
-        ch is key_to_char of [k, shift]
+    elif not ctrl and not alt:
+        local ch is key_to_char of [k, shift]
         if ch != "":
             _insert_char of [widget, ch]
 

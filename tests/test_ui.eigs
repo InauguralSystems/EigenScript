@@ -6378,6 +6378,128 @@ define _test_dock_render_2669(dk, hosted, body) as:
         assert_true of [(len of prims) > 0 and (_widest_1683 of prims) <= body[2], "#2669 dock ownership survives drawing the dock or its label"]
 _test_dock_render_2669 of [dk1683b, auto1683, rab1683]
 
+# Text shortcuts and selection edges (#3369). Tab focuses the field just
+# as it would in an application with no registered hotkeys.
+define _test_text_input_keys_3369() as:
+    local saved_ui is {}
+    for field in keys of _ui:
+        saved_ui[field] is _ui[field]
+    _ui.modal_stack is []
+    _ui.hotkeys is []
+    _ui.focus_index is -1
+    _ui.focused_widget is null
+    _ui.focused_input is null
+    _ui.clipboard is ""
+
+    local form is panel of ["root3369", 0, 0, 400, 300]
+    local changes is []
+    local editor is text_input of ["name3369", 10, 10, 200, "", (w) => append of [changes, w.text]]
+    add_child of [form, editor]
+
+    define key(k, ctrl is false, shift is false, alt is false) as:
+        handle_key of [form, {"type": "keydown", "key": k, "ctrl": ctrl, "shift": shift, "alt": alt}]
+
+    define reset(text) as:
+        editor.text is text
+        key of "end"
+        list_truncate of [changes, 0]
+
+    key of "tab"
+    for chord in [["s", true, false], ["f", false, true], ["2", 1, 0], ["2", 0, 1], ["/", true, false], ["/", false, true]]:
+        reset of "abc"
+        key of [chord[0], chord[1], false, chord[2]]
+        assert_eq of [[editor.text, changes], ["abc", []], f"#3369 no insertion or callback for [key, ctrl, alt] {chord}"]
+
+    reset of "abc"
+    key of ["x", false, true]
+    assert_eq of [[editor.text, changes], ["abcX", ["abcX"]], "#3369 Shift still types a capital once"]
+
+    reset of "abc"
+    key of ["a", true]
+    key of "left"
+    key of "x"
+    assert_eq of [[editor.text, editor.cursor], ["xabc", 1], "#3369 Left collapses Select All to the start"]
+    reset of "abc"
+    key of ["a", true]
+    key of "right"
+    assert_eq of [[editor.cursor, editor.sel_start, editor.sel_end], [3, -1, -1], "#3369 Right collapses Select All to the end"]
+    reset of "aébc"
+    key of "left"
+    key of ["left", false, true]
+    key of ["left", false, true]
+    key of "right"
+    assert_eq of [editor.cursor, 4, "#3369 Right collapses a reversed selection to its upper byte offset"]
+
+    # Replacing text can leave either selection edge inside a character.
+    reset of "a"
+    key of ["a", true]
+    editor.text is "é"
+    key of "right"
+    key of "x"
+    assert_eq of [[editor.text, editor.cursor, utf8.utf8_validate of editor.text, len of changes], ["éx", 3, true, 1], "#3369 Right keeps a replacement character whole"]
+    reset of "abc"
+    key of "home"
+    key of "right"
+    key of ["end", false, true]
+    editor.text is "éz"
+    key of "left"
+    key of "x"
+    assert_eq of [[editor.text, editor.cursor, utf8.utf8_validate of editor.text, len of changes], ["xéz", 1, true, 1], "#3369 Left keeps a replacement character whole"]
+    reset of "abc"
+    key of ["left", false, true]
+    key of ["left", false, true]
+    editor.text is "é€"
+    key of ["right", false, true]
+    assert_eq of [[editor.sel_start, editor.sel_end, editor.cursor], [5, 2, 2], "#3369 Shift retains the reversed anchor after replacing text"]
+    reset of "a"
+    key of ["a", true]
+    editor.text is "a" + (chr of 160) + "b"
+    key of "right"
+    assert_eq of [editor.cursor, 1, "#3369 a stray continuation byte remains individually reachable"]
+
+    reset of "abc"
+    key of ["a", true]
+    key of ["c", true]
+    reset of "xy"
+    key of ["a", true]
+    key of ["v", true, false, true]
+    assert_eq of [[editor.text, editor.cursor, editor.sel_start, editor.sel_end, changes], ["xy", 2, 0, 2, []], "#3369 Ctrl+Alt+V preserves selected text without pasting"]
+
+    for shortcut in ["c", "x"]:
+        reset of "abc"
+        key of ["a", true]
+        key of ["c", true]
+        key of "end"
+        key of [shortcut, true]
+        key of ["v", true]
+        assert_eq of [[editor.text, changes], ["abcabc", ["abcabc"]], f"#3369 Ctrl+{shortcut} with no selection preserves the clipboard"]
+
+    reset of "abc"
+    key of ["left", false, true]
+    key of ["x", true]
+    key of ["a", true]
+    key of ["v", true]
+    assert_eq of [[editor.text, changes], ["c", ["ab", "c"]], "#3369 cut and paste each replace one selection and notify once"]
+
+    reset of "abc"
+    key of ["right", false, true]
+    key of "backspace"
+    assert_eq of [[editor.text, changes], ["ab", ["ab"]], "#3369 Backspace after Shift+Right at the end"]
+    reset of "abc"
+    key of "home"
+    key of ["left", false, true]
+    key of "delete"
+    assert_eq of [[editor.text, changes], ["bc", ["bc"]], "#3369 Delete after Shift+Left at the start"]
+    reset of ""
+    key of ["a", true]
+    key of "delete"
+    assert_eq of [changes, [], "#3369 deleting an empty range sends no change notification"]
+
+    for field in keys of saved_ui:
+        _ui[field] is saved_ui[field]
+
+_test_text_input_keys_3369 of []
+
 # Right-click focus (#3403). Keep the fixture independent of earlier UI events.
 define _test_right_click_focus_3403() as:
     local saved_ui is {}
