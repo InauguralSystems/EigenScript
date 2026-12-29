@@ -926,6 +926,9 @@ define app_loop(root, on_key, on_tick) as:
     _running is 1
     # A request_quit from a previous loop must not quit this one (#564).
     _ui.quit_requested is false
+    # A click may already be queued when the window opens. Handlers need
+    # absolute positions before the first poll, just as on later frames (#3404).
+    _layout of [root, 0, 0]
     # Build initial focus list
     _ui.focus_list is []
     _build_focus_list of root
