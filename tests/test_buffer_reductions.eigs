@@ -1,0 +1,88 @@
+# #3409: reduce and search numeric buffers in place, in every EIGS_STRICT state.
+load_file of "lib/test.eigs"
+
+define check_search(data, needle, expected, label) as:
+    local found is list_index_of of [data, needle]
+    assert_eq of [found, expected, label + " index"]
+    assert_eq of [num_type of found, "int", label + " index kind"]
+    assert_eq of [list_contains of [data, needle], expected >= 0, label + " membership"]
+
+define refusal_of(op, arg) as:
+    try:
+        op of arg
+        return ["answered", ""]
+    catch err:
+        return [err.kind, err.message]
+
+b is buf_from_list of [1, 5, -7]
+assert_eq of [max of b, 5.0, "maximum retains its sign"]
+assert_eq of [min of b, -7.0, "minimum retains its sign"]
+assert_eq of [num_type of (max of b), "float", "maximum is a float"]
+assert_eq of [num_type of (min of b), "float", "minimum is a float"]
+check_search of [b, 5, 1, "integer needle"]
+check_search of [b, -7.0, 2, "last cell"]
+check_search of [b, 7, -1, "missing number"]
+check_search of [b, "5", -1, "no string coercion"]
+
+single is buf_from_list of ([-2.5])
+assert_eq of [[min of single, max of single], [-2.5, -2.5], "single negative cell"]
+
+matrix is reshape of [buf_from_list of [2, 2, 8, -9], 2, 2]
+assert_eq of [[min of matrix, max of matrix], [-9.0, 8.0], "reduce every row"]
+check_search of [matrix, 2.0, 0, "first occurrence"]
+check_search of [matrix, -9, 3, "flat row-major index"]
+
+empty is buffer of 0
+check_search of [empty, 1, -1, "empty buffer"]
+check_search of [empty, true, -1, "no comparison on empty input"]
+for reduce_fn in [min, max]:
+    local refusal is refusal_of of [reduce_fn, empty]
+    assert_eq of [refusal[0], "value", "empty reduction raises"]
+    assert_eq of [refusal, refusal_of of [reduce_fn, []], "same error as an empty list"]
+for search_fn in [list_index_of, list_contains]:
+    local refusal is refusal_of of [search_fn, [b, true]]
+    assert_eq of [refusal[0], "type_mismatch", "bool compared to a number"]
+    assert_eq of [refusal, refusal_of of [search_fn, [[1.0], true]], "same error as a numeric list"]
+
+# N2: the adjacent int is rounded when cast to double. It cannot match.
+wide is buf_from_list of [9007199254740992.0, 9223372036854775808.0, 9007199254740994.0]
+check_search of [wide, 9007199254740993, -1, "no rounded integer match"]
+check_search of [wide, 9223372036854775807, -1, "no rounded INT64_MAX match"]
+check_search of [wide, 9007199254740994, 2, "exact integer above 2^53"]
+
+for pair in [[-0.0, 0.0], [0.0, -0.0]]:
+    local z is buf_from_list of pair
+    assert_eq of [f64_bits of (min of z), f64_bits of -0.0, "min selects negative zero"]
+    assert_eq of [f64_bits of (max of z), f64_bits of 0.0, "max selects positive zero"]
+    check_search of [z, 0, 0, "signed zeros compare equal"]
+
+# Stored IEEE values are data, even in strict mode. Keep the payload intact.
+flags_before is math_flags of null
+inf_value is f64_from_bits of 0x7FF0000000000000
+extremes is buf_from_list of [1, inf_value, f64_from_bits of 0xFFF0000000000000]
+assert_eq of [max of extremes, inf_value, "positive infinity wins"]
+assert_eq of [min of extremes, extremes[2], "negative infinity wins"]
+check_search of [extremes, inf_value, 1, "infinity matches"]
+payload is 0x7FF0000000000001
+for pos in [0, 1, 2]:
+    local samples is buf_from_list of [1, 2, 3]
+    buf_set_bits of [samples, pos, payload]
+    for reduce_fn in [min, max]:
+        local result is reduce_fn of samples
+        assert_eq of [f64_bits of result, 0x7FF8000000000000, "NaN propagates from every position"]
+    check_search of [samples, samples[pos], -1, "NaN never matches"]
+    assert_eq of [buf_get_bits of [samples, pos], payload, "stored NaN bits unchanged"]
+    if pos == 0:
+        check_search of [samples, 3, 2, "match after NaN"]
+assert_eq of [math_flags of null, flags_before, "selection and equality leave math flags alone"]
+
+check_search of [[1, true], 1, 0, "list match before a bool mismatch"]
+check_search of [[[1], [2]], [2], 1, "list elements still compare structurally"]
+
+packed is byte_buffer of 3
+for reduce_fn in [sum, mean, min, max]:
+    assert_eq of [(refusal_of of [reduce_fn, packed])[0], "type_mismatch", "byte buffer reduction refused"]
+for search_fn in [list_index_of, list_contains]:
+    assert_eq of [(refusal_of of [search_fn, [packed, 0]])[0], "type_mismatch", "byte buffer search refused"]
+
+test_summary of null

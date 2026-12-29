@@ -1,0 +1,5 @@
+echo "[42m5] Numeric buffer reductions and membership (#3409)"
+check_eigs_suite "buffer reductions and membership (default)" test_buffer_reductions.eigs "All tests passed."
+EIGS_STRICT=0 check_eigs_suite "buffer reductions and membership (EIGS_STRICT=0)" test_buffer_reductions.eigs "All tests passed."
+EIGS_STRICT=1 check_eigs_suite "buffer reductions and membership (EIGS_STRICT=1)" test_buffer_reductions.eigs "All tests passed."
+echo ""

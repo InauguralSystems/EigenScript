@@ -301,8 +301,8 @@ tokens, and raises `value` naming any integer token outside int64.
 | `fill` | `fill of [count, value]` | Construct a list of repeated values. The count must be an exact int64 under N5, including integral floats. A negative count raises `value`. A count above 10,000,000 raises `limit` before allocation. |
 | `get_at` | `get_at of [list, index]` | Get element at index; negative indices count from the end, like `[]`. Also takes a **buffer**: `get_at of [buf, i]`, or `get_at of [shaped_buf, row, col]`. Integer positions, lengths and counts accept integral floats; fractions or values outside the C int range raise `value` (N5). Buffer reads preserve IEEE values. |
 | `hex` | `hex of n` or `hex of [n, nibbles]` | Exact uppercase hex digits for any non-negative int64. Value and optional nibble count follow N5; fractions raise, integral floats convert. Width clamps to 0..16, never truncating digits. |
-| `list_contains` | `list_contains of [list, value]` | `true` if any element structurally equals `value`, else `false` — the list counterpart of the string-only `contains`. |
-| `list_index_of` | `list_index_of of [list, value]` | First structural match index as an int, or int -1 when absent; exact numeric equality (N2). |
+| `list_contains` | `list_contains of [list, value]` or `list_contains of [buffer, value]` | `true` if any list element or buffer cell equals `value` under `==`, else `false`. Lists and dictionaries compare by structure. |
+| `list_index_of` | `list_index_of of [list, value]` or `list_index_of of [buffer, value]` | First zero-based index matching `value` under `==`, or int -1 when absent. Numeric equality is exact (N2). A shaped buffer uses flat row-major indices. |
 | `list_insert_at` | `list_insert_at of [list, index, value]` | Insert value at index, shift tail up (mutates) — dual of `list_remove_at`. `index == len` appends; indices outside [0, length] raise `index_range`. Returns the list. Integer positions, lengths and counts accept integral floats; fractions or values outside the C int range raise `value` (N5). |
 | `list_remove_at` | `list_remove_at of [list, index]` | Remove element at index, shift tail down (mutates). Raises `index_range` outside [0, length). Returns the list. Integer positions, lengths and counts accept integral floats; fractions or values outside the C int range raise `value` (N5). |
 | `list_truncate` | `list_truncate of [list, new_len]` | Shrink list in-place to new_len items. No-op if new_len >= length. Returns the list. Integer positions, lengths and counts accept integral floats; fractions or values outside the C int range raise `value` (N5). |
@@ -357,16 +357,16 @@ print of (get_at of [[1, 2], 1])
 print of (hex of 65)
 ```
 
-**`list_contains`** · `[list, value]` → bool
+**`list_contains`** · `[list, value]` or `[buffer, value]` → bool
 
 ```eigenscript fragment
-print of (list_contains of [[1, 2], 2])
+print of (list_contains of [buf_from_list of [1, 5, -7], 5])
 ```
 
-**`list_index_of`** · `[list, value]` → num
+**`list_index_of`** · `[list, value]` or `[buffer, value]` → num
 
 ```eigenscript fragment
-print of (list_index_of of [[1, 2], 2])
+print of (list_index_of of [buf_from_list of [1, 5, -7], 5])
 ```
 
 **`list_insert_at`** · `[list, index, value]` → list
@@ -2140,7 +2140,7 @@ print of (args of null)
 
 ## Scalar Math
 
-Scalar arithmetic and its existing list forms accept infinity and NaN. With `EIGS_STRICT` unset or `0`, results follow IEEE 754 and C libm. With `EIGS_STRICT=1`, a non-finite result raises through the existing arithmetic or domain trap, while a finite result answers. `floor`, `ceil` and `round` return a non-finite result as a float when arithmetic traps are off. List `sum`, `mean` and `norm` accumulate doubles from left to right (the squares for `norm`); an all-int `sum` retains checked int64 arithmetic. `min`, `max` and `num_copy` pass values through without arithmetic flags in all three states. Scalar buffer reads preserve IEEE values. Buffer reductions use the arithmetic rule.
+Scalar arithmetic and its existing list forms accept infinity and NaN. With `EIGS_STRICT` unset or `0`, results follow IEEE 754 and C libm. With `EIGS_STRICT=1`, a non-finite result raises through the existing arithmetic or domain trap, while a finite result answers. `floor`, `ceil` and `round` return a non-finite result as a float when arithmetic traps are off. List `sum`, `mean` and `norm` accumulate doubles from left to right (the squares for `norm`); an all-int `sum` retains checked int64 arithmetic. `min`, `max` and `num_copy` pass values through without arithmetic flags in all three states. Scalar buffer reads preserve IEEE values. Buffer `sum`, `mean` and `norm` follow the arithmetic rule.
 
 <!-- api:begin scalar-math-abs -->
 
@@ -2154,8 +2154,8 @@ Scalar arithmetic and its existing list forms accept infinity and NaN. With `EIG
 | `ceil` | `ceil of x` | Round up; int inputs remain exact. A float result fitting int64 becomes an int; otherwise it remains float. |
 | `cos` | `cos of x` | Cosine (radians). Numeric inputs convert to float; numeric results are floats. |
 | `floor` | `floor of x` | Round down; int inputs remain exact. A float result fitting int64 becomes an int; otherwise it remains float. |
-| `max` | `max of [n1, n2, ...]` | Winning numeric argument, retaining its int/float kind; compare int64 exactly, including mixed-kind comparisons. NaN propagates in any position. For zero ties, `-0.0` precedes the equivalent class `{0, 0.0}`; the first ordering-equivalent argument wins (R22-1). A non-number element raises an error naming its index and type. Empty input raises `value`, naming the builtin, in both call forms and every `EIGS_STRICT` state (R1.6b-D2). |
-| `min` | `min of [n1, n2, ...]` | Winning numeric argument, retaining its int/float kind; compare int64 exactly, including mixed-kind comparisons. NaN propagates in any position. For zero ties, `-0.0` precedes the equivalent class `{0, 0.0}`; the first ordering-equivalent argument wins (R22-1). A non-number element raises an error naming its index and type. Empty input raises `value`, naming the builtin, in both call forms and every `EIGS_STRICT` state (R1.6b-D2). |
+| `max` | `max of [n1, n2, ...]` or `max of buffer` | Return the winning number with its int/float kind. A buffer yields a float. Mixed-kind comparisons are exact. NaN propagates in any position. For zero ties, `-0.0` precedes the equivalent class `{0, 0.0}`. The first ordering-equivalent argument wins (R22-1). A non-number element raises an error naming its index and type. Empty input raises `value`, naming the builtin, in both call forms and every `EIGS_STRICT` state (R1.6b-D2). |
+| `min` | `min of [n1, n2, ...]` or `min of buffer` | Return the winning number with its int/float kind. A buffer yields a float. Mixed-kind comparisons are exact. NaN propagates in any position. For zero ties, `-0.0` precedes the equivalent class `{0, 0.0}`. The first ordering-equivalent argument wins (R22-1). A non-number element raises an error naming its index and type. Empty input raises `value`, naming the builtin, in both call forms and every `EIGS_STRICT` state (R1.6b-D2). |
 | `pi` | `pi of null` | The constant &pi; as a float (3.14159265...). |
 | `round` | `round of x` | Round half away from zero; int inputs remain exact. A float result fitting int64 becomes an int; otherwise it remains float. |
 | `sin` | `sin of x` | Sine (radians). Numeric inputs convert to float; numeric results are floats. |
@@ -2210,16 +2210,16 @@ print of (cos of 0.5)
 print of (floor of 0.5)
 ```
 
-**`max`** · `[n1, n2, ...]` → element
+**`max`** · `[n1, n2, ...]` or `buffer` → element
 
 ```eigenscript fragment
-print of (max of [2, 3, 1])
+print of (max of (buf_from_list of [1, 5, -7]))
 ```
 
-**`min`** · `[n1, n2, ...]` → element
+**`min`** · `[n1, n2, ...]` or `buffer` → element
 
 ```eigenscript fragment
-print of (min of [2, 3, 1])
+print of (min of (buf_from_list of [1, 5, -7]))
 ```
 
 **`pi`** · `null` → num
@@ -2256,7 +2256,9 @@ print of (to_int of 2.0)
 
 ## Tensor Math
 
-The [Scalar Math](#scalar-math) argument rule also applies to the element-wise arithmetic and list reductions below; other tensor functions retain their documented guards.
+The [Scalar Math](#scalar-math) arithmetic rule also applies to element-wise
+arithmetic and to `sum`, `mean` and `norm`. Other tensor functions retain
+their documented guards.
 
 **Numeric work wants a `buffer`.** A tensor argument (`t`, `a`, `b`, `matrix`)
 is any of: a number, a flat list of numbers, a nested list of lists (the 2-D
@@ -2275,8 +2277,9 @@ when the first row is empty and a later row has elements.
 
 **Container of the result**: a builtin that returns a tensor returns a
 *buffer* when **every** tensor operand was a buffer, and a *list* otherwise
-(so mixing a buffer with a list yields a list). Reductions (`sum`, `mean`,
-`norm`) return a number from either. `shape` always returns a list.
+(so mixing a buffer with a list yields a list). `sum`, `mean` and `norm`
+return a number for flat lists, nested lists and buffers. `min` and `max`
+accept flat numeric lists and buffers. `shape` always returns a list.
 
 **`zeros of n` returns a buffer** (#1093, breaking — it used to return a list);
 `zeros of [rows, cols]` still returns the nested list. Reach for
@@ -2485,6 +2488,17 @@ print of (scatter_add of [buffer of 2, [1], [2.0]])
 Buffer arithmetic stops at its first raised kernel result and releases its partial output; later elements are not read (#1417).
 
 ### Reductions
+
+`min` and `max` select a value from a flat numeric list or a buffer.
+They return a float for a buffer and raise `value` on empty input.
+In every mode they can return infinity and propagate NaN from any
+position. Neither operation changes `math_flags`.
+
+`list_index_of` returns the first matching zero-based index or `-1`.
+`list_contains` returns a bool. Both searches use `==`, so signed zeros
+match and NaN never does. All four scan a shaped buffer in flat row-major
+order without copying it to a list. As with `sum` and `mean`, passing a
+`byte_buffer` raises `type_mismatch`.
 
 <!-- api:begin reductions-mean -->
 

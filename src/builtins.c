@@ -2411,6 +2411,22 @@ static int builtin_numeric_order(EigsNum a, EigsNum b) {
     return b_negative_zero - a_negative_zero;
 }
 
+/* A buffer has only floats, so the first NaN settles the result. Like
+ * list min/max, selecting a stored value leaves arithmetic flags alone. */
+static Value *buffer_minmax(const Value *buffer, int want_max) {
+    double best = buffer_read_f64(buffer, 0);
+    if (isnan(best)) return make_float(best);
+    for (int i = 1; i < buffer->data.buffer.count; i++) {
+        double x = buffer_read_f64(buffer, i);
+        if (isnan(x)) return make_float(x);
+        /* R22-1 orders -0.0 before +0.0 even though they compare equal. */
+        if ((want_max ? x > best : x < best) ||
+            (x == 0.0 && best == 0.0 && (want_max ? !signbit(x) : signbit(x))))
+            best = x;
+    }
+    return make_float(best);
+}
+
 /* #317: min/max are N-ary reductions over a flat list of numbers — the old
  * code silently read only items[0..1] (`max of [1,2,3]` was 2) and returned 0
  * for a 1-element list. A single bare number returns itself (mirrors `sum`);
@@ -2424,19 +2440,24 @@ static Value* minmax_reduce(Value *arg, int want_max) {
         return g_has_error ? make_null() : builtin_number_value(n);
     }
     /* Keep the public guard names literal for the source/probe census. */
+    int is_buffer = arg && arg->type == VAL_BUFFER;
     if (want_max) {
-        ARG_GUARD(!arg || arg->type != VAL_LIST, "max", "a number or a list of numbers", make_float(0));
+        ARG_GUARD(!arg || (!is_buffer && arg->type != VAL_LIST),
+                  "max", "a number or a list of numbers", make_float(0));
     } else {
-        ARG_GUARD(!arg || arg->type != VAL_LIST, "min", "a number or a list of numbers", make_float(0));
+        ARG_GUARD(!arg || (!is_buffer && arg->type != VAL_LIST),
+                  "min", "a number or a list of numbers", make_float(0));
     }
     /* R1.6b-D2: no winner exists for an empty reduction, in either call
      * form and either strict mode. C2's integer identity belongs to sum. */
-    if (arg->data.list.count < 1) {
+    int count = is_buffer ? arg->data.buffer.count : arg->data.list.count;
+    if (count < 1) {
         rt_error(EK_VALUE, 0, "%s: expected at least one number", who);
         return make_null();
     }
+    if (is_buffer) return buffer_minmax(arg, want_max);
     EigsNum best = {0};
-    for (int i = 0; i < arg->data.list.count; i++) {
+    for (int i = 0; i < count; i++) {
         EIGS_VIEW(view_arg_i);
         Value *v = list_get_view(arg, i, &view_arg_i);
         if (!v || !val_is_number(v)) {
@@ -6757,55 +6778,57 @@ Value* builtin_list_insert_at(Value *arg) {
     return list;
 }
 
-/* list_index_of of [list, value] — index of the first element structurally
- * equal to value, reusing values_equal (the same comparison `==` uses), so
- * nested lists and dicts match by structure. -1 when absent. A wrong-shaped
- * argument raises type_mismatch in every EIGS_STRICT state (#2502). (This
- * comment once said there was "no raise mechanism in the builtin layer";
- * ARG_GUARD is one, and #1008 wired these guards into it.) */
+/* Both membership builtins stop at the first == match or comparison error. */
+static int sequence_index_of(Value *seq, Value *needle, const char *who) {
+    if (seq->type == VAL_BUFFER) {
+        if (!seq->data.buffer.count) return -1;
+        if (!val_is_number(needle)) {
+            /* Every cell has the same type. One comparison reproduces the
+             * bool/number error (#1637) or rules out every other type. */
+            EIGS_VIEW(cell);
+            EigsSlot first = slot_from_f64(buffer_read_f64(seq, 0));
+            return values_equal_op(slot_view(first, &cell), needle, who) ? 0 : -1;
+        }
+        EigsNum n;
+        if (!eigs_number_read(needle, &n, who)) return -1;
+        double target = n.is_int ? (double)n.value.i64 : n.value.f64;
+        /* N2: an int lost in conversion cannot equal any buffer cell. */
+        if (n.is_int && eigs_cmp_int_float(n.value.i64, target) != 0) return -1;
+        for (int i = 0; i < seq->data.buffer.count; i++)
+            if (buffer_read_f64(seq, i) == target) return i;
+        return -1;
+    }
+    for (int i = 0; i < seq->data.list.count; i++) {
+        EIGS_VIEW(cell);
+        int equal = values_equal_op(list_get_view(seq, i, &cell), needle, who);
+        if (g_has_error) return -1;
+        if (equal) return i;
+    }
+    return -1;
+}
+
 Value* builtin_list_index_of(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "list_index_of");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "list_index_of", "[list, value]", make_int(-1));
-    Value *list = list_get_ref(arg, 0);
-    EIGS_VIEW(view_arg_1);
-    Value *needle = list_get_view(arg, 1, &view_arg_1);
-    ARG_GUARD(!list || list->type != VAL_LIST,
+    Value *seq = list_get_ref(arg, 0);
+    ARG_GUARD(!seq || (seq->type != VAL_LIST && seq->type != VAL_BUFFER),
               "list_index_of", "a list as its first argument", make_int(-1));
-    for (int i = 0; i < list->data.list.count; i++) {
-        /* #1637: the `==` comparison, raising on bool vs num like `==`. */
-        EIGS_VIEW(view_list_i);
-        int equal = values_equal_op(list_get_view(list, i, &view_list_i), needle, "list_index_of");
-        /* #1417: structural buffer comparison can raise on a strict NaN. */
-        if (g_has_error) return make_null();
-        if (equal) return make_int(i);
-    }
-    /* the whole list was scanned and nothing equalled the needle —
-     * -1 is list_index_of's documented miss. */
-    return make_int(-1);
+    EIGS_VIEW(needle);
+    int index = sequence_index_of(seq, list_get_view(arg, 1, &needle), "list_index_of");
+    return g_has_error ? make_null() : make_int(index);
 }
 
-/* list_contains of [list, value] — true if any element structurally equals
- * value (same scan as list_index_of), else false. Bad args give false,
- * mirroring contains. */
 Value* builtin_list_contains(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "list_contains");
-    ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "list_contains", "[list, value]", make_bool(0));
-    Value *list = list_get_ref(arg, 0);
-    EIGS_VIEW(view_arg_1);
-    Value *needle = list_get_view(arg, 1, &view_arg_1);
-    ARG_GUARD(!list || list->type != VAL_LIST, "list_contains", "a list as its first argument", make_bool(0));
-    for (int i = 0; i < list->data.list.count; i++) {
-        /* #1637: the `==` comparison, raising on bool vs num like `==`. */
-        EIGS_VIEW(view_list_i);
-        int equal = values_equal_op(list_get_view(list, i, &view_list_i), needle, "list_contains");
-        /* #1417: structural buffer comparison can raise on a strict NaN. */
-        if (g_has_error) return make_null();
-        if (equal) return make_bool(1);
-    }
-    /* the scan completed and found nothing; 0 is the predicate's
-     * answer, not a stand-in for a rejected argument. */
-    return make_bool(0);
+    ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
+              "list_contains", "[list, value]", make_bool(0));
+    Value *seq = list_get_ref(arg, 0);
+    ARG_GUARD(!seq || (seq->type != VAL_LIST && seq->type != VAL_BUFFER),
+              "list_contains", "a list as its first argument", make_bool(0));
+    EIGS_VIEW(needle);
+    int index = sequence_index_of(seq, list_get_view(arg, 1, &needle), "list_contains");
+    return g_has_error ? make_null() : make_bool(index >= 0);
 }
 
 /* sort_by of [list, key_fn] — sort list by numeric keys from key_fn.
@@ -7622,9 +7645,9 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "round", make_builtin(builtin_round));
     /* @api {"name": "abs", "section": "scalar-math-abs", "signature": "`abs of x`", "summary": "Absolute value, preserving int or float kind. `abs` of INT64_MIN raises `value` because its positive magnitude does not fit in int64 (#1758 N4b).", "args": "`x`", "returns": "num", "example": "print of (abs of 0.5)"} */
     env_set_local_owned(env, "abs", make_builtin(builtin_abs));
-    /* @api {"name": "min", "section": "scalar-math-abs", "signature": "`min of [n1, n2, ...]`", "summary": "Winning numeric argument, retaining its int/float kind; compare int64 exactly, including mixed-kind comparisons. NaN propagates in any position. For zero ties, `-0.0` precedes the equivalent class `{0, 0.0}`; the first ordering-equivalent argument wins (R22-1). A non-number element raises an error naming its index and type. Empty input raises `value`, naming the builtin, in both call forms and every `EIGS_STRICT` state (R1.6b-D2).", "args": "`[n1, n2, ...]`", "returns": "element", "example": "print of (min of [2, 3, 1])"} */
+    /* @api {"name": "min", "section": "scalar-math-abs", "signature": "`min of [n1, n2, ...]` or `min of buffer`", "summary": "Return the winning number with its int/float kind. A buffer yields a float. Mixed-kind comparisons are exact. NaN propagates in any position. For zero ties, `-0.0` precedes the equivalent class `{0, 0.0}`. The first ordering-equivalent argument wins (R22-1). A non-number element raises an error naming its index and type. Empty input raises `value`, naming the builtin, in both call forms and every `EIGS_STRICT` state (R1.6b-D2).", "args": "`[n1, n2, ...]` or `buffer`", "returns": "element", "example": "print of (min of (buf_from_list of [1, 5, -7]))"} */
     env_set_local_owned(env, "min", make_builtin(builtin_min));
-    /* @api {"name": "max", "section": "scalar-math-abs", "signature": "`max of [n1, n2, ...]`", "summary": "Winning numeric argument, retaining its int/float kind; compare int64 exactly, including mixed-kind comparisons. NaN propagates in any position. For zero ties, `-0.0` precedes the equivalent class `{0, 0.0}`; the first ordering-equivalent argument wins (R22-1). A non-number element raises an error naming its index and type. Empty input raises `value`, naming the builtin, in both call forms and every `EIGS_STRICT` state (R1.6b-D2).", "args": "`[n1, n2, ...]`", "returns": "element", "example": "print of (max of [2, 3, 1])"} */
+    /* @api {"name": "max", "section": "scalar-math-abs", "signature": "`max of [n1, n2, ...]` or `max of buffer`", "summary": "Return the winning number with its int/float kind. A buffer yields a float. Mixed-kind comparisons are exact. NaN propagates in any position. For zero ties, `-0.0` precedes the equivalent class `{0, 0.0}`. The first ordering-equivalent argument wins (R22-1). A non-number element raises an error naming its index and type. Empty input raises `value`, naming the builtin, in both call forms and every `EIGS_STRICT` state (R1.6b-D2).", "args": "`[n1, n2, ...]` or `buffer`", "returns": "element", "example": "print of (max of (buf_from_list of [1, 5, -7]))"} */
     env_set_local_owned(env, "max", make_builtin(builtin_max));
     /* @api {"name": "pi", "section": "scalar-math-abs", "signature": "`pi of null`", "summary": "The constant &pi; as a float (3.14159265...).", "args": "`null`", "returns": "num", "example": "print of (pi of null)"} */
     env_set_local_owned(env, "pi", make_builtin(builtin_pi));
@@ -7878,9 +7901,9 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "list_remove_at", make_builtin(builtin_list_remove_at));
     /* @api {"name": "list_insert_at", "section": "lists-append", "signature": "`list_insert_at of [list, index, value]`", "summary": "Insert value at index, shift tail up (mutates) — dual of `list_remove_at`. `index == len` appends; indices outside [0, length] raise `index_range`. Returns the list. Integer positions, lengths and counts accept integral floats; fractions or values outside the C int range raise `value` (N5).", "args": "`[list, index, value]`", "returns": "list", "example": "print of (list_insert_at of [[1, 3], 1, 2])"} */
     env_set_local_owned(env, "list_insert_at", make_builtin(builtin_list_insert_at));
-    /* @api {"name": "list_index_of", "section": "lists-append", "signature": "`list_index_of of [list, value]`", "summary": "First structural match index as an int, or int -1 when absent; exact numeric equality (N2).", "args": "`[list, value]`", "returns": "num", "example": "print of (list_index_of of [[1, 2], 2])"} */
+    /* @api {"name": "list_index_of", "section": "lists-append", "signature": "`list_index_of of [list, value]` or `list_index_of of [buffer, value]`", "summary": "First zero-based index matching `value` under `==`, or int -1 when absent. Numeric equality is exact (N2). A shaped buffer uses flat row-major indices.", "args": "`[list, value]` or `[buffer, value]`", "returns": "num", "example": "print of (list_index_of of [buf_from_list of [1, 5, -7], 5])"} */
     env_set_local_owned(env, "list_index_of", make_builtin(builtin_list_index_of));
-    /* @api {"name": "list_contains", "section": "lists-append", "signature": "`list_contains of [list, value]`", "summary": "`true` if any element structurally equals `value`, else `false` — the list counterpart of the string-only `contains`.", "args": "`[list, value]`", "returns": "bool", "example": "print of (list_contains of [[1, 2], 2])"} */
+    /* @api {"name": "list_contains", "section": "lists-append", "signature": "`list_contains of [list, value]` or `list_contains of [buffer, value]`", "summary": "`true` if any list element or buffer cell equals `value` under `==`, else `false`. Lists and dictionaries compare by structure.", "args": "`[list, value]` or `[buffer, value]`", "returns": "bool", "example": "print of (list_contains of [buf_from_list of [1, 5, -7], 5])"} */
     env_set_local_owned(env, "list_contains", make_builtin(builtin_list_contains));
     /* @api {"name": "sort_by", "section": "lists-append", "signature": "`sort_by of [list, key_fn]`", "summary": "Stably sort list by numeric keys from key_fn, evaluated once per element; equal keys keep their input order on every platform. Returns a new sorted list", "args": "`[list, key_fn]`", "returns": "list", "example": "print of (sort_by of [[3, 1, 2], (x) => x])"} */
     env_set_local_owned(env, "sort_by", make_builtin(builtin_sort_by));

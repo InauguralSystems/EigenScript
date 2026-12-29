@@ -396,8 +396,18 @@ releases its partial output and does not read later elements (#1417).
 An all-int `sum` returns an exact int, while a
 float anywhere in a nested input selects float addition for the entire
 reduction. A buffer selects float addition too. An empty list's sum is int
-zero, in both call forms. Buffer reductions use IEEE arithmetic. A non-finite
-result raises `value` only with `EIGS_STRICT=1`.
+zero, in both call forms. On buffers, `sum`, `mean` and `norm` use IEEE
+arithmetic. A non-finite arithmetic result raises `value` only with
+`EIGS_STRICT=1`.
+
+`min` and `max` select a value from a flat numeric list or a buffer.
+They return a float for a buffer and raise `value` on empty input.
+In every mode they can return infinity and propagate NaN from any
+position. Neither operation changes `math_flags`.
+
+`list_contains` tests membership. `list_index_of` returns the first
+matching zero-based index or `-1` if absent. Both searches use `==`.
+For a shaped buffer, the index counts cells in row-major order.
 
 ```eigenscript
 exact is sum of [9007199254740993, 1]
@@ -708,7 +718,8 @@ infinities and NaNs in all modes (#2444).
 Buffers retain non-finite values like lists.
 Structural buffer equality compares stored doubles with IEEE equality, without
 raises or math flags; NaN differs from everything, including itself, infinities
-compare by sign, and signed zeros are equal. Buffer reductions and mixed operations follow the scalar arithmetic rule. `write_bytes`, `str_from_bytes`, `f64_from_bytes`, `inflate` and `buf_from_pcm16le` require exact bytes in 0..255 (N5/Q1).
+compare by sign, and signed zeros are equal. Arithmetic on buffers and
+mixed list/buffer operands follows the scalar arithmetic rule. `write_bytes`, `str_from_bytes`, `f64_from_bytes`, `inflate` and `buf_from_pcm16le` require exact bytes in 0..255 (N5/Q1).
 Raw copies, typed serialization and buffer-only work areas preserve their data.
 `type_mismatch` error in every `EIGS_STRICT` state. `str_from_bytes` validates and preserves every byte, including zero.
 

@@ -1561,6 +1561,9 @@
       "2175b6fc725553d83e745e380ecddc20ad81175878ea6d2854231e8bacdeea44"
     ],
     "source_sha256": {
+      "buffer_minmax": [
+        "6f8052a3f799ec8caa72fd7713a786a18554854879ff2e9bb6733bfcb1d2a7e5"
+      ],
       "builtin_max": [
         "2175b6fc725553d83e745e380ecddc20ad81175878ea6d2854231e8bacdeea44"
       ],
@@ -1568,7 +1571,7 @@
         "57e2a967de83cd8f19f756d38eed62e3e917f657be77d878ea2aaae5b69e24e7"
       ],
       "minmax_reduce": [
-        "48e14ef859e8f2ed316fec65ebc7a5272854a240182f40e118b4eae26bd64d4e"
+        "d41f8943793e494b7cbf205cafaba0b28e1263e06d1e09087222e0283152d1d0"
       ]
     }
   },
@@ -1587,6 +1590,9 @@
       "aa04459f66b91bc896e90d66cbef455dc88f9637cdc9c81d8841cd5f64ffdfe6"
     ],
     "source_sha256": {
+      "buffer_minmax": [
+        "6f8052a3f799ec8caa72fd7713a786a18554854879ff2e9bb6733bfcb1d2a7e5"
+      ],
       "builtin_min": [
         "aa04459f66b91bc896e90d66cbef455dc88f9637cdc9c81d8841cd5f64ffdfe6"
       ],
@@ -1594,7 +1600,7 @@
         "57e2a967de83cd8f19f756d38eed62e3e917f657be77d878ea2aaae5b69e24e7"
       ],
       "minmax_reduce": [
-        "48e14ef859e8f2ed316fec65ebc7a5272854a240182f40e118b4eae26bd64d4e"
+        "d41f8943793e494b7cbf205cafaba0b28e1263e06d1e09087222e0283152d1d0"
       ]
     }
   },
