@@ -16,7 +16,7 @@ define check_mixer(root) as:
     panel.w is 700
     ui.render of [root, 0, 0]
     assert_eq of [gfx_read of [100, panel._ay + panel.h - 4], [80, 80, 100], "horizontal scroll thumb"]
-    ui.ui_dispatch of [root, {"type": "wheel", "x": -10, "y": 0, "mx": 100, "my": 100}]
+    ui.ui_dispatch of [root, {"type": "wheel", "x": 10, "y": 0, "mx": 100, "my": 100}]
     ui.render of [root, 0, 0]
     assert_true of [strip._ax >= panel._ax and strip._ax + strip.w < panel._ax + panel.w, "scroll reaches Master"]
     assert_eq of [gfx_read of [bar._ax + bar.w - 3, bar._ay + bar.h // 2], ui.theme_color of ["slider_track", null], "Export is visible after scrolling"]

@@ -180,20 +180,20 @@ define _render_piano_kb(widget, ax, ay) as:
 
 # ---- Hit test functions ----
 
-define _hit_test_splitter(widget, ax, ay, mx, my) as:
+define _hit_test_splitter(widget, ax, ay, mx, my, wheel_path is null) as:
     sp is floor of widget.split_pos
     bw is widget.bar_width
     # Check divider bar
     if _point_in_rect of [mx, my, ax + sp, ay, bw, widget.h]:
         return widget
-    # Check panel A
-    if widget.panel_a != null:
-        hit is _hit_test of [widget.panel_a, ax, ay, mx, my]
+    # A panel can be wider than its painted side of the divider.
+    if widget.panel_a != null and (wheel_path == null or mx < ax + sp):
+        hit is _hit_test of [widget.panel_a, ax, ay, mx, my, wheel_path]
         if hit != null:
             return hit
     # Check panel B
-    if widget.panel_b != null:
-        hit is _hit_test of [widget.panel_b, ax + sp + bw, ay, mx, my]
+    if widget.panel_b != null and (wheel_path == null or mx >= ax + sp + bw):
+        hit is _hit_test of [widget.panel_b, ax + sp + bw, ay, mx, my, wheel_path]
         if hit != null:
             return hit
     return null
@@ -257,6 +257,7 @@ define _clear_pressed_piano_kb(widget) as:
 _register_widget of ["splitter", {
     "render": _render_splitter,
     "hit_test": _hit_test_splitter,
+    "hit_path": true,
     "on_mousedown": _mousedown_splitter,
     "on_mousemove": null,
     "on_drag": _drag_splitter,

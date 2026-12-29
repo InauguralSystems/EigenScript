@@ -335,7 +335,7 @@ define _dock_in_handle(r, mx, my, horiz) as:
 # Hit-testing: handles and title bars belong to the dock itself (so the
 # press routes to _mousedown_dock); a point in a visible body or the
 # center recurses into the hosted widget.
-define _hit_test_dock(widget, ax, ay, mx, my) as:
+define _hit_test_dock(widget, ax, ay, mx, my, wheel_path is null) as:
     if (not (_point_in_rect of [mx, my, ax, ay, widget.w, widget.h])):
         return null
     local v is dock_view of widget
@@ -348,12 +348,12 @@ define _hit_test_dock(widget, ax, ay, mx, my) as:
             if (_dock_in of [pe.title, mx, my]):
                 return widget
             if pe.body != null and (_dock_in of [pe.body, mx, my]):
-                local r is _hit_test of [pe.p.widget, ax, ay, mx, my]
+                local r is _hit_test of [pe.p.widget, ax, ay, mx, my, wheel_path]
                 if r != null:
                     return r
                 return widget
     if widget.center != null and (_dock_in of [v.center, mx, my]):
-        local rc is _hit_test of [widget.center, ax, ay, mx, my]
+        local rc is _hit_test of [widget.center, ax, ay, mx, my, wheel_path]
         if rc != null:
             return rc
     return widget
@@ -429,6 +429,7 @@ define _clear_pressed_dock(widget) as:
 _register_widget of ["dock", {
     "render": _render_dock,
     "hit_test": _hit_test_dock,
+    "hit_path": true,
     "on_mousedown": _mousedown_dock,
     "on_mousemove": null,
     "on_drag": _drag_dock,
