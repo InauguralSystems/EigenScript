@@ -629,6 +629,7 @@ define handle_key(root, ev) as:
 # Event ui_dispatch — registry-driven
 
 define ui_dispatch(root, ev) as:
+    local app_root is root
     # A modal owns ALL input — pointer AND keyboard (#631). Rebind the root to
     # the top of the stack BEFORE routing anything, so hit-testing, the
     # registry walk, hover, drag AND keyboard focus navigation/activation all
@@ -707,7 +708,8 @@ define ui_dispatch(root, ev) as:
     # Drag release — capture ends before the handlers run (a handler may
     # re-claim). A capturing custom widget sees the terminating mouseup
     # through on_mouse (#567), so press-move-release gestures complete.
-    if ev.type == "mouseup" and _ui.drag_widget != null:
+    local drag_release is ev.type == "mouseup" and _ui.drag_widget != null
+    if drag_release:
         local dw is _ui.drag_widget
         _ui.drag_widget is null
         dw.dragging is false
@@ -715,10 +717,22 @@ define ui_dispatch(root, ev) as:
             dw.on_mouse of [dw, ev]
         if dw.on_change != null:
             dw.on_change of dw
-        return null
+        if _ui.drag_widget != null or _ui.dnd_state.active:
+            return null
+        # A handler may detach the owner or change the top modal. Its
+        # hover details (e.g. a chart sample) can fall outside the new tree.
+        dw.hover is false
+        local owner_entry is _widget_registry[dw.type]
+        if owner_entry != null and owner_entry.clear_hover != null:
+            owner_entry.clear_hover of dw
+        # Start a fresh tooltip delay even when releasing over the owner.
+        _ui.tooltip_widget is null
+        root is app_root
+        if (len of _ui.modal_stack) > 0:
+            root is _ui.modal_stack[(len of _ui.modal_stack) - 1]
 
-    # Mouse move — update hover + tooltip
-    if ev.type == "mousemove":
+    # Motion during capture skipped hover. Recompute it at release (#3402).
+    if ev.type == "mousemove" or drag_release:
         _ui.last_mouse_x is mx
         _ui.last_mouse_y is my
         _clear_hover of root
@@ -743,9 +757,9 @@ define ui_dispatch(root, ev) as:
             entry is _widget_registry[hit.type]
             if entry != null and entry.on_mousemove != null:
                 entry.on_mousemove of [hit, root, mx, my]
-            # Raw-event seam (#567): a widget exposing on_mouse (canvas)
-            # also receives hover mousemoves with the full event dict.
-            if hit.on_mouse != null:
+            # Only real motion reaches on_mouse (#567). The capture owner
+            # already received the terminating mouseup.
+            if not drag_release and hit.on_mouse != null:
                 hit.on_mouse of [hit, ev]
         else:
             _ui.tooltip_widget is null

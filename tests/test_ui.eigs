@@ -6875,4 +6875,110 @@ define _test_wheel_routing_3359() as:
 
 _test_wheel_routing_3359 of []
 
+# #3402 — a captured drag can end without another mousemove.
+define _test_drag_release_3402() as:
+    local saved_ui is {}
+    for field in keys of _ui:
+        saved_ui[field] is _ui[field]
+    local saved_gfx is [_gfx_rec, _gfx_log]
+    _ui.modal_stack is []
+    _ui.drag_widget is null
+    _ui.dnd_state is {"active": false}
+    _ui.focus_list is []
+    _ui.focused_widget is null
+    _ui.focused_input is null
+    _ui.edit_root is null
+    _ui.window_w is 400
+    _ui.window_h is 100
+
+    local root is panel of ["root", 0, 0, 400, 100]
+    local level is slider of ["level", 10, 20, 100, 0, 100, 50, null]
+    local events is []
+    local go is button of ["go", 200, 20, 80, 24, "Go", (_w) => append of [events, "click"]]
+    go.on_mouse is (_w, ev) => append of [events, ev.type]
+    level.tooltip is "Level"
+    go.tooltip is "Start"
+    local popup is dropdown of ["popup", 200, 0, 80, ["First", "Second"], 1, null]
+    for child in [level, popup, go]:
+        add_child of [root, child]
+    render of [root, 0, 0]
+
+    define pointer(kind, x, y is 30) as:
+        ui_dispatch of [root, {"type": kind, "x": x, "y": y, "button": 1}]
+
+    pointer of ["mousemove", 60]
+    pointer of ["mousedown", 60]
+    pointer of ["mousemove", 240]
+    assert_eq of [[level.hover, go.hover, _ui.tooltip_widget], [true, false, null], "#3402 capture holds hover and suppresses tooltips"]
+    # gfx_ticks is fixed. Backdate the start to simulate a long drag.
+    _ui.tooltip_start_time -= 600
+    pointer of ["mouseup", 240]
+    assert_eq of [[go.hover, level.hover, events], [true, false, []], "#3402 release transfers hover without a click or raw mouse event"]
+    assert_eq of [[_ui.last_mouse_x, _ui.last_mouse_y, _ui.tooltip_x, _ui.tooltip_y], [240, 30, 240, 30], "#3402 the pointer and tooltip track the release position"]
+
+    assert_eq of [_ui.tooltip_start_time, gfx_ticks of null, "#3402 the button delay starts at release"]
+    _gfx_log is []
+    _gfx_rec is 1
+    _ui.tooltip_start_time -= 499
+    _render_tooltip of null
+    assert_eq of [_gfx_log, [], "#3402 time spent dragging does not count towards the tooltip delay"]
+    _ui.tooltip_start_time -= 1
+    _render_tooltip of null
+    assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 100]), ["Start"], "#3402 the button tooltip opens without further motion"]
+    _gfx_rec is 0
+
+    # Direct capture leaves the existing tooltip armed until release.
+    pointer of ["mousemove", 60]
+    claim_drag of level
+    _ui.tooltip_start_time -= 600
+    pointer of ["mouseup", 60]
+    assert_true of [level.hover and (same_object of [_ui.tooltip_widget, level]) and _ui.tooltip_start_time == (gfx_ticks of null), "#3402 release over the slider starts its delay again"]
+
+    # An open list covers the later sibling beneath it.
+    pointer of ["mousedown", 60]
+    popup.open is true
+    pointer of ["mouseup", 240]
+    assert_eq of [[popup.hover, popup.hover_index, popup.selected, go.hover, _ui.tooltip_widget], [true, 0, 1, false, null], "#3402 the popup row takes hover without selecting it"]
+    popup.open is false
+
+    # The dialog opened by the release handler excludes the chart from
+    # the hover walk, but the chart still draws its sample underneath.
+    local plot is chart of ["plot", 0, 0, 180, 100]
+    chart_add_series of [plot, chart_series of ["values", null, [0, 1, 2], null]]
+    add_child of [root, plot]
+    _layout of [root, 0, 0]
+    local point is chart_to_pixel of [plot, 1, 1]
+    pointer of ["mousemove", point[0], point[1]]
+    pointer of ["mousedown", point[0], point[1]]
+    pointer of ["mousemove", 140]
+    assert_eq of [[plot.hover, plot.hover_series, plot.hover_index], [true, 0, 1], "#3402 the captured chart still marks the hovered sample"]
+    local modal is dialog of ["modal", 200, 100, "Title", "", [], null]
+    local inside is button of ["inside", 100, 20, 80, 24, "Inside", null]
+    add_child of [modal, inside]
+    plot.on_change is (_w) => push_modal of [modal, root.w, root.h]
+    pointer of ["mouseup", 240]
+    assert_eq of [[inside.hover, go.hover], [true, false], "#3402 the dialog opened on release owns hover"]
+    assert_eq of [[plot.hover, plot.hover_series, plot.hover_index], [false, -1, -1], "#3402 release clears the chart sample behind the dialog"]
+    claim_drag of inside
+    inside.on_change is (_w) => pop_modal of null
+    pointer of ["mouseup", 240]
+    assert_eq of [[inside.hover, go.hover, events], [false, true, []], "#3402 closing the last modal restores hover to the app root"]
+
+    plot.visible is false
+    pointer of ["mousemove", 60]
+    pointer of ["mousedown", 60]
+    level.on_change is claim_drag
+    pointer of ["mouseup", 240]
+    assert_true of [(same_object of [_ui.drag_widget, level]) and not go.hover and _ui.tooltip_widget == null, "#3402 re-claiming capture defers hover"]
+    level.on_change is null
+    pointer of ["mouseup", 390]
+    assert_eq of [[level.hover, go.hover, _ui.tooltip_widget], [false, false, null], "#3402 a release over empty space clears hover"]
+
+    _gfx_rec is saved_gfx[0]
+    _gfx_log is saved_gfx[1]
+    for field in keys of saved_ui:
+        _ui[field] is saved_ui[field]
+
+_test_drag_release_3402 of []
+
 test_summary of null
