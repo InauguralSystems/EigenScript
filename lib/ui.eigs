@@ -258,8 +258,8 @@ define _draw_widget(widget, ox, oy) as:
     # Disabled overlay
     if widget.enabled != null and not widget.enabled:
         _draw_disabled_overlay of [ax, ay, widget.w, widget.h]
-    # Focus ring
-    if _ui.focused_widget != null and _ui.focused_widget.id == widget.id:
+    # Tabs draw their own ring around the active title.
+    if widget.type != "tabs" and _ui.focused_widget != null and _ui.focused_widget.id == widget.id:
         _draw_focus_ring of [ax, ay, widget.w, widget.h, _theme.radius_sm]
     return null
 
