@@ -3107,11 +3107,11 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "e3cf03f3b871b4206196bf676e5e5cdaf66c9bb552645f23f5e47457c3ad07e7"
+      "471882be3780f3a354d3018e5af3e0a2b2fe14d8e88d97ebb73389ffc8c9385d"
     ],
     "source_sha256": {
       "builtin_vm_run_bytecode": [
-        "e3cf03f3b871b4206196bf676e5e5cdaf66c9bb552645f23f5e47457c3ad07e7"
+        "471882be3780f3a354d3018e5af3e0a2b2fe14d8e88d97ebb73389ffc8c9385d"
       ],
       "vm_build_chunk_desc": [
         "56131f5a520be3bff59da05c8cc0203b0e9841de25d8bc7b76922aa2f9a21e18"

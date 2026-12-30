@@ -124,7 +124,7 @@ sigusr1_replace_sentinel "$FIX1" "@ARM1@" "$ARM1" || exit 1
 
 # The ARM sentinel must be absent until the first gated dump acknowledges it.
 rm -f "$ARM1"
-"$EIGS" "$FIX1" > "$OUT1" 2> "$ERR1" &
+EIGS_OBS_GATE_STATS=1 "$EIGS" "$FIX1" > "$OUT1" 2> "$ERR1" &
 PID=$!
 PIDS="$PIDS $PID"
 
@@ -155,6 +155,9 @@ fi
 # capability is preserved across two signals instead of being dropped.
 if grep -q "observer gate CLOSED" "$ERR1"; then
     pass "sigusr1: gated first dump declares absence of data (not equilibrium)"
+    if ! grep -qE '^obs-gate-cause: live observer dump, .*\.eigs line [1-9][0-9]*$' "$ERR1"; then
+        fail "sigusr1: first dump did not explain where recording began"
+    fi
     # A signal arriving immediately after arming may see too few observed
     # assignments, especially under ASan. Wait for the child to acknowledge
     # 5000 actual iterations after seeing this post-dump sentinel.

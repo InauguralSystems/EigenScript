@@ -3662,7 +3662,7 @@ Value* builtin_vm_run_bytecode(Value *arg) {
      *
      * Through eigs_obs_enable_runtime, not a bare assignment: this flip happens mid-
      * execution, so it must also record that earlier bindings have no history. */
-    eigs_obs_enable_runtime();
+    eigs_obs_enable_runtime("vm_run_bytecode", NULL, 0, NULL);
     /* #831: the compiler's temporal scan is what turns history recording on,
      * and it never saw this chunk — arm from the verified bytecode instead,
      * or the chunk's own `prev of` / `at` reads answer null whenever the
@@ -4039,7 +4039,7 @@ Value* builtin_sandbox_run(Value *arg) {
         chunk = NULL;
         abi_err = "sandbox descriptors cannot access temporal history";
     }
-    if (chunk) eigs_obs_enable_runtime();     /* #915: see vm_run_bytecode */
+    if (chunk) eigs_obs_enable_runtime("sandbox_run descriptor", NULL, 0, NULL);
     Value *out = make_dict(2);
     if (!chunk && !source_form) {
         /* Descriptor verification may already have interned constants before
@@ -4291,7 +4291,7 @@ Value* builtin_sandbox_run(Value *arg) {
             }
         }
     }
-    if (source_form && chunk) eigs_obs_enable_runtime();
+    if (source_form && chunk) eigs_obs_enable_runtime("sandbox_run source", NULL, 0, NULL);
     Value *result = chunk ? vm_execute(chunk, sbox) : NULL;
     g_try_depth = saved_try_depth;
     g_unobserved_depth = saved_unobserved_depth;

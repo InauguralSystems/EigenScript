@@ -182,7 +182,7 @@ void eigs_observer_dump(Env *leaf, const CallFrame *frame) {
          * programs most worth debugging. Flipping here is safe: the dump runs at
          * a loop safepoint, not in the signal handler, and g_obs_needed is
          * monotonic so this cannot flicker. */
-        eigs_obs_enable_runtime();
+        eigs_obs_enable_runtime("live observer dump", NULL, 0, NULL);
         /* The compiler may have omitted every sampling instruction.
          * Reuse the assignment slow path in both tiers from this point. */
         obs_flag_store(obs_dump_armed, 1);

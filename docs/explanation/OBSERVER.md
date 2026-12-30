@@ -512,10 +512,43 @@ observer state pays nothing for it; a program that does is unaffected.
 | control | effect |
 |---|---|
 | `EIGS_OBS_FORCE=1` | force observer recording ON, whatever the scan decided. The escape hatch, and the baseline arm for any measurement — one byte-identical binary serves both arms. |
-| `EIGS_OBS_GATE_STATS=1` | print one `obs-gate: observed\|unobserved <unit>` line per compiled unit on stderr, and at exit one `obs-gate: observe-calls N` line: how many times an observer update/sample entry point was *entered* (counted before its own gate test). A read-free program must report `0` — the observe ops skip the helper call outright when the gate is closed (#972, below), and the per-unit verdict alone cannot tell "skipped" from "called and returned at the gate". |
+| `EIGS_OBS_GATE_STATS=1` | Print the first reason for recording, a verdict per compiled file, and the number of calls to observer update and sample routines. |
 
-Both follow the tree's flag convention: any non-empty value that does not
-start with `0` turns the control on, so `=0` and `=` leave it off.
+Both controls accept any nonempty value except `0`. An empty value or `0`
+turns the control off.
+
+### Finding what opened the gate
+
+Run `EIGS_OBS_GATE_STATS=1 eigenscript main.eigs` and look on stderr for
+`obs-gate-cause:`. For example, if `main.eigs` loads `parts.eigs` and the
+sixth line of that file tests `stable of x`, the output can start with
+
+```text
+obs-gate-cause: stable, /work/parts.eigs line 6
+obs-gate: observed main.eigs
+obs-gate: observed /work/parts.eigs
+```
+
+The gate looks ahead into literal loads. It can find the word before the
+first file runs, even in an uncalled function. The first cause in scan
+order explains the decision for the whole program. A word found during
+the token scan can also be a field name.
+
+For a limit, look at the load on the reported line. For example,
+`obs-gate-cause: 1 MiB scan budget at data.eigs, parts.eigs line 9`
+means the scan stopped before reading `data.eigs`. The 65th load and a
+single file over 8 MiB have their own reasons. A computed path can also
+make the scan stop.
+
+Each `obs-gate: observed` or `obs-gate: unobserved` line describes one
+file at compile time. A later runtime request such as a live observer
+dump can open the gate after the last verdict. A host request without
+a source location names the operation instead. An isolated embed eval
+can start a new decision.
+
+At CLI exit, `obs-gate: observe-calls N` counts entries into the observer
+update and sample routines, before their own gate tests. A read-free
+program with the gate closed should report zero calls (#972).
 
 ### What arms the gate — the rule, precisely
 

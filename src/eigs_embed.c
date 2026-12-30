@@ -74,7 +74,7 @@ int eigs_state_init_runtime(EigsState *st) {
     /* #1038: a module compiled later cannot classify the surrounding native
      * host. Pin default embedding open; only the explicit eval opt-in may
      * renew permission for a compile verdict. CLI state setup is separate. */
-    eigs_obs_enable_runtime();
+    eigs_obs_enable_runtime("eigs_state_init_runtime", "<host>", 0, NULL);
     result = 0;
 out:
     embed_fenv_leave(&fenv);
@@ -252,9 +252,10 @@ static EigsValue *eval_source(const char *src, const char *file_dir,
             /* A public host arm applies across this boundary. The compiler's
              * own previous verdict does not carry such a one-unit request. */
             obs_flag_store(obs_compile_pending, !host_armed);
+            if (!host_armed) obs_flag_store(obs_cause_reported, 0);
         }
     } else {
-        eigs_obs_enable_runtime();
+        eigs_obs_enable_runtime("shared embed evaluation", file, 0, NULL);
     }
     /* A file's explicit base must beat a caller frame while compiling, but
      * must never outlive compilation: runtime eval belongs to its own frame.
@@ -827,7 +828,7 @@ static int register_host_function(const char *name, EigsHostFn fn, int record) {
      * after registration. Late registration records the gap; eval's guard
      * refuses to enter opaque host code with incomplete history. */
     obs_flag_store(eval_host_callbacks, 1);
-    eigs_obs_enable_runtime();
+    eigs_obs_enable_runtime("host callback", "<host>", 0, name);
     eigs_bool_gate_exempt((BuiltinFn)fn);   /* #1637: host functions are not bool-gated */
     Value *bv = make_builtin((BuiltinFn)fn);
     bv->data.host = 1;

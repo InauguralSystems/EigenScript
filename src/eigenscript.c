@@ -8111,18 +8111,40 @@ Value* env_get_local_hashed(Env *env, const char *name, uint32_t h) {
  * assignment. Turning recording ON mid-execution does not restore the history
  * of what already ran; it only stops the bleeding. The gap flag records that
  * distinction so the guards stay armed. */
-void eigs_obs_enable_runtime(void) {
+void eigs_obs_enable_runtime(const char *why, const char *file, int line, const char *target) {
     if (!eigs_current) return;
+    /* Claim the cause before publishing the decision. A worker that sees
+     * the gate open must not replace its reason with a later request. */
+    int report = !obs_flag_load_acquire(obs_cause_reported) &&
+                 eigs_env_flag("EIGS_OBS_GATE_STATS") &&
+                 !__atomic_exchange_n(&eigs_current->state->obs_cause_reported, 1, __ATOMIC_RELAXED);
     obs_flag_store(obs_compile_pending, 0);
-    if (g_obs_needed) return;
-    if (g_obs_exec_started) obs_flag_store(obs_history_gap, 1);
-    obs_flag_store(obs_needed, 1);
+    if (!g_obs_needed) {
+        if (g_obs_exec_started) obs_flag_store(obs_history_gap, 1);
+        obs_flag_store(obs_needed, 1);
+    }
+
+    /* Report here, while the source and load names still exist. A host can
+     * pin a provisionally open gate before the first compile, and a live
+     * dump can open a closed gate after the last one. Neither would be
+     * visible from the per-unit verdict alone. */
+    if (!report) return;
+    if (!file) {
+        file = vm_current_file();
+        line = vm_current_line();
+    }
+    if (line > 0)
+        fprintf(stderr, "obs-gate-cause: %s%s%s, %s line %d\n",
+                why, target ? " " : "", target ? target : "", file, line);
+    else
+        fprintf(stderr, "obs-gate-cause: %s%s%s, %s\n",
+                why, target ? " " : "", target ? target : "", file);
 }
 
 void eigs_obs_enable(void) {
     if (!eigs_current) return;
     obs_flag_store(obs_host_arm_pending, 1);
-    eigs_obs_enable_runtime();
+    eigs_obs_enable_runtime("eigs_obs_enable", NULL, 0, NULL);
 }
 
 Value* env_get(Env *env, const char *name) {

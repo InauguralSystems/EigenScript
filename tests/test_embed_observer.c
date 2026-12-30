@@ -295,6 +295,35 @@ static void entropy_direct(void) {
     check(answer == 1, "entropy host: the entropy route answers exactly 1");
     eigs_close(st);
 }
+/* #3416: force two distinct conservative decisions without any I/O.
+ * The reservation simulates another thread already scanning. Neither
+ * function is called, so the file need not exist. */
+static void scan_limits(void) {
+    const char *source = "define unused() as:\n    load_file of \"optional.eigs\"\n42\n";
+    EigsState *st = eigs_open();
+    eigs_set_eval_observer_isolated(1);
+    int reserved = eigs_process_single_thread_begin();
+    eval_num(source, 42, "busy source scan: optional unit compiles");
+    if (reserved) eigs_process_single_thread_end();
+    check(reserved && g_obs_needed, "busy source scan: observed");
+    eigs_close(st);
+
+    st = eigs_open();
+    eigs_set_eval_observer_isolated(1);
+    g_obs_gate_depth = 8;
+    eval_num(source, 42, "depth limit: optional unit compiles");
+    g_obs_gate_depth = 0;
+    check(g_obs_needed, "depth limit: observed");
+    eigs_close(st);
+
+    st = eigs_open();
+    eigs_set_eval_observer_isolated(1);
+    eval_num("42", 42, "isolated evaluation: closes gate");
+    eigs_set_eval_observer_isolated(0);
+    eval_num("42", 42, "shared evaluation: read-free unit still executes");
+    eigs_close(st);
+}
+
 static void eval_contract(void) {
     /* A native host can load/compile a module without routing through the
      * eval API. That module's verdict says nothing about the C caller. */
@@ -390,6 +419,7 @@ int main(int argc, char **argv) {
     else if (!raw_only && !direct_only) {
         raw_compile_then_arm();
         provider_can_join_attaching_worker();
+        scan_limits();
         eval_contract();
         isolated_host();
         isolated_gap_truth();
