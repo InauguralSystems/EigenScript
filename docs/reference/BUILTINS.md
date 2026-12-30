@@ -273,6 +273,42 @@ print of (weak_ref of {})
 
 <!-- api:end -->
 
+**Weak handles.** Each `weak_ref` call creates a fresh handle. With `==`
+and `same_object`, a handle equals only itself, even after its target
+expires. If `one` and `two` come from separate calls on the same object,
+`list_contains of [[one], two]` returns `false`. Comparing handles inside
+dicts uses the same rule.
+
+To compare live targets, use `same_object of [weak_get of one, weak_get of two]`.
+If both targets are gone, `same_object of [null, null]` also returns `true`.
+A successful read keeps its target alive while you hold the result. Keep
+the bindings local to a helper so they go out of scope after the check.
+
+```eigenscript
+define same_live_target(one, two) as:
+    local a is weak_get of one
+    local b is weak_get of two
+    return a != null and b != null and (same_object of [a, b])
+
+target is {}
+one is weak_ref of target
+two is weak_ref of target
+print of (one == two)
+print of (same_live_target of [one, two])
+target is null
+print of (same_live_target of [one, two])
+```
+
+```output
+false
+true
+false
+```
+
+Check for `null` explicitly because an empty list or dict is falsy even
+while alive. If you already hold the live target, check each handle in a
+watch list with `same_object of [weak_get of handle, target]`.
+
 Float arithmetic preserves IEEE NaN and infinity by default, without a
 `1e308` clamp. `/` returns float: nonzero divided by zero gives signed
 infinity; `0 / 0` and float `% 0` give NaN. Int `// 0` and `% 0` still
