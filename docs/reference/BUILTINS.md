@@ -1847,7 +1847,7 @@ floats `[0.001, 0.01, 0.1]`; the last is the compiled-in non-numeric
 | `load_file` | `load_file of "path.eigs"` | Execute a file in the current scope, yielding its top-level return value. Uses the same file-based resolution chain as `import` (below). A missing/unreadable path raises a catchable `io` error naming the roots tried; a parse/compile failure raises `parse`. |
 | `ls` | `ls of "path"` | List non-hidden directory entries as bytewise-sorted strings (the order of `LC_ALL=C ls -1`). I/O failure raises `io` with the path and OS reason. Trace-recorded, so replay is deterministic (#585). |
 | `mkdir` | `mkdir of "path"` | Create directory (and parents). `true` on success; I/O failure raises `io` with the path and OS reason. Trace-recorded: replay serves the recorded result and does not re-create the directory (#585). |
-| `mktemp` | `mktemp of null` | Create a temporary file and return its path. Under `EIGS_REPLAY`, raises a catchable filesystem-boundary error before creating a file |
+| `mktemp` | `mktemp of null` | Create a temporary file in `TMPDIR` (or `/tmp` if unset or empty) and return its path. Failure raises a catchable `io` error with the directory and OS reason. Under `EIGS_REPLAY`, raises a filesystem-boundary error before creating a file. |
 | `random_hex` | `random_hex of n` | Generate n random hex characters from /dev/urandom (`""` for `n <= 0` or `n > 256`). The count follows N5, then the C int range: integral floats convert; fractions raise `value` before replay or randomness. |
 | `read_bytes` | `read_bytes of path` / `read_bytes of [path, max_bytes]` | Read a file's or stream's raw bytes as a list of integers 0–255. The default cap is 10 MiB; `max_bytes` raises it up to the shared 512 MiB hard ceiling. Unseekable streams are read in chunks to EOF. Missing, unreadable, directory, and over-cap paths raise `io`; over-cap errors name the size, active cap, and `[path, max_bytes]` escape. An empty input returns `[]`. Trace-recorded, so replay is deterministic. The cap follows N5: integral floats convert; fractions raise `value`. Returned byte values are ints (N1/Q1). |
 | `read_line` | `read_line of null` | Blocking byte-exact line read from **stdin**: the returned string includes its line terminator (`\n`, with a preceding `\r` preserved), or `null` at EOF. Thus a terminated final line differs from an unterminated one, and an empty line is `"\n"`. Pipes and redirected regular files have identical semantics. Trace-recorded, so replay is deterministic |
@@ -1986,6 +1986,11 @@ define example(path) as:
 ```
 
 <!-- api:end -->
+
+`--test --trace-on-fail` uses `mktemp` for each tape. A failing test keeps
+its tape in `TMPDIR` (or `/tmp` if unset or empty) and prints a replay
+command. A passing test removes its tape. If the runner cannot create a
+tape, it reports the `mktemp` error and stops before running that test.
 
 ### Streaming Tensor I/O
 
