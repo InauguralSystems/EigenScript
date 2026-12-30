@@ -1826,6 +1826,11 @@ limits apply independently.
 value; falling off the end returns `null`. Parameters are separated by
 commas, in `define` and in lambdas alike: `define f(a b)` and `(a b) => e`
 are parse errors (a trailing comma, `define f(a, b,)`, is accepted).
+Parameter names must be distinct within each `define` or lambda.
+Repeating a name is a parse error at its second occurrence. In a
+`define`, this includes parameters with defaults. A nested function
+can reuse an outer parameter name.
+
 Calling conventions:
 
 - `f of x` — one argument.

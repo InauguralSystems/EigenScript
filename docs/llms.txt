@@ -107,6 +107,9 @@ a loop are compile errors.
 
 ## Definitions and the implicit `n`
 
+Use distinct parameter names within each `define` or lambda. Repeating a
+name is a parse error. This also applies to defaults in `define`.
+
 The default limit is 4096 live VM frames, including the module, callback
 entries and bridges that push a frame. Frameless operations do not count.
 Hosted native builds accept `--max-call-depth N` before the script or

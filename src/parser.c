@@ -329,6 +329,26 @@ static void p_expect_dot_key(Parser *p) {
     p_advance(p);
 }
 
+/* #3328: remember the first repeated name in this signature. Wait until
+ * the closing paren so missing commas and parameter limits take priority. */
+static void p_add_param(Parser *p, char **params, int slot, const Token **duplicate) {
+    const Token *t = p_advance(p);
+    params[slot] = xstrdup(t->str_val);
+    for (int i = 0; i < slot && !*duplicate; i++)
+        if (strcmp(params[i], params[slot]) == 0) *duplicate = t;
+}
+
+static void p_duplicate_param_error(const Token *t, int sig_err_base) {
+    if (!t || g_parse_errors != sig_err_base) return;
+    char msg[sizeof(g_first_error_msg)];
+    snprintf(msg, sizeof(msg), "duplicate parameter '%s'", t->str_val);
+    EIGS_DIAG("Parse error line %d:%d: duplicate parameter '%s'\n",
+              t->line, t->col + 1, t->str_val);
+    p_record_tok_error(t, "E002", msg);
+    p_print_caret(t->line, t->col);
+    g_parse_errors++;
+}
+
 /* #1254: parameters are `param { ',' param }` (docs/reference/SPEC.md#formal-grammar). After a
  * parameter (and its default), consume the comma; if the next token would
  * start another parameter with no comma between, report it here. Each
@@ -969,6 +989,7 @@ static ASTNode* parse_primary(Parser *p) {
             int param_count = 0;
             int lambda_cap_reported = 0;
             int sig_err_base = g_parse_errors;
+            const Token *duplicate = NULL;
             while (tok_is_ident_like(p_cur(p)->type) || tok_is_report(p_cur(p)->type)) {
                 p_report_error(p_cur(p), 0);
                 p_dunder_error(p_cur(p));
@@ -987,8 +1008,7 @@ static ASTNode* parse_primary(Parser *p) {
                     if (p_cur(p)->type == TOK_COMMA) p_advance(p);
                     continue;
                 }
-                params[param_count++] = xstrdup(p_cur(p)->str_val);
-                p_advance(p);
+                p_add_param(p, params, param_count++, &duplicate);
                 p_param_separator(p, params[param_count - 1], sig_err_base);
             }
             if (param_count == 0) {
@@ -996,6 +1016,7 @@ static ASTNode* parse_primary(Parser *p) {
                 param_count = 1;
             }
             p_expect(p, TOK_RPAREN);
+            p_duplicate_param_error(duplicate, sig_err_base);
             p_expect(p, TOK_ARROW); /* => */
             ASTNode *body = parse_expression(p);
             ASTNode *n = make_node(AST_LAMBDA, t->line);
@@ -1551,6 +1572,7 @@ static ASTNode* parse_statement_inner(Parser *p) {
             defaults = xcalloc(MAX_PARAMS, sizeof(ASTNode*));
             int param_cap_reported = 0;
             int sig_err_base = g_parse_errors;
+            const Token *duplicate = NULL;
             while (tok_is_ident_like(p_cur(p)->type) || tok_is_report(p_cur(p)->type)) {
                 p_report_error(p_cur(p), 0);
                 p_dunder_error(p_cur(p));
@@ -1577,13 +1599,12 @@ static ASTNode* parse_statement_inner(Parser *p) {
                 int slot = param_count;
                 param_lines[slot] = p_cur(p)->line;
                 param_cols[slot] = p_cur(p)->col;
-                params[param_count++] = xstrdup(p_cur(p)->str_val);
-                p_advance(p);
+                p_add_param(p, params, param_count++, &duplicate);
                 if (p_cur(p)->type == TOK_IS) {
                     p_advance(p);
                     defaults[slot] = parse_expression(p);
                     if (first_default < 0) first_default = slot;
-                } else if (first_default >= 0 && g_parse_errors == sig_err_base) {
+                } else if (first_default >= 0 && !duplicate && g_parse_errors == sig_err_base) {
                     EIGS_DIAG(
                         "Parse error line %d: required parameter '%s' cannot follow a parameter with a default\n",
                         p_cur(p)->line, params[slot]);
@@ -1592,6 +1613,7 @@ static ASTNode* parse_statement_inner(Parser *p) {
                 p_param_separator(p, params[slot], sig_err_base);
             }
             p_expect(p, TOK_RPAREN);
+            p_duplicate_param_error(duplicate, sig_err_base);
         }
         if (param_count == 0) {
             /* No explicit params: default to single param "n" */

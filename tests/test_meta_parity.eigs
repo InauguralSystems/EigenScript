@@ -400,6 +400,18 @@ parity of ["lambda: trailing comma still accepted",
 parity of ["lambda: empty signature binds implicit n",
     "dbl1254 is () => n * 2\ndbl1254 of 4", ["ok", 8]]
 
+# --- #3328: a repeated parameter used to bind only the last argument ---
+dup_define3328 is "define last3328(a, a) as:\n    return a\nlast3328 of [1, 2]"
+dup_lambda3328 is "fn3328 is (x, y,\n    x) => x\nfn3328 of [1, 2, 3]"
+parity of ["define: duplicate parameter raises", dup_define3328, ["err"]]
+parity of ["lambda: duplicate parameter raises", dup_lambda3328, ["err"]]
+check of ["meta: repeated parameter name", meta_err_msg of dup_define3328,
+    "parse error line 1: duplicate parameter 'a'"]
+check of ["meta: repeated parameter line", meta_err_msg of dup_lambda3328,
+    "parse error line 2: duplicate parameter 'x'"]
+parity of ["a nested lambda may reuse the outer parameter",
+    "define outer3328(x) as:\n    inc3328 is (x) => x + 1\n    return inc3328 of x\nouter3328 of 2", ["ok", 3]]
+
 # --- #1322: f-string interpolation converts with the builtin, whatever `str`
 # is bound to. Both evaluators lower `{e}` through a reserved name no source can
 # spell; the VM probe's eval can rebind the host's `str`, so restore it. ---
