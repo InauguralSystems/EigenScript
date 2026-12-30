@@ -922,9 +922,15 @@ build/$(UI_INPUT_VARIANT)/ui_sdl_input: tests/ui_sdl_input.c $(UI_INPUT_OBJ) $(w
 ui-sdl-input-gfx: build/$(UI_INPUT_VARIANT)/ui_sdl_input
 	SDL_VIDEODRIVER=dummy build/$(UI_INPUT_VARIANT)/ui_sdl_input
 
+# Include ext_gfx.c to exercise the poller with a deterministic SDL queue.
+GFX_DRAG_OBJ := $(filter-out build/release/main.o build/release/ext_gfx.o,$(OBJ_release))
+build/release/test_gfx_drag: tests/test_gfx_drag.c $(SRC_DIR)/ext_gfx.c $(GFX_DRAG_OBJ) $(wildcard $(SRC_DIR)/*.h) Makefile tools/werror_flags.txt
+	$(CC) $(FLAGS_release) -I$(SRC_DIR) -o $@ $< $(GFX_DRAG_OBJ) $(LIBS_release)
+
 # Real-X11 regressions belong in the Linux extensions lane, not the portable
 # suite. Require both scripts' success and their promised positive evidence.
-gfx-x11-regressions: build
+gfx-x11-regressions: build build/release/test_gfx_drag
+	build/release/test_gfx_drag
 	python3 tests/test_gfx_signal_cleanup.py
 	@set -eu; output=$$(mktemp); trap 'rm -f "$$output"' EXIT HUP INT TERM; \
 	status=0; bash tests/test_gfx_utf8_title.sh >"$$output" 2>&1 || status=$$?; \

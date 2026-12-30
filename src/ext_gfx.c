@@ -45,6 +45,7 @@ typedef union {
     SDL_MouseButtonEvent button;
     SDL_MouseWheelEvent wheel;
     SDL_WindowEvent window;
+    struct { Uint32 type, ts; const void *msg; } syswm;
     Uint8 padding[64];
 } SDL_Event;
 
@@ -75,6 +76,23 @@ typedef struct {
     } info;
 } SDL_SysWMinfo;
 #define MY_SDL_SYSWM_X11 2
+#define MY_SDL_SYSWMEVENT 0x201u
+#define MY_X_BUTTON_PRESS 4
+/* Prefix of SDL_SysWMmsg for X11, through XButtonEvent.button. */
+typedef struct {
+    SDL_version version;
+    int subsystem;
+    struct {
+        int type;
+        unsigned long serial;
+        int send_event;
+        Display *display;
+        Window window, root, subwindow;
+        unsigned long time;
+        int x, y, x_root, y_root;
+        unsigned int state, button;
+    } xbutton;
+} X11ButtonMessage;
 #define MY_X_STD_ICC_TEXT_STYLE 3
 #endif
 
@@ -102,6 +120,8 @@ typedef struct {
 #define MY_SDL_MOUSEBUTTONUP    0x402u
 #define MY_SDL_MOUSEWHEEL       0x403u
 #define MY_SDL_WINDOWEVENT      0x200u
+#define MY_SDL_WINDOWEVENT_ENTER 10
+#define MY_SDL_WINDOWEVENT_FOCUS_LOST 13
 #define MY_SDL_WINDOWPOS_CENTERED 0x2FFF0000
 #define MY_SDL_WINDOW_RESIZABLE 0x00000020u
 #define MY_SDL_RENDERER_ACCELERATED 0x02u
@@ -118,6 +138,17 @@ static int g_ctype_locale_warned = 0;
 #endif
 static SDL_Window *g_window = NULL;
 static SDL_Renderer *g_renderer = NULL;
+static struct {
+    Uint32 down;     /* Presses already delivered to the caller. */
+    Uint32 check;    /* Buttons held across a loss of focus. */
+    Uint32 stale;    /* SDL still thinks a released button is down. */
+    Uint32 missing;  /* Releases missed outside, detected on re-entry. */
+#if defined(__linux__)
+    Window window;
+    int enabled_syswm;
+#endif
+    SDL_Event pending;
+} g_drag;
 static int (*p_SDL_GetRendererOutputSize)(SDL_Renderer*, int*, int*);
 
 static int (*p_SDL_Init)(Uint32);
@@ -130,6 +161,7 @@ static void (*p_SDL_SetWindowTitle)(SDL_Window*, const char*);
 #if defined(__linux__)
 static void (*p_SDL_GetVersion)(SDL_version*);
 static int (*p_SDL_GetWindowWMInfo)(SDL_Window*, SDL_SysWMinfo*);
+static Uint8 (*p_SDL_EventState)(Uint32, int);
 #endif
 static SDL_Renderer* (*p_SDL_CreateRenderer)(SDL_Window*, int, Uint32);
 static void (*p_SDL_DestroyRenderer)(SDL_Renderer*);
@@ -142,8 +174,10 @@ static int (*p_SDL_RenderDrawLine)(SDL_Renderer*, int, int, int, int);
 static int (*p_SDL_RenderDrawPoint)(SDL_Renderer*, int, int);
 static void (*p_SDL_RenderPresent)(SDL_Renderer*);
 static int (*p_SDL_PollEvent)(SDL_Event*);
+static void (*p_SDL_PumpEvents)(void);
 static int (*p_SDL_GetModState)(void);
 static Uint32 (*p_SDL_GetMouseState)(int*, int*);
+static Uint32 (*p_SDL_GetGlobalMouseState)(int*, int*);
 static Uint32 (*p_SDL_GetTicks)(void);
 static void (*p_SDL_Delay)(Uint32);
 static int (*p_SDL_RenderSetClipRect)(SDL_Renderer*, const SDL_Rect*);
@@ -216,7 +250,7 @@ static int load_sdl2(void) {
     LOAD(SDL_GetRenderDrawBlendMode); LOAD(SDL_SetTextureBlendMode);
     LOAD(SDL_RenderClear); LOAD(SDL_RenderFillRect);
     LOAD(SDL_RenderDrawLine); LOAD(SDL_RenderDrawPoint);
-    LOAD(SDL_RenderPresent); LOAD(SDL_PollEvent);
+    LOAD(SDL_RenderPresent); LOAD(SDL_PollEvent); LOAD(SDL_PumpEvents);
     LOAD(SDL_GetTicks); LOAD(SDL_Delay);
     #undef LOAD
     /* Optional symbols — NULL is fine */
@@ -224,6 +258,7 @@ static int load_sdl2(void) {
     p_SDL_GetRendererOutputSize = dlsym(g_sdl_lib, "SDL_GetRendererOutputSize");
     p_SDL_GetModState = dlsym(g_sdl_lib, "SDL_GetModState");
     p_SDL_GetMouseState = dlsym(g_sdl_lib, "SDL_GetMouseState");
+    p_SDL_GetGlobalMouseState = dlsym(g_sdl_lib, "SDL_GetGlobalMouseState");
     p_SDL_RenderSetClipRect = dlsym(g_sdl_lib, "SDL_RenderSetClipRect");
     p_SDL_RenderReadPixels = dlsym(g_sdl_lib, "SDL_RenderReadPixels");
     p_SDL_RenderGeometry = dlsym(g_sdl_lib, "SDL_RenderGeometry");
@@ -249,6 +284,7 @@ static int load_sdl2(void) {
 #if defined(__linux__)
     p_SDL_GetVersion = dlsym(g_sdl_lib, "SDL_GetVersion");
     p_SDL_GetWindowWMInfo = dlsym(g_sdl_lib, "SDL_GetWindowWMInfo");
+    p_SDL_EventState = dlsym(g_sdl_lib, "SDL_EventState");
 #endif
     if (!ok) {
         dlclose(g_sdl_lib);
@@ -269,6 +305,16 @@ static void gfx_select_title_locale(void) {
 #endif
 }
 
+#if defined(__linux__)
+static int x11_window_info(SDL_SysWMinfo *info) {
+    if (!p_SDL_GetVersion || !p_SDL_GetWindowWMInfo) return 0;
+    memset(info, 0, sizeof(*info));
+    p_SDL_GetVersion(&info->version);
+    return p_SDL_GetWindowWMInfo(g_window, info) &&
+           info->subsystem == MY_SDL_SYSWM_X11 && info->info.x11.display;
+}
+#endif
+
 /* Set both title forms: SDL owns the UTF-8 EWMH property; Xlib converts the
  * legacy ICCCM property to STRING when possible and COMPOUND_TEXT otherwise.
  * On Wayland/non-X11, or if SDL/Xlib lacks any optional entry point, SDL's own
@@ -277,13 +323,8 @@ static void gfx_select_title_locale(void) {
 static void gfx_set_window_title(const char *title) {
     p_SDL_SetWindowTitle(g_window, title);
 #if defined(__linux__)
-    if (!p_SDL_GetVersion || !p_SDL_GetWindowWMInfo) return;
-
     SDL_SysWMinfo info;
-    memset(&info, 0, sizeof(info));
-    p_SDL_GetVersion(&info.version);
-    if (!p_SDL_GetWindowWMInfo(g_window, &info) ||
-        info.subsystem != MY_SDL_SYSWM_X11 || !info.info.x11.display) return;
+    if (!x11_window_info(&info)) return;
 
     void *x11 = dlopen("libX11.so.6", RTLD_NOW | RTLD_NOLOAD);
     if (!x11) return;
@@ -716,6 +757,26 @@ Value* builtin_gfx_font_close(Value *arg) {
 
 static struct GfxImage *images;
 
+/* After an outside release SDL considers the next press a duplicate.
+ * Request native events only while waiting for that press. */
+static void watch_drag_press(int watch) {
+#if defined(__linux__)
+    if (!watch) {
+        if (g_drag.enabled_syswm) p_SDL_EventState(MY_SDL_SYSWMEVENT, 0);
+        g_drag.enabled_syswm = 0;
+        g_drag.window = 0;
+    } else if (!g_drag.window && p_SDL_EventState) {
+        SDL_SysWMinfo info;
+        if (x11_window_info(&info)) {
+            g_drag.window = info.info.x11.window;
+            g_drag.enabled_syswm = !p_SDL_EventState(MY_SDL_SYSWMEVENT, 1);
+        }
+    }
+#else
+    (void)watch;
+#endif
+}
+
 /* gfx_open of [width, height, title] */
 Value* builtin_gfx_open(Value *arg) {
     STRICT_LIST_MAX(arg, 3, "gfx_open");
@@ -756,6 +817,7 @@ Value* builtin_gfx_open(Value *arg) {
         fprintf(stderr, "gfx_open: SDL_Init failed: %s\n", p_SDL_GetError());
         return make_bool(0);  /* SDL_Init failed -- detail printed on stderr above */
     }
+    watch_drag_press(0);
     g_window = p_SDL_CreateWindow(title, MY_SDL_WINDOWPOS_CENTERED, MY_SDL_WINDOWPOS_CENTERED, w, h, MY_SDL_WINDOW_RESIZABLE);
     if (!g_window) {
         fprintf(stderr, "gfx_open: SDL_CreateWindow failed: %s\n", p_SDL_GetError());
@@ -779,6 +841,7 @@ Value* builtin_gfx_open(Value *arg) {
         g_window = NULL;
         return make_bool(0); /* renderer setup failed. */
     }
+    memset(&g_drag, 0, sizeof(g_drag));
     gfx_set_window_title(title);
     return make_bool(1);
 }
@@ -1207,6 +1270,8 @@ Value* builtin_gfx_image_draw(Value *arg) {
 Value* builtin_gfx_close(Value *arg) {
     REQUIRE_NO_ARG(arg, "gfx_close");
     GFX_LOCK();
+    watch_drag_press(0);
+    memset(&g_drag, 0, sizeof(g_drag));
     /* Release every texture while its renderer and SDL entry points are live. */
     while (images) release_image(&images);
     ttf_teardown();
@@ -1600,15 +1665,105 @@ static int poll_mod_state(void) {
     return p_SDL_GetModState ? p_SDL_GetModState() : 0;
 }
 
+/* SDL buttons are numbered from 1. Only the three primary buttons have
+ * independent state in the X11 backend. */
+static Uint8 first_mouse_button(Uint32 mask) {
+    return (mask & 1u) ? 1 : (mask & 2u) ? 2 : 3;
+}
+
+#if defined(__linux__)
+/* SDL queues the native ButtonPress before translating it. Use that position
+ * and order only for buttons whose previous release never reached SDL. */
+static int recover_drag_press(SDL_Event *ev) {
+    if (!ev->syswm.msg) return 0;
+    X11ButtonMessage msg;
+    memcpy(&msg, ev->syswm.msg, sizeof(msg));
+    if (msg.subsystem != MY_SDL_SYSWM_X11 || msg.xbutton.type != MY_X_BUTTON_PRESS ||
+        msg.xbutton.window != g_drag.window) return 0;
+    unsigned int button = msg.xbutton.button;
+    if (button < 1 || button > 3 || !(g_drag.stale & (1u << (button - 1)))) return 0;
+    memset(ev, 0, sizeof(*ev));
+    ev->type = MY_SDL_MOUSEBUTTONDOWN;
+    ev->button.button = EIGS_NARROW(Uint8, button);
+    ev->button.x = msg.xbutton.x;
+    ev->button.y = msg.xbutton.y;
+    return 1;
+}
+#endif
+
+/* X11 drops SDL's mouse grab on focus loss. A release in a different
+ * window then never reaches SDL, including the cached motion.state.
+ * Keep the interrupted motion until all missing releases have gone out. */
+static int poll_drag_event(SDL_Event *ev) {
+    if (g_drag.pending.type) {
+        *ev = g_drag.pending;
+        g_drag.pending.type = 0;
+    } else {
+        if (!p_SDL_PollEvent(ev)) return 0;
+#if defined(__linux__)
+        while (g_drag.window && ev->type == MY_SDL_SYSWMEVENT && !recover_drag_press(ev)) {
+            if (!p_SDL_PollEvent(ev)) return 0;
+        }
+#endif
+    }
+
+    if (ev->type == MY_SDL_WINDOWEVENT && ev->window.event == MY_SDL_WINDOWEVENT_FOCUS_LOST && g_drag.down) {
+        const char *driver = p_SDL_GetCurrentVideoDriver ? p_SDL_GetCurrentVideoDriver() : NULL;
+        if (driver && strcmp(driver, "x11") == 0 && p_SDL_GetGlobalMouseState && p_SDL_GetMouseState)
+            g_drag.check = g_drag.down;
+    }
+    /* A held motion may already have a real release behind it. Only
+     * reconcile on pointer re-entry. Pump after sampling the server so
+     * SDL also sees releases that arrived since the last poll. A button
+     * already up in SDL has its own queued event, in the right order. */
+    if (g_drag.check && ev->type == MY_SDL_WINDOWEVENT && ev->window.event == MY_SDL_WINDOWEVENT_ENTER) {
+        Uint32 up = g_drag.check & ~p_SDL_GetGlobalMouseState(NULL, NULL);
+        if (up) p_SDL_PumpEvents();
+        g_drag.missing = up & p_SDL_GetMouseState(NULL, NULL);
+    }
+    if (ev->type == MY_SDL_MOUSEBUTTONDOWN || ev->type == MY_SDL_MOUSEBUTTONUP) {
+        int button = ev->button.button;
+        if (ev->button.which == UINT32_MAX || button < 1 || button > 3) return 1;
+        Uint32 bit = 1u << (button - 1);
+        g_drag.check &= ~bit;
+        g_drag.missing &= ~bit;
+        if (g_drag.stale & bit) {
+            g_drag.stale &= ~bit;
+            if (!g_drag.stale) watch_drag_press(0);
+            /* With no known press, never invent one at the end of a drag. */
+            if (ev->type == MY_SDL_MOUSEBUTTONUP) return 0;
+        }
+        if (ev->type == MY_SDL_MOUSEBUTTONUP) g_drag.down &= ~bit;
+        else g_drag.down |= bit;
+    }
+    if (g_drag.missing && ev->type == MY_SDL_MOUSEMOTION && ev->motion.which != UINT32_MAX) {
+        Uint8 button = first_mouse_button(g_drag.missing);
+        Uint32 bit = 1u << (button - 1);
+        g_drag.down &= ~bit;
+        g_drag.check &= ~bit;
+        g_drag.missing &= ~bit;
+        g_drag.stale |= bit;
+        watch_drag_press(1);
+        /* Return one release per poll, then deliver this same motion. */
+        g_drag.pending = *ev;
+        ev->type = MY_SDL_MOUSEBUTTONUP;
+        ev->button.button = button;
+        /* The release was outside, not on the widget under the returning pointer. */
+        ev->button.x = ev->button.y = -1;
+    }
+    return 1;
+}
+
 /* gfx_poll of null — return next event as dict, or null if none.
  * {"type": "keydown", "key": "up"} / {"type": "quit"} /
  * {"type": "mousemove", "x": 100, "y": 200} / etc.
  * Key, mouse, and wheel events all carry shift/ctrl/alt (0/1). */
 Value* builtin_gfx_poll(Value *arg) {
     REQUIRE_NO_ARG(arg, "gfx_poll");
+    GFX_LOCK();
     if (!g_window) return make_null(); /* no window open means no event queue, which is the same "no event" null this builtin answers for an empty queue */
     SDL_Event ev;
-    if (!p_SDL_PollEvent(&ev)) return make_null(); /* SDL_PollEvent found nothing: "no event pending" is gfx_poll's documented answer */
+    if (!poll_drag_event(&ev)) return make_null();
 
     Value *d = make_dict(4);
     switch (ev.type) {
