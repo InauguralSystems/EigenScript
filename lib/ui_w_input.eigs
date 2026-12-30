@@ -264,22 +264,22 @@ define _mousedown_editable_label(hit, root, mx, my, ev) as:
 
 define _mousedown_spinbox(hit, root, mx, my, ev) as:
     if hit.enabled:
-        abs_x is hit._ax
-        rel_x is mx - abs_x
+        local rel_x is mx - hit._ax
+        local old_value is hit.value
         if rel_x >= hit.w - 40 and rel_x < hit.w - 20:
             # Minus button
             hit.value is hit.value - hit.step
             if hit.value < hit.min_val:
                 hit.value is hit.min_val
-            if hit.on_change != null:
-                hit.on_change of hit
         elif rel_x >= hit.w - 20:
             # Plus button
             hit.value is hit.value + hit.step
             if hit.value > hit.max_val:
                 hit.value is hit.max_val
-            if hit.on_change != null:
-                hit.on_change of hit
+        else:
+            return null
+        if hit.value != old_value and hit.on_change != null:
+            hit.on_change of hit
 
 # Filtered rows can have identical labels. Keep their source indices
 # alongside the labels, or null when the popup shows items directly.

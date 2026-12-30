@@ -457,9 +457,10 @@ define _mousedown_dropdown(hit, root, mx, my, ev) as:
             idx is _dropdown_item_at of [hit, my]
             if idx >= 0:
                 hit.hover_index is idx
-                hit.selected is idx
-                if hit.on_change != null:
-                    hit.on_change of hit
+                if idx != hit.selected:
+                    hit.selected is idx
+                    if hit.on_change != null:
+                        hit.on_change of hit
             hit.open is false
         else:
             hit.open is true

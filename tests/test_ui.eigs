@@ -6605,6 +6605,87 @@ define _test_right_click_focus_3403() as:
 
 _test_right_click_focus_3403 of []
 
+# #3366 — observe the value or index seen by on_change during dispatch.
+define _test_unchanged_controls_3366() as:
+    local saved_ui is {}
+    for field in keys of _ui:
+        saved_ui[field] is _ui[field]
+    _ui.modal_stack is []
+    _ui.hotkeys is []
+    _ui.drag_widget is null
+    _ui.dnd_state is {"active": false}
+    _ui.focus_list is []
+    _ui.focus_index is -1
+    _ui.focused_widget is null
+    _ui.focused_input is null
+
+    local form is panel of ["root3366", 0, 0, 400, 300]
+    local changes is []
+    local record_value is (w) => append of [changes, w.value]
+    local record_index is (w) => append of [changes, w.selected]
+
+    define mount(widget) as:
+        form.children is [widget]
+        render of [form, 0, 0]
+        list_truncate of [changes, 0]
+
+    define click(x, y) as:
+        for kind in ["mousedown", "mouseup"]:
+            ui_dispatch of [form, {"type": kind, "x": x, "y": y, "button": 1}]
+
+    define check_button(x, start, step, bound) as:
+        local box is spinbox of ["spin", 10, 10, 120, 0, 10, start, step, record_value]
+        mount of box
+        click of [x, 20]
+        assert_eq of [[box.value, changes], [bound, [bound]], f"#3366 spinbox step {step} from {start} reports {bound} once"]
+        list_truncate of [changes, 0]
+        click of [x, 20]
+        assert_eq of [[box.value, changes], [bound, []], f"#3366 spinbox step {step} at {bound} sends no change"]
+
+    for step in [1, 4]:
+        check_button of [125, 9, step, 10]
+        check_button of [100, 1, step, 0]
+
+    define check_arrow(widget, key, start, bound) as:
+        widget.value is start
+        list_truncate of [changes, 0]
+        local event is {"type": "keydown", "key": key}
+        local handled is handle_key of [form, event]
+        assert_eq of [[handled, widget.value, changes], [true, bound, [bound]], f"#3366 {widget.type} {key} from {start} reports {bound} once"]
+        list_truncate of [changes, 0]
+        handled is handle_key of [form, event]
+        assert_eq of [[handled, widget.value, changes], [true, bound, []], f"#3366 {widget.type} consumes {key} at {bound} without a change"]
+
+    # A key steps by 0.2. Test landing exactly on each end and overshooting it.
+    for make in [slider, vslider, knob]:
+        local control is make of ["level", 10, 10, 100, 0, 10, 5, record_value]
+        mount of control
+        handle_key of [form, {"type": "keydown", "key": "tab"}]
+        check_arrow of [control, "right", 9.8, 10]
+        check_arrow of [control, "up", 9.9, 10]
+        check_arrow of [control, "left", 0.2, 0]
+        check_arrow of [control, "down", 0.1, 0]
+
+    local choice is dropdown of ["choice", 10, 10, 100, ["a", "a"], 0, record_index]
+    mount of choice
+    click of [20, 20]
+    click of [20, 45]
+    assert_eq of [[choice.selected, choice.hover_index, choice.open, changes], [0, 0, false, []], "#3366 reselecting the current row closes the dropdown silently"]
+    list_truncate of [changes, 0]
+    click of [20, 20]
+    click of [20, 69]
+    assert_eq of [[choice.selected, choice.hover_index, choice.open, changes], [1, 1, false, [1]], "#3366 a different row with the same label reports its index once"]
+
+    local radio is radio_group of ["radio", 10, 10, ["a", "b"], 0, record_index]
+    mount of radio
+    click of [15, 20]
+    assert_eq of [[radio.selected, changes], [0, []], "#3366 clicking the selected radio button sends no change"]
+
+    for field in keys of saved_ui:
+        _ui[field] is saved_ui[field]
+
+_test_unchanged_controls_3366 of []
+
 # #3341 — observe the index and both labels inside on_change, through
 # the same public key and pointer paths an application uses.
 define _test_combobox_selection_3341() as:
