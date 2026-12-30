@@ -941,9 +941,34 @@ int file_io_replay(const char *fn, Value **out) {
     return 1;
 }
 
-static int file_is_directory(FILE *f) {
+/* A negative length selects read_stream_bounded. Return an errno on failure. */
+static int reader_size_hint(FILE *f, long *len) {
     struct stat st;
-    return fstat(fileno(f), &st) == 0 && S_ISDIR(st.st_mode);
+    int stat_err = 0;
+    if (fstat(fileno(f), &st) != 0) stat_err = errno ? errno : EIO;
+    else if (S_ISDIR(st.st_mode)) return EISDIR;
+
+    fseek(f, 0, SEEK_END);
+    *len = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (*len != 0) return 0;
+    /* Without a file kind, neither assume EOF nor probe a possible device. */
+    if (stat_err) return stat_err;
+    if (!S_ISREG(st.st_mode)) return 0;
+
+    /* Some regular files (e.g. /proc/self/status) report zero but have
+     * data. Probe before allocating stream storage for a truly empty file.
+     * Leave seekable devices alone and put back the first byte for fread. */
+    clearerr(f);
+    errno = 0;
+    int first = fgetc(f);
+    if (first == EOF) {
+        if (ferror(f)) return errno ? errno : EIO;
+        return 0;
+    }
+    if (ungetc(first, f) == EOF) return EIO;
+    *len = -1;
+    return 0;
 }
 
 #define READ_BYTES_BUF_DEFAULT_CAP (10LL * 1024 * 1024)
@@ -999,8 +1024,7 @@ static void reader_cap_raise(const char *fn, const char *path, long long len,
              fn, path, len, cap, fn, READ_BYTES_BUF_HARD_CAP);
 }
 
-/* A seekable regular file keeps the historical size-then-read path below.
- * When tell cannot supply a size, grow only as data arrives and stop after
+/* Without a reliable size, grow only as data arrives and stop after
  * cap+1 bytes: that is enough to distinguish success from the capped error
  * without turning an infinite stream into an unbounded allocation. */
 static int read_stream_bounded(FILE *f, size_t cap, unsigned char **out,
@@ -1088,13 +1112,12 @@ Value* builtin_read_bytes(Value *arg) {
     }
     FILE *f = fopen(path->data.str, "rb");
     if (!f) return file_io_error("read_bytes", path->data.str, errno);
-    if (file_is_directory(f)) {
+    long len;
+    int err = reader_size_hint(f, &len);
+    if (err) {
         fclose(f);
-        return file_io_error("read_bytes", path->data.str, EISDIR);
+        return file_io_error("read_bytes", path->data.str, err);
     }
-    fseek(f, 0, SEEK_END);
-    long len = ftell(f);
-    fseek(f, 0, SEEK_SET);
     if (len < 0) {
         clearerr(f);
         unsigned char *buf = NULL;
@@ -1176,13 +1199,12 @@ Value* builtin_read_bytes_buf(Value *arg) {
     }
     FILE *f = fopen(path->data.str, "rb");
     if (!f) return file_io_error("read_bytes_buf", path->data.str, errno);
-    if (file_is_directory(f)) {
+    long len;
+    int err = reader_size_hint(f, &len);
+    if (err) {
         fclose(f);
-        return file_io_error("read_bytes_buf", path->data.str, EISDIR);
+        return file_io_error("read_bytes_buf", path->data.str, err);
     }
-    fseek(f, 0, SEEK_END);
-    long len = ftell(f);
-    fseek(f, 0, SEEK_SET);
     if (len < 0) {
         clearerr(f);
         unsigned char *buf = NULL;
@@ -1264,13 +1286,12 @@ Value* builtin_read_text(Value *arg) {
     }
     FILE *f = fopen(path->data.str, "rb");
     if (!f) return file_io_error("read_text", path->data.str, errno);
-    if (file_is_directory(f)) {
+    long len;
+    int err = reader_size_hint(f, &len);
+    if (err) {
         fclose(f);
-        return file_io_error("read_text", path->data.str, EISDIR);
+        return file_io_error("read_text", path->data.str, err);
     }
-    fseek(f, 0, SEEK_END);
-    long len = ftell(f);
-    fseek(f, 0, SEEK_SET);
     if (len < 0) {
         clearerr(f);
         unsigned char *stream = NULL;
