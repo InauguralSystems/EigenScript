@@ -1349,6 +1349,8 @@ Value* builtin_tensor_log_softmax(Value *arg) {
     return result ? result : make_null();
 }
 
+static Value* tensor_zeros_like(Value *arg, int depth);
+
 /* ==== BUILTIN: relu ==== */
 /* relu of tensor → x < 0 ? 0 : x (preserving NaN). Works on 1D or 2D. */
 Value* builtin_tensor_relu(Value *arg) {
@@ -1366,7 +1368,9 @@ Value* builtin_tensor_relu(Value *arg) {
      * buffers via flat_to_like — one implementation, not two. */
     int rows, cols;
     double *flat = tensor_to_flat(arg, &rows, &cols, "relu", TENSOR_ARITHMETIC);
-    if (!flat) return make_null();
+    /* #3344: after validation, no flat data and no error means zero cells.
+     * Mirror the input to keep buffer dimensions and create fresh empty rows. */
+    if (!flat) return g_has_error ? make_null() : tensor_zeros_like(arg, 0);
     for (int i = 0; i < rows * cols; i++)
         if (flat[i] < 0.0) flat[i] = 0.0;
     if (!tensor_math_results(flat, (int64_t)rows * cols, "relu")) {
@@ -1403,7 +1407,8 @@ Value* builtin_tensor_leaky_relu(Value *arg) {
     }
     int rows, cols;
     double *flat = tensor_to_flat(arg, &rows, &cols, "leaky_relu", TENSOR_ARITHMETIC);
-    if (!flat) return make_null();
+    /* As in relu, preserve empty lists only after validating every row. */
+    if (!flat) return g_has_error ? make_null() : tensor_zeros_like(arg, 0);
     for (int i = 0; i < rows * cols; i++)
         if (flat[i] < 0.0) flat[i] *= 0.01;
     if (!tensor_math_results(flat, (int64_t)rows * cols, "leaky_relu")) {
