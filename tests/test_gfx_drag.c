@@ -45,6 +45,16 @@ static int check_release(Uint32 state, int enter) {
     return !poll_drag_event(&ev) && !g_drag.down;
 }
 
+/* A missing native press is not a click where the drag finished. */
+static int check_unknown_press(void) {
+    memset(&g_drag, 0, sizeof(g_drag));
+    g_drag.stale = 1;
+    cursor = 3;
+    SDL_Event ev;
+    return poll_drag_event(&ev) && ev.type == MY_SDL_MOUSEMOTION &&
+           !poll_drag_event(&ev) && !g_drag.stale && !g_drag.down && !g_drag.pending.type;
+}
+
 int main(void) {
     p_SDL_GetCurrentVideoDriver = driver;
     p_SDL_PollEvent = next_event;
@@ -55,6 +65,10 @@ int main(void) {
     ok &= check_release(1, 0);
     ok &= check_release(0, 1);
     ok &= check_release(1, 1);
+    if (!check_unknown_press()) {
+        fprintf(stderr, "release with no observed press produced a click\n");
+        return 1;
+    }
     if (!ok) return 1;
     puts("  PASS: held motion precedes a queued or delayed release, with no extra click");
     return 0;

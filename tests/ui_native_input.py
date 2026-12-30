@@ -164,6 +164,15 @@ def run(binary, output):
 
         # Focus the root of our private display to make SDL release its grab.
         root_window = command("xwininfo", "-root", "-int").stdout.split("Window id: ")[1].split()[0]
+        def release_outside(buttons, y):
+            drive("windowfocus", "--sync", root_window)
+            leaving = len(records())
+            drive("mousemove", "--sync", 420, y)
+            wait_for(lambda: event(dict(type="mousemove"), leaving), "pointer leaves the window")
+            for button in buttons:
+                drive("mouseup", button)
+            drive("windowfocus", "--sync", window)
+
         for outside in ((1,), (1, 3), (3,)):
             held = 1 not in outside
             motion(70, 40)
@@ -174,13 +183,7 @@ def run(binary, output):
             if 3 in outside:
                 drive("mousedown", 3)
                 wait_for(lambda: event(dict(type="mousedown", button=3), start), "second button down")
-            drive("windowfocus", "--sync", root_window)
-            leaving = len(records())
-            drive("mousemove", "--sync", 420, 40)
-            wait_for(lambda: event(dict(type="mousemove"), leaving), "pointer leaves the window")
-            for button in outside:
-                drive("mouseup", button)
-            drive("windowfocus", "--sync", window)
+            release_outside(outside, 40)
             motion(150, 40)
             motion(170, 40)
             if held:
@@ -199,6 +202,41 @@ def run(binary, output):
                     "only a button still held on re-entry may come up later")
             if not held:
                 require(rows[back]["slider"] == rows[-1]["slider"], "slider stays put after release")
+
+        # A release outside must not click the button under the returning
+        # pointer. A drag between polls must not turn into a click at its end.
+        clicks = []
+        for drag in (False, True):
+            motion(40, 120)
+            start = len(records())
+            drive("mousedown", 1)
+            wait_for(lambda: event(dict(type="mousedown", button=1), start), "press A")
+            motion(45, 120)
+            release_outside((1,), 120)
+            motion(135 if drag else 55, 120)
+            if drag:
+                motion(42, 120)
+                start = len(records())
+                app.send_signal(signal.SIGSTOP)
+                try:
+                    wait_for(lambda: os.waitid(os.P_PID, app.pid, os.WSTOPPED | os.WNOHANG),
+                             "pause between polls")
+                    drive("mousedown", 1, "mousemove", 65, 120, "mousemove", 212, 120, "mouseup", 1)
+                finally:
+                    app.send_signal(signal.SIGCONT)
+                wait_for(lambda: event(dict(type="mouseup", x=212), start), "release over B")
+                drag_events = [(row["event"]["type"], row["event"]["x"]) for row in records()[start:]
+                               if row["event"]["type"] in ("mousedown", "mousemove", "mouseup")]
+                require(drag_events == [("mousedown", 42), ("mousemove", 65),
+                                        ("mousemove", 212), ("mouseup", 212)],
+                        f"press on A precedes motion to B, got {drag_events}")
+            clicks.append(records()[-1]["clicks"])
+            start = len(records())
+            drive("click", 1)
+            wait_for(lambda: event(dict(type="mouseup", button=1), start), "deliberate click")
+            clicks.append(records()[-1]["clicks"])
+        require(clicks == [[0, 0], [1, 0], [1, 0], [1, 1]],
+                f"only deliberate clicks activate A and B, got {clicks}")
 
         start = len(records())
         drive("keydown", "shift", "ctrl", "alt")

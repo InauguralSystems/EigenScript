@@ -1,9 +1,17 @@
-# Real X11 input reaches gfx_poll, toolkit dispatch and rendered slider pixels.
+# Real X11 input reaches gfx_poll, toolkit dispatch, buttons and rendered slider pixels.
 load_file of "lib/ui.eigs"
 assert of [(gfx_open of [320, 240, "ui-native-1263"]), "native fixture window"]
 native_root is panel of ["native-root", 0, 0, 320, 240]
 native_slider is slider of ["native-slider", 20, 30, 200, 0, 100, 0, null]
 add_child of [native_root, native_slider]
+define native_clicked(widget) as:
+    widget.clicks += 1
+native_a is button of ["native-a", 20, 100, 80, 40, "A", native_clicked]
+native_b is button of ["native-b", 180, 100, 80, 40, "B", native_clicked]
+native_a.clicks is 0
+native_b.clicks is 0
+add_child of [native_root, native_a]
+add_child of [native_root, native_b]
 _layout of [native_root, 0, 0]
 gfx_clear of [20, 20, 20]
 render of [native_root, 0, 0]
@@ -24,7 +32,7 @@ loop while native_running == 1 and native_frames < 5000:
         gfx_clear of [20, 20, 20]
         render of [native_root, 0, 0]
         gfx_present of null
-        print of (json_encode of {"event": native_event, "slider": native_slider.value})
+        print of (json_encode of {"event": native_event, "slider": native_slider.value, "clicks": [native_a.clicks, native_b.clicks]})
     gfx_delay of 10
     native_frames is native_frames + 1
 gfx_close of null
