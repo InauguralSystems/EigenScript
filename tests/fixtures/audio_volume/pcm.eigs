@@ -1,0 +1,55 @@
+load_file of "lib/test.eigs"
+
+# #3334: SDL writes the samples delivered by the real mixer to a raw PCM file.
+assert of [(env_get of "SDL_AUDIODRIVER") == "disk", "requires the SDL disk driver"]
+if (audio_open of [44100, 1]) == 0:
+    print of "SKIP: SDL2 disk audio unavailable"
+    exit of 0
+
+# Pause before installing clips so the first callback sees all the gains.
+# Each channel owns three successive samples in the same output block.
+audio_pause of 1
+gains is [1, 0.75, 0.6, 0.5, 0.4, 0.25, 0, 1.4, 1.6, 2, -1, 1e308]
+count is len of gains
+for i in range of count:
+    clip is buffer of (3 * count)
+    clip[3 * i] is 0.25
+    clip[3 * i + 1] is 4097 / 32767
+    clip[3 * i + 2] is -4097 / 32767
+    voice is audio_play of clip
+    assert_eq of [audio_volume of [voice, gains[i]], 1, f"set gain {gains[i]}"]
+
+# An invalid setting must leave the last channel at its clamped gain.
+for bits in [0x7FF8000000000000, 0x7FF0000000000000, 0xFFF0000000000000]:
+    invalid is f64_from_bits of bits
+    kind is "none"
+    try:
+        audio_volume of [voice, invalid]
+    catch err:
+        kind is err.kind
+    assert_eq of [kind, "value", f"reject gain {invalid}"]
+
+audio_pause of 0
+for attempt in range of 1000:
+    if (audio_queue_size of null) == 0:
+        break
+    gfx_delay of 5
+assert_eq of [audio_queue_size of null, 0, "mixer drained"]
+audio_close of null
+
+# SDL may pad the file with silence. The first channel starts at unity.
+raw is read_bytes_buf of (env_get of "SDL_DISKAUDIOFILE")
+heard is buf_from_pcm16le of [raw, 0, (len of raw) // 2]
+start is 0
+loop while start < (len of heard) and heard[start] == 0:
+    start += 1
+assert of [start + 3 * count <= (len of heard), "missing mixed samples"]
+for i in range of count:
+    offset is start + 3 * i
+    gain is min of [4, max of [0, gains[i]]]
+    assert_near of [heard[offset], 0.25 * gain, 1 / 32767, f"peak at gain {gains[i]}"]
+    # The odd PCM magnitude tests both signs of a half-step at gain 0.5.
+    expected is round of (4097 * gain)
+    assert_eq of [round of (heard[offset + 1] * 32767), expected, f"positive PCM at gain {gains[i]}"]
+    assert_eq of [round of (heard[offset + 2] * 32767), -expected, f"negative PCM at gain {gains[i]}"]
+test_summary of null
