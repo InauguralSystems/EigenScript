@@ -2487,11 +2487,11 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "f32598a809cf6eadb6ab0c5893a1cd5631419c59ffcfd985ab76e3305571486f"
+      "841791a0fd7dc86228d4d1f46d00619c4026541ede3a2aa645b44586ff17f340"
     ],
     "source_sha256": {
       "builtin_tensor_leaky_relu": [
-        "f32598a809cf6eadb6ab0c5893a1cd5631419c59ffcfd985ab76e3305571486f"
+        "841791a0fd7dc86228d4d1f46d00619c4026541ede3a2aa645b44586ff17f340"
       ],
       "flat_to_like": [
         "8023044ee50090a2633f00a73430e683973974d9ffad924c4dd1f5ed9e46c095"
@@ -2501,6 +2501,9 @@
       ],
       "tensor_to_flat": [
         "5ebc84e1fe1092df616cb247888bf35df8b1a8e4a42587bb877730478173501e"
+      ],
+      "tensor_zeros_like": [
+        "a999866dfa76a48b7fceb7474473b2329f5b55b3eeccdbf5c015facc4491681e"
       ]
     }
   },
@@ -2795,17 +2798,23 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "b44517143af575330a78918dff9441b5268860039268acd7674f54d757c5b109"
+      "3e7399bc087ce919aca5ef0d3f7ce2ca79a6d8c6afe601b363a2c3f238e5c3f9"
     ],
     "source_sha256": {
       "builtin_tensor_relu": [
-        "b44517143af575330a78918dff9441b5268860039268acd7674f54d757c5b109"
+        "3e7399bc087ce919aca5ef0d3f7ce2ca79a6d8c6afe601b363a2c3f238e5c3f9"
       ],
       "flat_to_like": [
         "8023044ee50090a2633f00a73430e683973974d9ffad924c4dd1f5ed9e46c095"
       ],
+      "make_buffer_like": [
+        "9bda30c960b7c4aa486020d7bd743f3dfe1ccb6de9371626f996c65a1bcebf71"
+      ],
       "tensor_to_flat": [
         "5ebc84e1fe1092df616cb247888bf35df8b1a8e4a42587bb877730478173501e"
+      ],
+      "tensor_zeros_like": [
+        "a999866dfa76a48b7fceb7474473b2329f5b55b3eeccdbf5c015facc4491681e"
       ]
     }
   },

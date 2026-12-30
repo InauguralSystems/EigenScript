@@ -1,0 +1,38 @@
+# #3344: elementwise operations preserve the container even with no cells.
+load_file of "lib/test.eigs"
+
+define check_empty(name, src, result) as:
+    local kind is type of src
+    local label is name + " on " + kind + " " + (str of (shape of src))
+    assert_eq of [type of result, kind, label + " kind"]
+    if (type of result) == kind:
+        assert_eq of [len of result, 0, label + " length"]
+        assert_eq of [shape of result, shape of src, label + " shape"]
+        assert_false of [same_object of [src, result], label + " fresh result"]
+
+for empty in [[], buffer of 0, buffer of [3, 0], buffer of [0, 3]]:
+    for pair in [["sqrt", sqrt], ["exp", exp], ["expm1", expm1], ["log", log],
+                 ["log1p", log1p], ["log2", log2], ["log10", log10], ["negative", negative],
+                 ["relu", relu], ["leaky_relu", leaky_relu]]:
+        local op is pair[1]
+        check_empty of [pair[0], empty, op of empty]
+    for pair in [["add", add], ["subtract", subtract], ["multiply", multiply],
+                 ["divide", divide], ["pow", pow]]:
+        local op is pair[1]
+        check_empty of [pair[0], empty, op of [empty, empty]]
+
+# An empty first row does not excuse a malformed second row.
+for pair in [["relu", relu, 0.0], ["leaky_relu", leaky_relu, -0.01]]:
+    local op is pair[1]
+    assert_eq of [op of (-1), pair[2], pair[0] + " scalar"]
+    for rows in [[[]], [[], []]]:
+        assert_eq of [op of rows, rows, pair[0] + " preserves empty rows"]
+    for bad in [[[[], [1]], "value"], [[[], ["x"]], "type_mismatch"]]:
+        local outcome is "no error"
+        try:
+            op of bad[0]
+        catch err:
+            outcome is err.kind
+        assert_eq of [outcome, bad[1], pair[0] + " validates every row"]
+
+test_summary of null
