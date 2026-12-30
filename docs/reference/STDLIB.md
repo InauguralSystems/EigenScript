@@ -2857,7 +2857,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_mousemove_combobox(hit, root, mx, my)` | Internal: update open-popup hover index from actual y. |
 | `_mousedown_text_input(hit, root, mx, my, ev)` | Internal: enabled press clears root focus, focuses input and records it in UI state. |
 | `_mousedown_editable_label(hit, root, mx, my, ev)` | Internal: single mouse press leaves editing unchanged; editing starts elsewhere. |
-| `_mousedown_spinbox(hit, root, mx, my, ev)` | Internal: enabled minus/plus press applies step, clamps range and calls change callback. |
+| `_mousedown_spinbox(hit, root, mx, my, ev)` | Internal. A minus or plus press on an enabled spinbox calls the change callback only if the clamped value changes. |
 | `_select_combobox_row(widget, row)` | Ignore missing rows and rows whose source index no longer holds the displayed label. Otherwise set `widget.selected` to the index in `widget.items`, copy the label to `widget.filter_text`, close the popup and invoke `widget.on_change` if present. |
 | `_mousedown_combobox(hit, root, mx, my, ev)` | Internal: enabled press opens/reset filter or selects actual clicked row, closes and invokes callback. |
 | `_clear_hover_spinbox(widget)` | Internal: clear outer hover and minus/plus hover. |
@@ -2902,7 +2902,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_mousemove_menu(hit, root, mx, my)` | Internal: Updates the widget hover row/title/segment from actual absolute pointer coordinates. |
 | `_mousemove_radio_group(hit, root, mx, my)` | Internal: Updates the widget hover row/title/segment from actual absolute pointer coordinates. |
 | `_mousemove_tabs(hit, root, mx, my)` | Internal: Updates the widget hover row/title/segment from actual absolute pointer coordinates. |
-| `_mousedown_dropdown(hit, root, mx, my, ev)` | Internal: Applies click selection/toggle state and invokes the configured callback for a valid choice. |
+| `_mousedown_dropdown(hit, root, mx, my, ev)` | Internal. Choosing a row closes the popup and updates the hover index. Only a different selection triggers the change callback. |
 | `_mousedown_menu(hit, root, mx, my, ev)` | Internal: Applies click selection/toggle state and invokes the configured callback for a valid choice. |
 | `_mousedown_radio_group(hit, root, mx, my, ev)` | Internal: Applies click selection/toggle state and invokes the configured callback for a valid choice. |
 | `_mousedown_tabs(hit, root, mx, my, ev)` | Internal: Applies click selection/toggle state and invokes the configured callback for a valid choice. |
@@ -3186,7 +3186,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_text_centred_room(cw, left, right, text, scale)` | Internal. Computes the room for text centred on a span of width `cw`, allowing the full string when its ink fits between the left and right clip edges at its drawing position. |
 | `_find_visible_dialog(widget)` | Internal: recursively locate the first visible dialog in a widget tree. |
 | `_focus_next(root, reverse)` | Internal: rebuild the visible focus order and move forward or backward with wraparound. |
-| `_handle_focus_key(root, ev)` | Internal: consume supported focus navigation and activation keys, updating the selected control. |
+| `_handle_focus_key(root, ev)` | Internal. Consume supported navigation and activation keys. On sliders, vertical sliders and knobs, arrow keys trigger the change callback only if the clamped value changes. |
 | `_has_open_popup(widget)` | Internal: report whether a dropdown, combobox or menu bar currently exposes its popup. |
 | `_hit_test(widget, ox, oy, mx, my, wheel_path?)` | Internal. Resolves a pointer hit. For wheel input, `wheel_path` collects enabled scroll targets and parent origins from the hit outward. Containers without a hit handler use ordinary child traversal. |
 | `_is_container(t)` | Internal: read the authoritative registered container flag, including custom widget types. |

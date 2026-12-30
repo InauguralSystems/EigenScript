@@ -90,6 +90,7 @@ define _handle_focus_key(root, ev) as:
     # Arrow keys for sliders/knobs
     if ev.key == "left" or ev.key == "right" or ev.key == "up" or ev.key == "down":
         if w.type == "slider" or w.type == "vslider" or w.type == "knob":
+            local old_value is w.value
             step is (w.max_val - w.min_val) / 50
             if ev.key == "right" or ev.key == "up":
                 w.value is w.value + step
@@ -99,7 +100,7 @@ define _handle_focus_key(root, ev) as:
                 w.value is w.min_val
             if w.value > w.max_val:
                 w.value is w.max_val
-            if w.on_change != null:
+            if w.value != old_value and w.on_change != null:
                 w.on_change of w
             return true
         if w.type == "radio_group":
