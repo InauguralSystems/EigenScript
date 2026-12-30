@@ -81,30 +81,64 @@ define combobox(id, x, y, w, items, on_change) as:
         "enabled": true
     }
 
+# The caret and selection are byte offsets, but the frame and pointer are
+# in pixels. Measure from the first visible character so kerning outside
+# the field cannot change a position inside it.
+define _editor_window(widget, text, width, scale, active) as:
+    local cursor is _text_boundary of [text, widget.cursor, false]
+    local first is 0
+    if active and widget._text_start != null:
+        first is _text_boundary of [text, (min of [widget._text_start, cursor]), false]
+    if active and (text_width of [(text[first:cursor]), scale]) > width:
+        first is _text_fit_offset of [(text[:cursor]), width, true, scale]
+    elif first > 0:
+        # A deletion or a wider field can leave unused space at the end.
+        local previous is (_text_last_char of [text, first])[0]
+        if (text_width of [(text[previous:]), scale]) <= width:
+            first is _text_fit_offset of [text, width, true, scale]
+    widget._text_start is first
+    local tail is text[first:]
+    local end is _text_fit_offset of [tail, width, false, scale]
+    local shown is tail[:end]
+    local caret is text_width of [(shown[:(min of [end, cursor - first])]), scale]
+    return {"first": first, "shown": shown, "caret": caret}
+
+# Pick the nearer of the two character boundaries around the pointer.
+define _editor_offset(shown, x, scale) as:
+    if x <= 0:
+        return 0
+    local left is _text_fit_offset of [shown, x, false, scale]
+    if left == (len of shown):
+        return left
+    local right is _text_next_offset of [shown, left]
+    local a is text_width of [(shown[:left]), scale]
+    local b is text_width of [(shown[:right]), scale]
+    if x - a < b - x:
+        return left
+    return right
+
 define _render_text_input(widget, ax, ay) as:
     if widget.focused:
         border is _theme.accent
     else:
         border is _theme.panel_border
     _draw_rbox of [ax, ay, widget.w, widget.h, _theme.radius_sm, _theme.dropdown_bg, border]
-    # Selection highlight
+    local scale is _theme.font_scale
+    local width is max of [0, widget.w - 12]
+    local view is _editor_window of [widget, widget.text, width, scale, widget.focused]
     if widget.sel_start != null and widget.sel_start >= 0 and widget.sel_end != null and widget.sel_end >= 0:
-        ss is widget.sel_start
-        se is widget.sel_end
-        if ss > se:
-            tmp is ss
-            ss is se
-            se is tmp
-        sel_x is ax + 6 + ss * _theme.char_w
-        sel_w is (se - ss) * _theme.char_w
-        sbg is _theme.selection_bg
-        gfx_rect of [sel_x, ay + 3, sel_w, widget.h - 6, sbg[0], sbg[1], sbg[2], 100]
-    # An editable field: its caret is placed by character index, so the
-    # text keeps an unmarked cut rather than an ellipsis (#1714).
-    _draw_text_cut of [ax + 6, ay + 5, widget.w - 12, widget.text, _theme.text_color, _theme.font_scale]
-    # Blinking cursor
+        local lo is (min of [widget.sel_start, widget.sel_end]) - view.first
+        local hi is (max of [widget.sel_start, widget.sel_end]) - view.first
+        lo is _text_boundary of [view.shown, lo, false]
+        hi is _text_boundary of [view.shown, hi, true]
+        if lo < hi:
+            local left is text_width of [(view.shown[:lo]), scale]
+            local right is text_width of [(view.shown[:hi]), scale]
+            local sbg is _theme.selection_bg
+            gfx_rect of [ax + 6 + left, ay + 3, right - left, widget.h - 6, sbg[0], sbg[1], sbg[2], 100]
+    _draw_text_cut of [ax + 6, ay + 5, width, view.shown, _theme.text_color, scale]
     if widget.focused and ((gfx_ticks of null) % 1000) < 530:
-        cursor_x is ax + 6 + widget.cursor * _theme.char_w
+        local cursor_x is ax + 6 + view.caret
         if cursor_x < ax + widget.w - 4:
             gfx_line of [cursor_x, ay + 4, cursor_x, ay + widget.h - 4, _theme.accent[0], _theme.accent[1], _theme.accent[2]]
 
@@ -115,9 +149,11 @@ define _render_editable_label(widget, ax, ay) as:
         if ew < 60:
             ew is 60
         _draw_rbox of [ax, ay - 2, ew, widget.h + 4, _theme.radius_sm, _theme.dropdown_bg, _theme.accent]
-        _draw_text_cut of [ax + 4, ay, ew - 8, widget.text, _theme.text_color, widget.scale]
+        local width is max of [0, widget.w - 8]
+        local view is _editor_window of [widget, widget.text, width, widget.scale, true]
+        _draw_text_cut of [ax + 4, ay, width, view.shown, _theme.text_color, widget.scale]
         if ((gfx_ticks of null) % 1000) < 530:
-            cursor_x is ax + 4 + widget.cursor * (6 * widget.scale)
+            local cursor_x is ax + 4 + view.caret
             gfx_line of [cursor_x, ay, cursor_x, ay + widget.h, _theme.accent[0], _theme.accent[1], _theme.accent[2]]
     else:
         # Not being edited, it is a label: text set wider than its box (the
@@ -170,7 +206,8 @@ define _render_combobox(widget, ax, ay) as:
     # Open, the box is an editable filter with a caret (an unmarked cut);
     # closed, it shows the selected item like any label (#1714).
     if widget.open:
-        _draw_text_cut of [ax + 6, ay + 5, widget.w - 24, disp_text, _theme.text_color, _theme.font_scale]
+        local view is _editor_window of [widget, disp_text, (max of [0, widget.w - 24]), _theme.font_scale, true]
+        _draw_text_cut of [ax + 6, ay + 5, widget.w - 24, view.shown, _theme.text_color, _theme.font_scale]
     else:
         _draw_text_clipped of [ax + 6, ay + 5, widget.w - 24, disp_text, _theme.text_color, _theme.font_scale]
     # Arrow
@@ -180,8 +217,8 @@ define _render_combobox(widget, ax, ay) as:
     gfx_line of [arrow_x + 8, arrow_y, arrow_x + 4, arrow_y + 6, _theme.dropdown_arrow[0], _theme.dropdown_arrow[1], _theme.dropdown_arrow[2]]
     # Cursor when open
     if widget.open and ((gfx_ticks of null) % 1000) < 530:
-        cx_pos is ax + 6 + widget.cursor * _theme.char_w
-        if cx_pos < ax + widget.w - 20:
+        local cx_pos is ax + 6 + view.caret
+        if cx_pos < arrow_x:
             gfx_line of [cx_pos, ay + 4, cx_pos, ay + widget.h - 4, _theme.accent[0], _theme.accent[1], _theme.accent[2]]
     # The OPEN LIST is not drawn here (#859) — _render_popups paints it
     # after the tree walk so it sits above later siblings and past a
@@ -254,6 +291,16 @@ define _mousemove_combobox(hit, root, mx, my) as:
 
 define _mousedown_text_input(hit, root, mx, my, ev) as:
     if hit.enabled:
+        # Hit-test the prefix drawn before this press gives the field focus.
+        # A context-menu press keeps the current selection (#3403).
+        if ev.button == null or ev.button == 1:
+            local ax is hit._ax
+            if ax == null:
+                ax is hit.x
+            local scale is _theme.font_scale
+            local view is _editor_window of [hit, hit.text, (max of [0, hit.w - 12]), scale, hit.focused]
+            hit.cursor is view.first + (_editor_offset of [view.shown, mx - ax - 6, scale])
+            _clear_selection of hit
         _unfocus_all of root
         hit.focused is true
         _ui.focused_input is hit
@@ -329,7 +376,7 @@ define _clear_hover_combobox(widget) as:
 define _handle_text_key(widget, ev) as:
     # A caller may replace text without moving the caret or selection.
     local size is len of widget.text
-    widget.cursor is max of [0, min of [widget.cursor, size]]
+    widget.cursor is _text_boundary of [widget.text, widget.cursor, false]
     local has_selection is false
     if widget.sel_start != null and widget.sel_start >= 0 and widget.sel_end != null and widget.sel_end >= 0:
         widget.sel_start is min of [widget.sel_start, size]
@@ -338,21 +385,10 @@ define _handle_text_key(widget, ev) as:
         if not has_selection:
             _clear_selection of widget
         else:
-            # A replacement can put an edge inside a UTF-8 character.
-            # Its lead is at most three bytes back. Expand only a split
-            # character, keeping the anchor and active end in their order.
-            local lower is min of [widget.sel_start, widget.sel_end]
-            for endpoint in ["sel_start", "sel_end"]:
-                local edge is widget[endpoint]
-                if edge == 0 or edge == size:
-                    continue
-                local pos is max of [0, edge - 3]
-                loop while pos < edge:
-                    local next_offset is _text_next_offset of [widget.text, pos]
-                    if next_offset > edge and edge == lower:
-                        break
-                    pos is next_offset
-                widget[endpoint] is pos
+            # Keep the original direction while expanding split UTF-8 endpoints.
+            local backwards is widget.sel_start > widget.sel_end
+            widget.sel_start is _text_boundary of [widget.text, widget.sel_start, backwards]
+            widget.sel_end is _text_boundary of [widget.text, widget.sel_end, not backwards]
             widget.cursor is widget.sel_end
 
     local k is ev.key

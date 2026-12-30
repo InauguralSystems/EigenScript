@@ -108,6 +108,45 @@ define _text_next_offset(text, start) as:
         return end
     return start + 1
 
+# Map a byte offset to a whole-character boundary. A UTF-8 character
+# crossing the offset starts at most three bytes earlier.
+define _text_boundary(text, byte, forward) as:
+    byte is max of [0, min of [byte, len of text]]
+    local i is max of [0, byte - 3]
+    loop while i < byte:
+        local end is _text_next_offset of [text, i]
+        if end > byte and not forward:
+            return i
+        i is end
+    return i
+
+# Find the longest whole prefix (or suffix) that fits. Measuring a suffix
+# directly includes its internal kerning: at maximum scroll the final glyph
+# then reaches the right edge even when its advance depends on a neighbour.
+define _text_fit_offset(text, width, from_end, scale is 1) as:
+    local lo is 0
+    local hi is len of text
+    if (text_width of [text, scale]) <= width:
+        if from_end:
+            return 0
+        return hi
+    loop while lo < hi:
+        local mid is floor of ((lo + hi) / 2)
+        local start is _text_boundary of [text, mid, false]
+        local end is _text_next_offset of [text, start]
+        local move_right is false
+        if from_end:
+            local suffix is text[start:]
+            move_right is (text_width of [suffix, scale]) > width
+        else:
+            local prefix is text[:end]
+            move_right is (text_width of [prefix, scale]) <= width
+        if move_right:
+            lo is end
+        else:
+            hi is start
+    return lo
+
 # _text_fit_end is the byte offset where that trailing run starts.
 define _text_fit_end(text) as:
     local end is len of text
@@ -411,9 +450,7 @@ define _draw_text_cut(x, y, w, text, color, scale) as:
     if (_text_fit_width of [display, scale]) <= w:
         display is _text_fit_draw of [display, w, scale]
     else:
-        local n is len of display
-        loop while n > 0 and (text_width of [(display[:n]), scale]) > w:
-            n is (_text_last_char of [display, n])[0]
+        local n is _text_fit_offset of [display, w, false, scale]
         if n < 1:
             return null
         display is display[:n]

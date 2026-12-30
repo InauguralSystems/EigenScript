@@ -1002,45 +1002,6 @@ define _code_view_layout(widget) as:
         widest is max of [widest, text_width of [line, 1]]
     return {"lines": lines, "line_h": _theme.char_h + 4, "gutter_w": gutter_w, "text_w": text_w, "max_x": (max of [0, widest - text_w])}
 
-# Map a byte offset to a whole-character boundary. A UTF-8 character
-# crossing the offset starts at most three bytes earlier.
-define _code_view_boundary(text, byte, forward) as:
-    byte is max of [0, min of [byte, len of text]]
-    local i is max of [0, byte - 3]
-    loop while i < byte:
-        local end is _text_next_offset of [text, i]
-        if end > byte and not forward:
-            return i
-        i is end
-    return i
-
-# Find the longest whole prefix (or suffix) that fits. Measuring a suffix
-# directly includes its internal kerning: at maximum scroll the final glyph
-# then reaches the right edge even when its advance depends on a neighbour.
-define _code_view_fit(text, width, from_end) as:
-    local lo is 0
-    local hi is len of text
-    if (text_width of [text, 1]) <= width:
-        if from_end:
-            return 0
-        return hi
-    loop while lo < hi:
-        local mid is floor of ((lo + hi) / 2)
-        local start is _code_view_boundary of [text, mid, false]
-        local end is _text_next_offset of [text, start]
-        local move_right is false
-        if from_end:
-            local suffix is text[start:]
-            move_right is (text_width of [suffix, 1]) > width
-        else:
-            local prefix is text[:end]
-            move_right is (text_width of [prefix, 1]) <= width
-        if move_right:
-            lo is end
-        else:
-            hi is start
-    return lo
-
 define _render_code_view(widget, ax, ay) as:
     local layout is _code_view_layout of widget
     # A resize, font change or text replacement can shrink the scroll range
@@ -1071,10 +1032,10 @@ define _render_code_view(widget, ax, ay) as:
             local tail is line
             local x is tx
             if widget.scroll_x > 0:
-                first is _code_view_fit of [line, line_w - widget.scroll_x, true]
+                first is _text_fit_offset of [line, line_w - widget.scroll_x, true]
                 tail is line[first:]
                 x is origin + line_w - (text_width of [tail, 1])
-            local count is _code_view_fit of [tail, right - x, false]
+            local count is _text_fit_offset of [tail, right - x, false]
             local shown is tail[:count]
             # Keep #838's painter order: all backgrounds, the base line,
             # then the foregrounds in declaration order. Span offsets are
@@ -1086,8 +1047,8 @@ define _render_code_view(widget, ax, ay) as:
                     local end is min of [span.end - line_offset, len of line]
                     if start >= end:
                         continue
-                    start is _code_view_boundary of [line, start, true]
-                    end is _code_view_boundary of [line, end, false]
+                    start is _text_boundary of [line, start, true]
+                    end is _text_boundary of [line, end, false]
                     if span.bg != null and start < end:
                         local from_start is line[start:]
                         local from_end is line[end:]
@@ -1101,7 +1062,7 @@ define _render_code_view(widget, ax, ay) as:
                         local suffix is shown[start - first:count]
                         local sx is x + (text_width of [shown, 1]) - (text_width of [suffix, 1])
                         local segment is line[start:end]
-                        local fit is _code_view_fit of [segment, right - sx, false]
+                        local fit is _text_fit_offset of [segment, right - sx, false]
                         if fit > 0:
                             append of [foregrounds, [sx, ly, (segment[:fit]), span.fg[0], span.fg[1], span.fg[2], 1]]
             if count > 0:

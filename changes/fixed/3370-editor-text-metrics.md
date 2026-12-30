@@ -1,0 +1,1 @@
+- Single-line UI editors scroll to keep the caret visible and measure its position with the active font. Clicking in a `text_input` places the caret at the nearest character boundary, including after scrolling. Selections follow the visible text (#3370).

@@ -3778,7 +3778,7 @@ assert_ui_transition4 of [_mousemove_spinbox, coverage_sp, coverage_sp, 75, 21, 
 assert_eq of [_combobox_item_at of [coverage_cb, 71], 1, "combobox second popup item by click y"]
 assert_eq of [_combobox_item_at of [coverage_cb, 45], -1, "combobox box gap is not an item"]
 assert_ui_transition4 of [_mousemove_combobox, coverage_cb, coverage_cb, 20, 71, {"hover_index": 1}, "combobox popup hover follows y"]
-assert_ui_transition5 of [_mousedown_text_input, coverage_ti, coverage_ti, 20, 21, coverage_ev, {"focused": true}, "text input takes focus"]
+assert_ui_transition5 of [_mousedown_text_input, coverage_ti, coverage_ti, 20, 21, coverage_ev, {"focused": true, "cursor": 1}, "text input takes focus and places the caret"]
 assert_eq of [_ui.focused_input.id, "cov-ti", "focused input tracks pressed control"]
 assert_ui_transition5 of [_mousedown_editable_label, coverage_el, coverage_el, 20, 21, coverage_ev, {"editing": false, "text": "ab"}, "single click does not start editable label"]
 assert_ui_transition5 of [_mousedown_spinbox, coverage_sp, coverage_sp, 75, 21, coverage_ev, {"value": 3}, "spinbox minus applies step"]
@@ -3794,6 +3794,7 @@ assert_ui_transition1 of [_clear_hover_spinbox, coverage_sp, {"hover": false, "h
 coverage_cb.hover is true
 coverage_cb.hover_index is 1
 assert_ui_transition1 of [_clear_hover_combobox, coverage_cb, {"hover": false, "hover_index": -1}, "combobox clears row hover"]
+coverage_ti.cursor is len of coverage_ti.text
 assert_ui_transition2 of [_handle_text_key, coverage_ti, {"type": "keydown", "key": "backspace", "shift": 0, "ctrl": 0}, {"text": "ab", "cursor": 2}, "text key removes previous character"]
 assert_ui_transition2 of [_insert_char, coverage_ti, "Z", {"text": "abZ", "cursor": 3}, "insert character updates text and caret"]
 assert_eq of [coverage_input_log.changes, 4, "text edit paths invoke callbacks"]
@@ -5567,11 +5568,11 @@ cv2668.line_numbers is false
 cv2668.spans is [{"start": 8, "end": 15, "bg": [11, 22, 33], "fg": [44, 55, 66]}]
 assert_eq of [(_code_view_layout of cv2668).text_w, 82, "code viewport subtracts both four-pixel insets"]
 _proportional_metrics is 3
-assert_eq of [_code_view_fit of ["aé z", 12, false], 3, "visible prefix ends after the whole two-byte glyph"]
-assert_eq of [_code_view_fit of ["aé z", 11, false], 1, "visible prefix skips a glyph that would cross the edge"]
-assert_eq of [_code_view_fit of ["aé z", 18, false], 4, "visible prefix counts a space at the edge"]
-assert_eq of [_code_view_boundary of ["aéz", 2, false], 1, "a span end inside é moves to the preceding glyph boundary"]
-assert_eq of [_code_view_boundary of ["aéz", 2, true], 3, "a span start inside é advances to the following glyph boundary"]
+assert_eq of [_text_fit_offset of ["aé z", 12, false], 3, "visible prefix ends after the whole two-byte glyph"]
+assert_eq of [_text_fit_offset of ["aé z", 11, false], 1, "visible prefix skips a glyph that would cross the edge"]
+assert_eq of [_text_fit_offset of ["aé z", 18, false], 4, "visible prefix counts a space at the edge"]
+assert_eq of [_text_boundary of ["aéz", 2, false], 1, "a span end inside é moves to the preceding glyph boundary"]
+assert_eq of [_text_boundary of ["aéz", 2, true], 3, "a span start inside é advances to the following glyph boundary"]
 _proportional_metrics is 0
 assert_eq of [cv2668.scroll_x, 0, "code_view starts at the left edge"]
 draw2668 is _code_draw_2668 of cv2668
@@ -6506,6 +6507,171 @@ define _test_text_input_keys_3369() as:
         _ui[field] is saved_ui[field]
 
 _test_text_input_keys_3369 of []
+
+# Single-line editors use the width of the visible prefix, including
+# kerning. Offsets are bytes, even when one glyph takes several bytes.
+define _test_editor_geometry_3370() as:
+    local saved_ui is {}
+    for field in keys of _ui:
+        saved_ui[field] is _ui[field]
+    local saved_gfx is [_gfx_rec, _gfx_log, _proportional_metrics]
+    _ui.modal_stack is []
+    _ui.hotkeys is []
+    _ui.drag_widget is null
+    _ui.dnd_state is {"active": false}
+    _ui.last_click_id is ""
+    _ui.focus_index is -1
+    _ui.focused_widget is null
+    _ui.focused_input is null
+    _proportional_metrics is 2
+    local form is panel of ["form3370", 10, 0, 360, 80]
+    local editor is text_input of ["name3370", 20, 10, 200, "WiWi", null]
+    add_child of [form, editor]
+    _layout of [form, 0, 0]
+
+    define key(k, ctrl is false, shift is false) as:
+        handle_key of [form, {"type": "keydown", "key": k, "ctrl": ctrl, "shift": shift}]
+
+    define click(x, button_id is 1) as:
+        for kind in ["mousedown", "mouseup"]:
+            ui_dispatch of [form, {"type": kind, "x": x, "y": 20, "button": button_id}]
+
+    # The caret is vertical. Exclude the combobox's slanted arrows.
+    define paint(draw, widget) as:
+        _gfx_log is []
+        _gfx_rec is 1
+        draw of [widget, 30, 10]
+        _gfx_rec is 0
+        local result is {"text": "", "caret": null, "selection": null}
+        for call in _gfx_log:
+            local primitive is call[1]
+            if call[0] == "text":
+                result.text is primitive[2]
+            elif call[0] == "line" and primitive[0] == primitive[2]:
+                result.caret is primitive[0]
+            elif call[0] == "rect":
+                result.selection is [primitive[0], primitive[0] + primitive[2]]
+        return result
+
+    # At scale 2, W advances 22 and i advances 14. The inset starts at 36.
+    key of "tab"
+    key of ["a", true]
+    local drawn is paint of [_render_text_input, editor]
+    assert_eq of [[drawn.caret, drawn.selection], [108, [36, 108]], "#3370 selection and caret use proportional advances"]
+    key of "right"
+    key of ["left", false, true]
+    key of ["left", false, true]
+    drawn is paint of [_render_text_input, editor]
+    assert_eq of [[drawn.caret, drawn.selection], [72, [72, 108]], "#3370 backwards selection uses prefix widths"]
+    click of [37, 3]
+    assert_eq of [[editor.cursor, editor.sel_start, editor.sel_end], [2, 4, 2], "#3370 right-click preserves a selection for the menu"]
+    click of 37
+    key of "x"
+    assert_eq of [editor.text, "xWiWi", "#3370 a left click at the start clears the selection and inserts there"]
+    click of 72
+    assert_eq of [editor.cursor, 2, "#3370 a click between letters finds their shared edge"]
+    click of 220
+    assert_eq of [editor.cursor, 5, "#3370 a click past the text goes to the end"]
+
+    editor.text is ""
+    editor.w is 62
+    key of ["w", false, true]
+    for ch in ["a", "b", "c", "d", "e"]:
+        key of ch
+        drawn is paint of [_render_text_input, editor]
+    assert_eq of [[drawn.text, drawn.caret], ["cde", 78], "#3370 typing scrolls the last letter and caret into the box"]
+    click of 51
+    assert_eq of [editor.cursor, 4, "#3370 click a letter boundary after horizontal scrolling"]
+    drawn is paint of [_render_text_input, editor]
+    assert_eq of [[drawn.text, drawn.caret], ["cde", 50], "#3370 clicking does not move the text under the pointer"]
+    key of ["a", true]
+    drawn is paint of [_render_text_input, editor]
+    assert_eq of [drawn.selection, [36, 78], "#3370 selection is clipped to the visible text"]
+    key of "home"
+    drawn is paint of [_render_text_input, editor]
+    assert_eq of [[drawn.text, drawn.caret], ["Wab", 36], "#3370 Home restores the beginning"]
+    key of "end"
+    paint of [_render_text_input, editor]
+    click of 250
+    drawn is paint of [_render_text_input, editor]
+    assert_eq of [[drawn.text, drawn.caret], ["Wab", null], "#3370 an unfocused input shows its beginning"]
+    click of 58
+    assert_eq of [editor.cursor, 1, "#3370 the click that focuses the input uses the displayed prefix"]
+
+    # Deleting the tail or widening the box should reveal earlier letters.
+    key of "end"
+    paint of [_render_text_input, editor]
+    key of "backspace"
+    drawn is paint of [_render_text_input, editor]
+    assert_eq of [[drawn.text, drawn.caret], ["bcd", 78], "#3370 deleting a letter fills the available space"]
+    editor.w is 76
+    drawn is paint of [_render_text_input, editor]
+    assert_eq of [[drawn.text, drawn.caret], ["abcd", 92], "#3370 widening keeps as much text in view as fits"]
+    editor.w is 100
+    drawn is paint of [_render_text_input, editor]
+    assert_eq of [[drawn.text, drawn.caret], ["Wabcd", 114], "#3370 widening past the text resets the scroll"]
+    editor.w is 18
+    drawn is paint of [_render_text_input, editor]
+    assert_eq of [[drawn.text, drawn.caret], ["", 36], "#3370 no partial character even in a very narrow field"]
+    editor.w is 100
+    paint of [_render_text_input, editor]
+
+    _proportional_metrics is 3
+    editor.text is "aé😀b"
+    editor.w is 40
+    key of "end"
+    drawn is paint of [_render_text_input, editor]
+    assert_eq of [[drawn.text, drawn.caret], ["😀b", 60], "#3370 scroll by whole UTF-8 characters"]
+    click of 47
+    assert_eq of [editor.cursor, 7, "#3370 a click cannot split a multibyte character"]
+    key of "x"
+    assert_eq of [editor.text, "aé😀xb", "#3370 insertion keeps both sides intact"]
+
+    # A caller replacing text may leave a byte offset inside a new character.
+    editor.text is "ab"
+    key of "end"
+    editor.text is "a€"
+    key of "x"
+    assert_eq of [editor.text, "ax€", "#3370 a stale caret moves to the start of the new character"]
+
+    _proportional_metrics is 4
+    local combo is combobox of ["combo3370", 0, 0, 120, [], null]
+    combo.open is true
+    combo.filter_text is "AVA"
+    combo.cursor is 2
+    assert_eq of [(paint of [_render_combobox, combo]).caret, 56, "#3370 combobox measures the kerned prefix AV"]
+    local label3370 is editable_label of ["label3370", 0, 0, "AVA", null]
+    label3370.scale is 1
+    label3370.editing is true
+    label3370.cursor is 2
+    assert_eq of [(paint of [_render_editable_label, label3370]).caret, 44, "#3370 editing uses the label's own scale"]
+    # The widget clip still uses its original width while the label is edited.
+    label3370.w is 20
+    label3370.text is "AVAB"
+    label3370.cursor is 4
+    drawn is paint of [_render_editable_label, label3370]
+    assert_eq of [[drawn.text, drawn.caret], ["AB", 46], "#3370 editing a narrow label stays inside the widget clip"]
+    combo.w is 56
+    combo.cursor is 3
+    drawn is paint of [_render_combobox, combo]
+    assert_eq of [[drawn.text, drawn.caret], ["AVA", 68], "#3370 an exact fit still shows the filter caret before the arrow"]
+    combo.w is 44
+    drawn is paint of [_render_combobox, combo]
+    assert_eq of [[drawn.text, drawn.caret], ["A", 48], "#3370 scrolling the filter leaves room for the arrow"]
+
+    _gfx_rec is saved_gfx[0]
+    _gfx_log is saved_gfx[1]
+    _proportional_metrics is saved_gfx[2]
+    for field in keys of saved_ui:
+        _ui[field] is saved_ui[field]
+
+_test_editor_geometry_3370 of []
+
+_proportional_metrics is 2
+assert_eq of [_editor_offset of ["Wi", 10, 2], 0, "#3370 the left half of a wide letter maps to its start"]
+assert_eq of [_editor_offset of ["Wi", 12, 2], 1, "#3370 the right half of a wide letter maps to its end"]
+assert_eq of [_editor_window of [{"cursor": 3}, "iWi", 36, 2, true], {"first": 1, "shown": "Wi", "caret": 36}, "#3370 the suffix can fill the field exactly"]
+_proportional_metrics is 0
 
 # Right-click focus (#3403). Keep the fixture independent of earlier UI events.
 define _test_right_click_focus_3403() as:
