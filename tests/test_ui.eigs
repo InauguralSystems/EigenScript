@@ -5723,18 +5723,13 @@ for v1714 in [0, 25, 50, 75, 100]:
     assert_eq of [_press_thumb_1714 of [_render_slider, _mousedown_slider, ph1714], v1714, f"#1714 pressing the centre of a 90px slider's thumb at {v1714} leaves the value {v1714}"]
     pv1714 is vslider of ["pv1714", 0, 0, 90, 0, 100, v1714, null]
     assert_eq of [_press_thumb_1714 of [_render_vslider, _mousedown_vslider, pv1714], v1714, f"#1714 pressing the centre of a 90px vertical slider's thumb at {v1714} leaves the value {v1714}"]
-# The renderer places the thumb on a whole pixel, so where the travel times
-# the fraction is not whole the drawn centre is up to a pixel short of it and
-# a press there lands within one pixel's share of the range: on the 80px
-# track (travel 70) the thumb at 25 is drawn at 17px, not 17.5, and a press
-# on its centre reads 100 * 17 / 70 = 24.29.
+# On 70px of travel the thumb at 25 is drawn at 17px. Pressing its
+# centre must still preserve the whole value, including the half pixel.
 for v1714 in [0, 25, 50, 75, 100]:
     pn1714 is slider of ["pn1714", 0, 0, 80, 0, 100, v1714, null]
-    d1714 is abs of ((_press_thumb_1714 of [_render_slider, _mousedown_slider, pn1714]) - v1714)
-    assert_true of [d1714 < 100 / 70, f"#1714 pressing the centre of an 80px slider's thumb at {v1714} moves the value by less than one pixel's share (moved {d1714})"]
+    assert_eq of [_press_thumb_1714 of [_render_slider, _mousedown_slider, pn1714], v1714, f"#3361 pressing the rounded slider thumb preserves {v1714}"]
     pm1714 is vslider of ["pm1714", 0, 0, 80, 0, 100, v1714, null]
-    d1714 is abs of ((_press_thumb_1714 of [_render_vslider, _mousedown_vslider, pm1714]) - v1714)
-    assert_true of [d1714 < 100 / 70, f"#1714 pressing the centre of an 80px vertical slider's thumb at {v1714} moves the value by less than one pixel's share (moved {d1714})"]
+    assert_eq of [_press_thumb_1714 of [_render_vslider, _mousedown_vslider, pm1714], v1714, f"#3361 pressing the rounded vertical slider thumb preserves {v1714}"]
 # The track's ends still reach the minimum and the maximum: the slider's
 # first and last pixel columns, the vertical slider's last and first rows.
 pe1714 is slider of ["pe1714", 0, 0, 90, 0, 100, 50, null]
@@ -5762,15 +5757,22 @@ for row2707 in [[slider, _render_slider, _mousedown_slider, _drag_slider], [vsli
             expected2707 is [12, 90 - sample2707[1], 12, 10]
         assert_eq of [str of thumb2707, str of expected2707, f"#2707 {wide2707.type} thumb at {wide2707.value}"]
     good2707 is 0
+    sign2707 is 1
+    if wide2707.type == "vslider":
+        sign2707 is -1
     for pixel2707 in range of 80:
-        # Drag to the opposite pixel after each press (travel from 5 to 75).
-        pressed2707 is _press_1714 of [down2707, wide2707, 10 + pixel2707, 20 + pixel2707]
+        # Keep the thumb at the far end so each press tests the track,
+        # then drag to the opposite pixel (travel from 5 to 75).
+        wide2707.value is sign2707 * 1e308
+        if pixel2707 >= 40:
+            wide2707.value is sign2707 * -1e308
+        if wide2707.type == "slider":
+            pressed2707 is _press_1714 of [down2707, wide2707, 10 + pixel2707, 28]
+        else:
+            pressed2707 is _press_1714 of [down2707, wide2707, 18, 20 + pixel2707]
         drag2707 of [wide2707, {"x": 89 - pixel2707, "y": 99 - pixel2707}]
         press_frac2707 is max of [0, min of [1, (pixel2707 - 5) / 70]]
         drag_frac2707 is max of [0, min of [1, (74 - pixel2707) / 70]]
-        sign2707 is 1
-        if wide2707.type == "vslider":
-            sign2707 is -1
         if pressed2707 >= -1e308 and pressed2707 <= 1e308 and wide2707.value >= -1e308 and wide2707.value <= 1e308:
             if (abs of (pressed2707 / 1e308 - sign2707 * (2 * press_frac2707 - 1))) < 1e-14 and (abs of (wide2707.value / 1e308 - sign2707 * (2 * drag_frac2707 - 1))) < 1e-14:
                 good2707 += 1
@@ -5783,9 +5785,10 @@ for row2707 in [[slider, _render_slider, _mousedown_slider, _drag_slider], [vsli
             error2707 is caught2707
         assert_eq of [error2707, f"{wide2707.type}: {endpoint2707[2]} must be finite", "#2707 constructor names the invalid bound"]
 
-large2707 is slider of ["narrow", 0, 0, 90, 1152921504606846979, 1152921504606846983, 0, null]
+# Start at the maximum so the first press at the minimum misses the thumb.
+large2707 is slider of ["narrow", 0, 0, 90, 1152921504606846979, 1152921504606846983, 1152921504606846983, null]
 for step2707 in range of 5:
-    assert_eq of [_press_1714 of [_mousedown_slider, large2707, 15 + step2707 * 20, 20], 1152921504606846979 + step2707, "#2707 each whole number in a four-unit int64 range is reachable"]
+    assert_eq of [_press_1714 of [_mousedown_slider, large2707, 15 + step2707 * 20, 28], 1152921504606846979 + step2707, "#2707 each whole number in a four-unit int64 range is reachable"]
 _ui.drag_widget is saved_drag_1714.w
 _ui.drag_ox is saved_drag_1714.ox
 _ui.drag_oy is saved_drag_1714.oy
@@ -6980,5 +6983,109 @@ define _test_drag_release_3402() as:
         _ui[field] is saved_ui[field]
 
 _test_drag_release_3402 of []
+
+# #3361 — grab a thumb at any point without changing the value.
+define _test_thumb_grab_3361() as:
+    local saved_ui is {}
+    for field in keys of _ui:
+        saved_ui[field] is _ui[field]
+    _ui.modal_stack is []
+    _ui.drag_widget is null
+    _ui.dnd_state is {"active": false}
+    _ui.focus_list is []
+    _ui.focused_widget is null
+    _ui.focused_input is null
+    _ui.edit_root is null
+
+    local root is panel of ["root", 0, 0, 400, 300]
+    local changes is []
+    local record is (w) => append of [changes, [w.value, w.dragging]]
+    local across is slider of ["across", 10, 10, 200, 0, 100, 50, record]
+    local upright is vslider of ["upright", 300, 10, 200, 0, 100, 50, record]
+    local bar is scrollbar of ["bar", 350, 10, 200, true, record]
+    local flat is scrollbar of ["flat", 10, 240, 200, false, record]
+    bar.value is 0.5
+    flat.value is 0.5
+    flat.thumb_size is 0.01
+    for part in [across, upright, bar, flat]:
+        add_child of [root, part]
+    render of [root, 0, 0]
+
+    define pointer(w, kind, pos) as:
+        local x is pos
+        local y is w._ay + 8
+        if w.type == "vslider":
+            x is w._ax + 8
+            y is pos
+        elif w.vertical:
+            x is w._ax + 5
+            y is pos
+        ui_dispatch of [root, {"type": kind, "x": x, "y": y, "button": 1}]
+
+    define check_drag(w, first, last, step, expected, start, end) as:
+        local initial is w.value
+        for pos in [first, 110, last]:
+            local before is len of changes
+            pointer of [w, "mousedown", pos]
+            pointer of [w, "mouseup", pos]
+            assert_eq of [[str of w.value, changes[before:]], [str of initial, [[initial, true], [initial, false]]], f"#3361 {w.id} click at {pos} preserves value, numeric kind and callbacks"]
+
+        local before_drag is len of changes
+        pointer of [w, "mousedown", first + 1]
+        pointer of [w, "mousemove", first + 1 + step]
+        assert_eq of [[w.value, changes[before_drag:]], [expected, [[initial, true], [expected, true]]], f"#3361 {w.id} follows a {step}px drag from beside the centre"]
+        pointer of [w, "mousemove", 10]
+        assert_eq of [w.value, start, f"#3361 {w.id} reaches the start"]
+        pointer of [w, "mousemove", 209]
+        assert_eq of [w.value, end, f"#3361 {w.id} reaches the end"]
+        pointer of [w, "mousemove", first + 1]
+        pointer of [w, "mouseup", first + 1]
+        assert_eq of [w.value, initial, f"#3361 {w.id} returns to its starting value"]
+
+        pointer of [w, "mousedown", 110 + step]
+        assert_eq of [w.value, expected, f"#3361 {w.id} track press centres the thumb"]
+        pointer of [w, "mousemove", 110]
+        pointer of [w, "mouseup", 110]
+        assert_eq of [w.value, initial, f"#3361 {w.id} track drag leaves the old grab behind"]
+
+    check_drag of [across, 105, 114, 19, 60, 0, 100]
+    check_drag of [upright, 105, 114, -19, 60, 100, 0]
+    check_drag of [bar, 90, 129, 40, 0.75, 0, 1]
+    check_drag of [flat, 102, 117, 46, 0.75, 0, 1]
+
+    # The thumb starts at x 57, with another half pixel in the value.
+    across.value is 25
+    pointer of [across, "mousedown", 57]
+    pointer of [across, "mousemove", 57]
+    assert_eq of [across.value, 25, "#3361 stationary motion preserves the fractional position"]
+    pointer of [across, "mousemove", 76]
+    assert_eq of [across.value, 35, "#3361 dragging preserves the fractional position"]
+    pointer of [across, "mousemove", 10]
+    pointer of [across, "mouseup", 10]
+    assert_eq of [across.value, 0, "#3361 dragging the leading pixel to the start reaches the exact minimum"]
+
+    # A full int64 span overflows subtraction and loses low bits in a float.
+    across.min_val is 0x8000000000000000
+    across.max_val is 0x7fffffffffffffff
+    across.value is 1152921504606846979
+    pointer of [across, "mousedown", 116]
+    assert_eq of [across.value, 1152921504606846979, "#3361 a grab preserves all digits of a large integer"]
+    pointer of [across, "mousemove", 209]
+    assert_eq of [across.value, across.max_val, "#3361 a grab reaches the exact int64 maximum"]
+    pointer of [across, "mousemove", 116]
+    pointer of [across, "mouseup", 116]
+    assert_eq of [across.value, 1152921504606846979, "#3361 a return to the press restores the exact integer"]
+    for field in keys of saved_ui:
+        _ui[field] is saved_ui[field]
+
+_test_thumb_grab_3361 of []
+
+rounded3361 is vslider of ["rounded", 10, 20, 80, 0, 100, 25, null]
+_layout of [rounded3361, 0, 0]
+assert_eq of [_grabbed_thumb_value of [_thumb_grab of [rounded3361, 18, 82], 7, 70, 0, 100], 35, "#3361 the last row of the rounded vertical thumb starts a relative drag"]
+assert_eq of [_thumb_grab of [rounded3361, 18, 83], null, "#3361 the first row below the thumb belongs to the track"]
+assert_eq of [_thumb_grab of [rounded3361, 11, 77], null, "#3361 the side gutter belongs to the track"]
+assert_eq of [_scrollbar_thumb_len of [600, 0.01], 30, "#3361 a long scrollbar keeps a thumb at least 5% of its length"]
+assert_eq of [_scrollbar_thumb_len of [200, 1.1], 200, "#3361 a scrollbar thumb proportion is capped at one"]
 
 test_summary of null

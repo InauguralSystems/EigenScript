@@ -1397,11 +1397,15 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   the track less its own 10px. On a shorter track it fills the track.
   A value outside the range draws at the nearer end. For every value except
   NaN the thumb draws whole, even when the range spans `-1e308` to `1e308`.
-  On tracks longer than the thumb, presses and drags map over its travel.
-  The first and last pixels of a whole-pixel track reach the exact bounds
-  (bottom to top for a vertical slider). A track of 10px or less maps
-  input over its whole length. Both constructors raise an error naming
-  `min_val` or `max_val` when the supplied bound is infinite or NaN.
+  Pressing a movable thumb preserves the exact value. A drag uses the
+  pointer's displacement along the track from the point of the press.
+  Returning to that point restores the original value. Pressing beside
+  the thumb centres it on the pointer, limited by the track ends.
+  These gestures also apply to either orientation of `scrollbar` (#3361).
+  Dragging to either end reaches the exact bound (bottom to top for a
+  vertical slider). A slider track of 10px or less maps input over its
+  whole length. Both slider constructors raise an error naming `min_val`
+  or `max_val` when the supplied bound is infinite or NaN.
 - **`grid.owns_cells`** (default true) decides who owns the pattern. Leave it
   true and the widget flips `cells[r][c]` itself, then calls `on_cell`. Set
   it false and mouse/keyboard report `(row, col)` without touching `cells` —
@@ -2953,15 +2957,18 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_slider_thumb_len(track_len)` | Internal: a slider thumb's length along its track: 10px, or the track's own length when shorter, and never negative (#1714). |
 | `_render_vslider(widget, ax, ay)` | Internal: draw vertical track with proportional fill measured upward from the bottom and a thumb that travels the track less its own height; both are drawn from the fraction `_slider_draw_frac` returns (#1714). |
 | `_render_knob(widget, ax, ay)` | Internal: draw knob disk and angle indicator derived from its normalized value. |
+| `_scrollbar_thumb_len(length, size)` | Internal: limit the thumb proportion to 5–100%, round down to whole pixels and apply the 16px minimum. |
+| `_thumb_grab(widget, mx, my)` | Internal: return the pointer coordinate, unrounded offset and exact value for a press on a movable thumb, or null for a track press. |
+| `_grabbed_thumb_value(grab, delta, travel, lo, hi)` | Internal: compute the value from the unrounded thumb position and signed pointer displacement, returning the original value at zero displacement. |
 | `_render_scrollbar(widget, ax, ay)` | Internal: draw oriented track and minimum-sized proportional thumb, highlighting hover or drag. |
-| `_mousedown_slider(hit, root, mx, my, ev)` | Internal: enabled press captures horizontal origin, starts dragging and applies mouse x. |
-| `_mousedown_vslider(hit, root, mx, my, ev)` | Internal: enabled press captures vertical origin, starts dragging and applies reversed mouse y. |
+| `_mousedown_slider(hit, root, mx, my, ev)` | Internal: start a horizontal drag and centre the thumb only for a track press. |
+| `_mousedown_vslider(hit, root, mx, my, ev)` | Internal: start a bottom-up drag and centre the thumb only for a track press. |
 | `_mousedown_knob(hit, root, mx, my, ev)` | Internal: enabled press captures starting y and value for subsequent relative drag. |
-| `_mousedown_scrollbar(hit, root, mx, my, ev)` | Internal: enabled press captures both origins and positions the thumb on its oriented track. |
+| `_mousedown_scrollbar(hit, root, mx, my, ev)` | Internal: start a drag on the scrollbar axis, retaining the grab point on the thumb. |
 | `_update_drag(widget, mx)` | Internal: map the mouse x over the thumb's travel (the track less the thumb, as `_render_slider` draws it), or over the whole track when that is 10px or less, to the range, clamp it and notify an installed change callback. |
 | `_update_vdrag(widget, my)` | Internal: map the mouse y over the thumb's travel, bottom to top, or over the whole track when that is 10px or less, to the range, clamp it and notify an installed change callback. |
 | `_update_knob_drag(widget, my)` | Internal: map 200px relative drag to a full value range using the captured starting value, then clamp. |
-| `_update_scrollbar_drag(widget, mx, my)` | Internal: normalize the thumb center on the usable oriented track and clamp to zero through one. |
+| `_update_scrollbar_drag(widget, mx, my)` | Internal: apply the grab offset or centre the thumb on the pointer, clamping the value to zero through one. |
 | `_drag_slider(w, ev)` | Internal: delegate captured motion x to horizontal slider drag calculation. |
 | `_drag_vslider(w, ev)` | Internal: delegate captured motion y to reversed vertical slider calculation. |
 | `_drag_knob(w, ev)` | Internal: delegate captured motion y to relative knob calculation. |
