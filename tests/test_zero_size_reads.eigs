@@ -1,0 +1,44 @@
+# #3349: a reported length of zero does not guarantee EOF.
+load_file of "lib/test.eigs"
+
+empty_path is mktemp of null
+assert_eq of [read_text of empty_path, "", "empty file returns an empty string"]
+assert_eq of [read_bytes of empty_path, [], "empty file returns an empty list"]
+empty_buf is read_bytes_buf of empty_path
+remove_file of empty_path
+assert_eq of [type of empty_buf, "buffer", "empty file returns a buffer"]
+assert_eq of [buf_len of empty_buf, 0, "empty buffer has no bytes"]
+
+status_path is "/proc/self/status"
+
+define check_status(reader, name, expected_type) as:
+    local data is reader of status_path
+    assert_eq of [type of data, expected_type, name + " result type"]
+    if expected_type != "str":
+        data is str_from_bytes of data
+    assert_true of [starts_with of [data, "Name:"], name + " keeps the first byte"]
+    assert_true of [contains of [data, "\nPid:"], name + " finds the Pid line"]
+
+    local kind is "none"
+    local message is ""
+    try:
+        reader of [status_path, 1]
+    catch err:
+        kind is err.kind
+        message is err.message
+    assert_eq of [kind, "io", name + " enforces a one-byte cap"]
+    assert_true of [contains of [message, "is 2 bytes, over the 1-byte cap"], name + " stops at cap+1"]
+
+    kind is "none"
+    try:
+        reader of [status_path, 0]
+    catch err:
+        kind is err.kind
+    assert_eq of [kind, "type_mismatch", name + " rejects a zero cap"]
+
+if file_exists of status_path:
+    check_status of [read_text, "read_text", "str"]
+    check_status of [read_bytes, "read_bytes", "list"]
+    check_status of [read_bytes_buf, "read_bytes_buf", "buffer"]
+
+test_summary of null
