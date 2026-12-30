@@ -3922,6 +3922,8 @@ assert_ui_transition1 of [_clear_hover_tabs, coverage_tabs, {"hover_tab": -1}, "
 assert_ui_transition1 of [_clear_hover_menu_bar, coverage_bar, {"hover_index": -1}, "_clear_hover_menu_bar reset"]
 assert_ui_transition2 of [_update_tab_hover, coverage_tabs, 1, {"hover_tab": 0}, "tab hover helper first interval"]
 assert_eq of [_tab_index_at of [coverage_tabs, 1], 0, "tab index first interval"]
+assert_eq of [_hit_test_tabs of [coverage_tabs, 10.25, 20, 10, 21], coverage_tabs, "#3400 the rounded left pixel belongs to the strip"]
+assert_eq of [_hit_test_tabs of [coverage_tabs, 10.25, 20, 130, 21], null, "#3400 the rounded right edge is outside the strip"]
 assert_eq of [_radio_index_at of [coverage_radio, 1], 0, "radio index first interval"]
 coverage_bar.open_index is 0
 coverage_bar.popups[0].visible is true
@@ -6345,6 +6347,29 @@ define _test_tabs_keyboard_3400() as:
             ui_dispatch of [form, {"type": kind, "x": x, "y": 24, "button": 1}]
         return strip.hover_tab
 
+    # Click Gamma first so the row stays put for the neighbouring pixel on Beta.
+    for bounds in [[5, 139.4], [5.25, 139.6]]:
+        strip.x is bounds[0]
+        strip.w is bounds[1]
+        key of "end"
+        local painted is ring of []
+        local hovered is []
+        list_truncate of [changes, 0]
+        if painted:
+            local edge is round of painted[0][0]
+            hovered is [click_title of edge, click_title of (edge - 1)]
+        assert_eq of [[hovered, changes], [[2, 1], [2, 1]], f"#3400 hover and click straddle Gamma's painted edge at width {strip.w}"]
+
+    # app_loop applies tweens after layout and before drawing.
+    strip.x is 5
+    key of "home"
+    _layout of [form, 0, 0]
+    strip.x is 4
+    _draw_widget of [form, 0, 0]
+    ui_dispatch of [form, {"type": "mousemove", "x": 9, "y": 24}]
+    assert_eq of [strip.hover_tab, 0, "#3400 a moving row uses its new left edge for hover"]
+    strip.x is 5
+
     strip.w is 118
     strip.tab_names is ["One", "Beta"]
     key of "right"
@@ -6404,6 +6429,37 @@ define _test_tabs_keyboard_3400() as:
     click_go of []
     key of "tab"
     assert_eq of [[strip.active, _ui.focused_widget.id], [0, "strip"], "#3400 Tab wraps after two controls appear before Go"]
+
+    # Double-click a label on the first page, type, then click its own title.
+    local commits is []
+    local editor is editable_label of ["name", 0, 0, "abc", (w) => append of [commits, w.text]]
+    strip.tab_panels is [editor]
+    _ui.edit_root is form
+    list_truncate of [changes, 0]
+    define edit(name) as:
+        render of [form, 0, 0]
+        for i in range of 2:
+            for kind in ["mousedown", "mouseup"]:
+                ui_dispatch of [form, {"type": kind, "x": 15, "y": 52, "button": 1}]
+        key of name
+
+    edit of "x"
+    click_title of 20
+    assert_eq of [[editor.editing, commits, changes, _ui.focused_input, _ui.focused_widget.id], [false, ["abcx"], [0], null, "strip"], "#3400 clicking the active title commits the label before Return"]
+    assert_eq of [[key of "return", commits], [false, ["abcx"]], "#3400 Return on the row cannot commit the label twice"]
+
+    # A commit handler can give a field outside the changing page focus.
+    local search is text_input of ["search", 170, 14, 100, "", null]
+    add_child of [form, search]
+    define commit_and_focus(w) as:
+        append of [commits, w.text]
+        ui_dispatch of [form, {"type": "mousedown", "x": 180, "y": 24, "button": 1}]
+
+    editor.on_commit is commit_and_focus
+    edit of "y"
+    click_title of 120
+    key of "z"
+    assert_eq of [[editor.editing, commits, changes, search.focused, search.text], [false, ["abcx", "abcxy"], [0, 1], true, "z"], "#3400 changing pages preserves the focus set by on_commit"]
 
     _gfx_rec is saved_gfx[0]
     _gfx_log is saved_gfx[1]

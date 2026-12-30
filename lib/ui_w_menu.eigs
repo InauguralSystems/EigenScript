@@ -438,8 +438,11 @@ define _hit_test_tabs(widget, ax, ay, mx, my, wheel_path is null) as:
             hit is _hit_test of [tp, ax, ay + tab_h, mx, my, wheel_path]
             if hit != null:
                 return hit
-    # Tab bar hit — return the tabs widget itself
-    if _point_in_rect of [mx, my, ax, ay, widget.w, 28]:
+    local left is round of ax
+    local right is round of (ax + widget.w)
+    if _point_in_rect of [mx, my, left, ay, right - left, tab_h]:
+        # A tween can move the strip between layout and paint.
+        widget._ax is ax
         return widget
     return null
 
@@ -523,13 +526,15 @@ define _mousedown_radio_group(hit, root, mx, my, ev) as:
                 hit.on_change of hit
 
 define _mousedown_tabs(hit, root, mx, my, ev) as:
-    # A text field on the old page would otherwise keep receiving keys.
+    local idx is _tab_index_at of [hit, mx - hit._ax]
     if _ui.focused_input != null and (_is_focusable of hit):
         _unfocus_all of root
-        _ui.focused_input is null
-    abs_x is hit._ax
-    idx is _tab_index_at of [hit, mx - abs_x]
-    if idx >= 0:
+        # Commit only this edit. Its callback may focus another input.
+        if _ui.focused_input.type == "editable_label" and _ui.focused_input.editing:
+            _commit_editing of _ui.focused_input
+        else:
+            _ui.focused_input is null
+    if idx >= 0 and idx < (len of hit.tab_names):
         hit.active is idx
         if hit.on_tab != null:
             hit.on_tab of hit
@@ -552,16 +557,17 @@ define _update_tab_hover(widget, rel_x) as:
     widget.hover_tab is _tab_index_at of [widget, rel_x]
 
 define _tab_index_at(widget, rel_x) as:
-    if rel_x < 0 or rel_x >= widget.w:
+    # gfx_rect rounds absolute edges. Translate them back to the
+    # pointer's relative coordinates only after rounding.
+    local ax is coalesce of [widget._ax, 0]
+    if rel_x < (round of ax) - ax or rel_x >= (round of (ax + widget.w)) - ax:
         return -1
-    local tab_x is 0
-    if widget._tab_offset != null:
-        tab_x is 0 - widget._tab_offset
+    local next_x is ax - (coalesce of [widget._tab_offset, 0])
     for i in range of (len of widget.tab_names):
         local tw is (text_width of [widget.tab_names[i], _theme.font_scale]) + 24
-        if rel_x >= tab_x and rel_x < tab_x + tw:
+        next_x is next_x + tw
+        if rel_x < (round of next_x) - ax:
             return i
-        tab_x is tab_x + tw
     return -1
 
 define _radio_index_at(widget, rel_x) as:
