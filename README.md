@@ -507,6 +507,10 @@ as `converged` selects every possible last binding in the unit. It reads
 the most recently observed binding at runtime. Scratch writes inside
 `unobserved:` leave that choice alone.
 
+Each function call gives its parameters a fresh history. Before the first
+observation of `x`, `trajectory of x` reports `observed` as `false`, `since`
+as `null` and `entropy` as `0.0`, the same value as `where is x`.
+
 A dynamic descriptor such as `vm_run_bytecode` cannot select a name
 retroactively. Reading a binding's observer state without recorded samples
 raises a `value` error, even if compiled code observes another name.

@@ -2954,10 +2954,11 @@ assigned — **every** assignment, including those made inside an
 not assignment, and not the O(1) value-window sample that `report`,
 `report_value` and the predicates read on a numeric binding
 (#908/#1049); [PREDICATES.md](PREDICATES.md#inputs) lists the readers
-that can differ. Numeric `where` is the current value, `why` is the last
-raw displacement (exact when the int64 difference fits), and `how` is
-`dh_zero / (dh_zero + abs(r))` for a finite relative step. `why` and `how`
-are null before the first step. Non-numeric bindings retain entropy, dH
+that can differ. For an observed numeric binding, `where` returns the
+current value and `why` the last raw displacement (exact when the int64
+difference fits). For a finite relative step, `how` is
+`dh_zero / (dh_zero + abs(r))`. Before the first step, `why` and `how`
+are null. Non-numeric bindings retain entropy, dH
 and entropy-step settledness; see [OBSERVER.md](../explanation/OBSERVER.md) for the full
 non-finite case table.
 
@@ -3090,9 +3091,9 @@ window is required even if the entropy window is already complete.
 The real matmul scenario
 in `tests/test_observer_snapshot_fix2.sh` gives `false`, `true`, `false` for
 `x == x`, `stable of x`, and `converged of x`, without equality changing data
-or math flags. The remaining report predicates and non-numeric `report` use entropy;
-non-numeric `where is x` remains an entropy measurement; numeric `where`
-returns the value.
+or math flags. The remaining report predicates and non-numeric `report` use
+entropy. For observed bindings, `where is x` returns the value on the numeric
+channel and the current entropy otherwise.
 
 **Convergence-halting is opt-in.** A `loop while` is auto-halted on a
 quiet observer trajectory (~100 iterations with `abs(r) < dh_zero`
@@ -3163,7 +3164,7 @@ bands are not exhaustive, and `moving` is the honest answer for the gap
 instantaneous label the predicates don't yet confirm. See
 [PREDICATES.md](PREDICATES.md).
 
-**For non-numeric bindings, entropy is current-state and dH is the
+**For observed non-numeric bindings, entropy is current-state and dH is the
 assignment trajectory** (#711). `where is x` — and the entropy every classification surface reads
 (`report`, the predicates, `observe`'s band, `trajectory` snapshots) —
 is recomputed from the binding's **current value at ask time**, so an
@@ -3254,8 +3255,12 @@ criterion, not proof of a limit; a slow drift can fit the window.
 
 **Trajectories cross call boundaries as snapshots** (#421). A value passed
 to a function arrives with fresh binding history. `trajectory of x`
-captures the original binding's state in a plain dictionary. Numeric
-snapshots carry `rel`, `raw`, `exact`, `best`, `since`, and `last_value`
+captures the original binding's state in a plain dictionary. Before the
+first observation of `x`, both `observed` and `numeric` are `false`, even
+for a numeric argument. `since` is `null` and `entropy` is `0.0`, matching
+`where is x`. Other bindings and earlier calls have no effect.
+
+Numeric snapshots carry `rel`, `raw`, `exact`, `best`, `since`, and `last_value`
 with its exact numeric kind preserved. `exact` flags the corresponding raw
 steps; `best`/`since` preserve D2's whole-history state. Their entropy
 channel is absent: `dh` is `[]` and `entropy`, `dH`, `last_entropy` are
@@ -3396,12 +3401,12 @@ improving
 
 ## Temporal interrogatives
 
-**A binding's creation is its first observation: the `local`/first assignment
-for a local, and the call-time binding for a parameter. Every later assignment
-in the same activation adds one.** Thus, for every binding in an activation,
-`when` = (1 if it is a parameter) + the number of tape `A` records for it in
-that activation. The parameter creation event is #1048's “one observation per
-call”; it is not an `A` assignment record.
+**`when is x` counts the initial binding as one.** For a local this is
+the first assignment. For a parameter it is the call-time binding (#1048),
+which adds no trajectory sample and writes no tape `A` record. Each later
+assignment in the same activation adds one. Thus `when` equals the number
+of tape `A` records for that binding in the activation, plus one for a
+parameter.
 
 With temporal queries the runtime records assignment history. `prev of
 x` is the value x held before its latest assignment. `what is x at <line>` reads the value x had at a source line. (History recording

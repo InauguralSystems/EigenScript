@@ -4436,20 +4436,21 @@ vm_budget_dispatch:
 
     CASE(TRAJECTORY_SLOT): {
         /* #421 `trajectory of <local>` — snapshot the local slot's observer
-         * windows into a dict value that survives a call boundary. An
-         * unused slot yields an empty trajectory only in compiled code. */
+         * windows into a dict value that survives a call boundary.
+         * Another binding or an earlier call can leave storage for an
+         * unused slot. Both forms give it the empty trajectory (#3319). */
         uint16_t slot = read_u16(ip); ip += 2;
         Env *e = frame->fn_env;
         Value *query_view = vm_slot_query_lock(e, slot);
         const ObserverSlot *s = env_obs_slot(e, slot);
         int used = s && s->used;
-        if (s) {
+        if (used) {
             /* #711: snapshot the query-time view — the snapshot IS a
              * query, so its entropy field reflects the current value. */
             ObserverSlot q = vm_slot_query_view_locked(e, slot, s, query_view);
             vm_push(observer_slot_trajectory(&q));
         } else {
-            vm_push(observer_slot_trajectory(s));
+            vm_push(observer_slot_trajectory(NULL));
         }
         vm_slot_query_unlock(e, query_view);
         if (!used && vm_desc_unrecorded(chunk, current_line, NULL)) {
@@ -4476,11 +4477,11 @@ vm_budget_dispatch:
         Value *query_view = vm_slot_query_lock(oe, oidx);
         const ObserverSlot *s = env_obs_slot(oe, oidx);
         int used = s && s->used;
-        if (s) {
+        if (used) {
             ObserverSlot q = vm_slot_query_view_locked(oe, oidx, s, query_view);
             vm_push(observer_slot_trajectory(&q));
         } else {
-            vm_push(observer_slot_trajectory(s));
+            vm_push(observer_slot_trajectory(NULL));
         }
         vm_slot_query_unlock(oe, query_view);
         if (!used && vm_desc_unrecorded(chunk, current_line, name)) {
