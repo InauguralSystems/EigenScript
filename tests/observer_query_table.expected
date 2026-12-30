@@ -201,7 +201,7 @@ null|before|observe|["equilibrium", 0.0, 0.0, 0.0]|bits=0,0,0
 null|before|where|0.0|bits=0
 null|before|why|0.0|bits=0
 null|before|how|1.0|bits=4607182418800017408
-null|before|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 0.0, "dH": 0.0, "last_entropy": 0.0, "last_value": null, "best": null, "since": 0, "observed": false, "numeric": false, "window": 10}|bits=entropy:0,dH:0,last_entropy:0,last_value:null,best:null,since:0
+null|before|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 0.0, "dH": 0.0, "last_entropy": 0.0, "last_value": null, "best": null, "since": null, "observed": false, "numeric": false, "window": 10}|bits=entropy:0,dH:0,last_entropy:0,last_value:null,best:null,since:null
 null|after|report|equilibrium
 null|after|converged|false
 null|after|stable|false

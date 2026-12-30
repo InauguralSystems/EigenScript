@@ -1,5 +1,7 @@
 # Frozen observer-query differential table for #2449.
-# Oracle commands (origin/main was eeaa3d12804e7bf4d2c499e03af067a4d25eca63):
+# #3319 corrects only the null|before|trajectory row. With no sample,
+# since and its bits entry are both null. All other answers are unchanged.
+# Original oracle commands (origin/main was eeaa3d12804e7bf4d2c499e03af067a4d25eca63):
 #   git worktree add --detach /tmp/es-main-2449 eeaa3d12804e7bf4d2c499e03af067a4d25eca63 && make -C /tmp/es-main-2449 -j2
 #   /tmp/es-main-2449/build/release/eigenscript tests/observer_query_table.eigs > tests/observer_query_table.expected
 #   /tmp/es-main-2449/build/release/eigenscript tests/observer_query_table.eigs > /tmp/observer-table-main-2 && cmp tests/observer_query_table.expected /tmp/observer-table-main-2

@@ -1129,6 +1129,10 @@ print of (diagnose of (trajectory of r))
 diverging
 ```
 
+Passing the value alone gives the parameter a fresh history. Before its
+first observation, `trajectory of x` has `observed` set to `false`, a
+`null` value for `since` and an `entropy` of `0.0`, matching `where is x`.
+
 EigenScript float overflow produces `inf`, and a non-finite trajectory
 cannot certify convergence. A finite constant can converge at any magnitude,
 including `1e308`; there is no saturation ceiling. Keep the runaway above

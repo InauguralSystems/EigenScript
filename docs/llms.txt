@@ -309,9 +309,10 @@ false
   uses zero raw noise floor. Float or mixed windows keep the floating noise
   floor. Finite windows cannot prove a limit; slow divergence can fit their
   bands. See docs/reference/PREDICATES.md for citations and residuals.
-- Numeric `where is x` is x's value, `why is x` its last raw displacement
-  (exact int if checked int64 subtraction fits), and finite-step `how is x`
-  is `0.001 / (0.001 + abs(r))`, where
+- For an observed numeric binding, `where is x` returns x's value and
+  `why is x` its last raw displacement (exact int if checked int64
+  subtraction fits). For a finite step, `how is x` is
+  `0.001 / (0.001 + abs(r))`, where
   `r = Δv / max(abs(v), abs(v_prev), 0.001)`. Before a step, `why` and
   `how` are null. An infinite step gives how 0.0; NaN and same-sign
   infinity-to-infinity steps give NaN. Numeric `observe` is
@@ -337,9 +338,12 @@ unchanged. See `examples/logistic.eigs` for the executed sweep.
   while report says improving. A single numeric baseline reports
   equilibrium with null why/how and all predicates false.
 
-- Trajectory is keyed to a binding's env slot, never to a value: a dict field,
-  list element, parameter or `for` binder has none, and ONE binding rebound
-  from `fleet[i][2]` in a loop carries the interleave of every entity (lint
+- A trajectory belongs to a binding. Binding a parameter counts for
+  `when is x` but adds no sample. Before the first sample, `trajectory of x`
+  has `observed` and `numeric` both `false`, even for a numeric argument.
+  `since` is `null` and `entropy` is `0.0`, matching `where is x`.
+- A dict field, list element or `for` binder has no trajectory of its own.
+  ONE binding rebound from `fleet[i][2]` in a loop carries the interleave of every entity (lint
   `W024`) — give each entity its own named binding or a closure per entity.
 - A numeric constant converges after a full window regardless of its
   magnitude. Non-numeric `converged`

@@ -1,0 +1,37 @@
+# #3319. A parameter has no samples on entry, even on a reused call frame.
+load_file of "lib/test.eigs"
+
+define ask(p) as:
+    local t is trajectory of p
+    local position is where is p
+    p is 1
+    local baseline is trajectory of p
+    p is 0
+    local improved is trajectory of p
+    assert_eq of [[baseline.observed, baseline.since, baseline.entropy], [true, null, null], "first numeric sample sets a baseline"]
+    assert_eq of [[improved.observed, improved.since, improved.last_value], [true, 0, 0], "an improvement to zero keeps a real since of zero"]
+    return [t.observed, t.numeric, t.since, t.entropy, position, t.window]
+
+empty is [false, false, null, 0.0, 0.0, 10]
+assert_eq of [ask of ([5, 6, 7]), empty, "fresh parameter matches where"]
+assert_eq of [ask of ([5, 6, 7]), empty, "reused frame still has an empty trajectory"]
+assert_eq of [ask of 9, empty, "numeric argument has no sample on entry"]
+
+# Reading an outer parameter from a closure takes TRAJECTORY_NAME.
+define captured(p) as:
+    local peer is 5
+    define inspect_outer() as:
+        local t is trajectory of p
+        return [t.observed, t.numeric, t.since, t.entropy, where is p, t.window]
+    return [inspect_outer of [], (trajectory of peer).observed]
+
+assert_eq of [captured of "abc", [empty, true], "captured parameter beside an observed local"]
+
+# Observed containers still reflect mutations made after assignment.
+items is []
+append of [items, 7]
+current is trajectory of items
+assert_true of [current.observed and current.entropy > 0.0, "observed list has current entropy"]
+assert_eq of [current.entropy, where is items, "list entropy follows in-place mutation"]
+
+test_summary of null
