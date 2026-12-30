@@ -102,6 +102,7 @@ typedef struct {
 #define MY_SDL_MOUSEBUTTONUP    0x402u
 #define MY_SDL_MOUSEWHEEL       0x403u
 #define MY_SDL_WINDOWEVENT      0x200u
+#define MY_SDL_WINDOWEVENT_ENTER 10
 #define MY_SDL_WINDOWEVENT_FOCUS_LOST 13
 #define MY_SDL_WINDOWPOS_CENTERED 0x2FFF0000
 #define MY_SDL_WINDOW_RESIZABLE 0x00000020u
@@ -123,7 +124,7 @@ static struct {
     Uint32 down;     /* Presses already delivered to the caller. */
     Uint32 check;    /* Buttons held across a loss of focus. */
     Uint32 stale;    /* SDL still thinks a released button is down. */
-    Uint32 queued;   /* SDL already has the release we delivered early. */
+    Uint32 missing;  /* Releases missed outside, detected on re-entry. */
     SDL_Event pending;
 } g_drag;
 static int (*p_SDL_GetRendererOutputSize)(SDL_Renderer*, int*, int*);
@@ -150,6 +151,7 @@ static int (*p_SDL_RenderDrawLine)(SDL_Renderer*, int, int, int, int);
 static int (*p_SDL_RenderDrawPoint)(SDL_Renderer*, int, int);
 static void (*p_SDL_RenderPresent)(SDL_Renderer*);
 static int (*p_SDL_PollEvent)(SDL_Event*);
+static void (*p_SDL_PumpEvents)(void);
 static int (*p_SDL_GetModState)(void);
 static Uint32 (*p_SDL_GetMouseState)(int*, int*);
 static Uint32 (*p_SDL_GetGlobalMouseState)(int*, int*);
@@ -226,7 +228,7 @@ static int load_sdl2(void) {
     LOAD(SDL_GetRenderDrawBlendMode); LOAD(SDL_SetTextureBlendMode);
     LOAD(SDL_RenderClear); LOAD(SDL_RenderFillRect);
     LOAD(SDL_RenderDrawLine); LOAD(SDL_RenderDrawPoint);
-    LOAD(SDL_RenderPresent); LOAD(SDL_PollEvent);
+    LOAD(SDL_RenderPresent); LOAD(SDL_PollEvent); LOAD(SDL_PumpEvents);
     LOAD(SDL_GetTicks); LOAD(SDL_Delay);
     #undef LOAD
     /* Optional symbols — NULL is fine */
@@ -1645,17 +1647,23 @@ static int poll_drag_event(SDL_Event *ev) {
         if (driver && strcmp(driver, "x11") == 0 && p_SDL_GetGlobalMouseState && p_SDL_GetMouseState)
             g_drag.check = g_drag.down;
     }
+    /* A held motion may already have a real release behind it. Only
+     * reconcile on pointer re-entry. Pump after sampling the server so
+     * SDL also sees releases that arrived since the last poll. A button
+     * already up in SDL has its own queued event, in the right order. */
+    if (g_drag.check && ev->type == MY_SDL_WINDOWEVENT && ev->window.event == MY_SDL_WINDOWEVENT_ENTER) {
+        Uint32 up = g_drag.check & ~p_SDL_GetGlobalMouseState(NULL, NULL);
+        if (up) p_SDL_PumpEvents();
+        g_drag.missing = up & p_SDL_GetMouseState(NULL, NULL);
+    }
     if (ev->type == MY_SDL_MOUSEBUTTONDOWN || ev->type == MY_SDL_MOUSEBUTTONUP) {
         int button = ev->button.button;
         if (ev->button.which == UINT32_MAX || button < 1 || button > 3) return 1;
         Uint32 bit = 1u << (button - 1);
+        g_drag.check &= ~bit;
+        g_drag.missing &= ~bit;
         if (ev->type == MY_SDL_MOUSEBUTTONUP) {
-            if (g_drag.queued & bit) {
-                g_drag.queued &= ~bit;
-                return 0;
-            }
             if (!(g_drag.stale & bit)) {
-                g_drag.check &= ~bit;
                 g_drag.down &= ~bit;
                 return 1;
             }
@@ -1665,27 +1673,21 @@ static int poll_drag_event(SDL_Event *ev) {
             ev->type = MY_SDL_MOUSEBUTTONDOWN;
         }
         g_drag.stale &= ~bit;
-        g_drag.queued &= ~bit;
         g_drag.down |= bit;
     }
-    if (g_drag.check && ev->type == MY_SDL_MOUSEMOTION && ev->motion.which != UINT32_MAX) {
-        Uint32 missing = g_drag.check & ~p_SDL_GetGlobalMouseState(NULL, NULL);
-        if (missing) {
-            Uint8 button = first_mouse_button(missing);
-            Uint32 bit = 1u << (button - 1);
-            g_drag.down &= ~bit;
-            g_drag.check &= ~bit;
-            if (p_SDL_GetMouseState(NULL, NULL) & bit)
-                g_drag.stale |= bit;
-            else
-                g_drag.queued |= bit;
-            /* Return one release per poll, then deliver this same motion. */
-            g_drag.pending = *ev;
-            ev->type = MY_SDL_MOUSEBUTTONUP;
-            ev->button.button = button;
-            ev->button.x = g_drag.pending.motion.x;
-            ev->button.y = g_drag.pending.motion.y;
-        }
+    if (g_drag.missing && ev->type == MY_SDL_MOUSEMOTION && ev->motion.which != UINT32_MAX) {
+        Uint8 button = first_mouse_button(g_drag.missing);
+        Uint32 bit = 1u << (button - 1);
+        g_drag.down &= ~bit;
+        g_drag.check &= ~bit;
+        g_drag.missing &= ~bit;
+        g_drag.stale |= bit;
+        /* Return one release per poll, then deliver this same motion. */
+        g_drag.pending = *ev;
+        ev->type = MY_SDL_MOUSEBUTTONUP;
+        ev->button.button = button;
+        ev->button.x = g_drag.pending.motion.x;
+        ev->button.y = g_drag.pending.motion.y;
     }
     return 1;
 }
