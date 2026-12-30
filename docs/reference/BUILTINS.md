@@ -2327,18 +2327,53 @@ accept flat numeric lists and buffers. `shape` always returns a list.
 `zeros of n` / `buffer of n` for numeric vectors and keep lists for
 heterogeneous or nested data.
 
+### Tensor limits
+
+The [specification](SPEC.md#buffers) sets a cap of **10,000,000 elements**.
+Exceeding it raises `limit` in every `EIGS_STRICT` mode.
+
+- `add`, `subtract`, `multiply`, `divide` and `pow` check the result when
+  broadcasting a buffer vector over a buffer matrix. The vector length
+  must match the row or column count. For other buffers of unequal
+  lengths, the shorter length counts.
+- `gather` checks how many elements it selects from a buffer matrix,
+  one per row up to the number of indices.
+- `matmul`, `matmul_at` and `matmul_bt` check the size of the product.
+  If either operand is a list, both operands are copied and each must
+  also fit.
+- `relu` and `tensor_save` check the input list or buffer. `leaky_relu`,
+  `softmax` and `log_softmax` check lists only.
+- `zeros` checks the count, each dimension and their product, even when
+  one dimension is zero. `tensor_load` checks the tensor in the file.
+  See [Persistence](#persistence) for additional limits on reads and writes.
+
+The five binary arithmetic operations have no element cap for two buffer
+vectors of equal length or two buffer matrices with the same element count.
+The cap also does not apply when one operand is a number or a list. Pairs
+of buffers inside lists still follow the buffer rules above.
+
+`mean` and `norm` raise `limit` above **2,147,483,647 elements**. A buffer
+that appears repeatedly in a list counts in full each time.
+
+`sqrt`, `exp`, `expm1`, `log`, `log1p`, `log2`, `log10`, `negative`,
+`zeros_like` and `sum` have no element cap. Like `mean` and `norm`, they
+follow nested lists up to **200 levels** deep and raise `value` beyond
+that. The five binary arithmetic operations apply this depth limit to the
+**result**. Broadcasting can make it deeper than either input. Truncation
+can stop the operation before it reaches a cycle.
+
 ### Arithmetic
 
 <!-- api:begin arithmetic-add -->
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `add` | `add of [a, b]` | Element-wise addition; two int scalar or list elements produce an exact int, raising `value` on int64 overflow. Buffer arithmetic stays float. |
-| `divide` | `divide of [a, b]` | Element-wise IEEE division; a zero denominator gives signed infinity for a nonzero numerator and NaN for zero. `EIGS_STRICT=1` raises `divide: division by zero`; overflow gives infinity by default (#971, R2.2). |
-| `multiply` | `multiply of [a, b]` | Element-wise multiplication; two int scalar or list elements produce an exact int, raising `value` on int64 overflow. Buffer arithmetic stays float. |
-| `negative` | `negative of t` | Element-wise negation; scalar and list ints remain exact ints, raising `value` at INT64_MIN. Float and buffer elements remain floats. |
-| `pow` | `pow of [base, exp]` | Element-wise exponentiation; overflow gives infinity. A negative base with a fractional exponent gives NaN and sets `math_flags.invalid`; `EIGS_STRICT=1` raises a `value` error naming `pow` (#971, R2.2). |
-| `subtract` | `subtract of [a, b]` | Element-wise subtraction; two int scalar or list elements produce an exact int, raising `value` on int64 overflow. Buffer arithmetic stays float. |
+| `add` | `add of [a, b]` | Element-wise addition; two int scalar or list elements produce an exact int, raising `value` on int64 overflow. Buffer arithmetic stays float. Broadcasting or truncating two buffers raises `limit` if the result exceeds the cap. A list result nested too deeply raises `value`. |
+| `divide` | `divide of [a, b]` | Element-wise IEEE division; a zero denominator gives signed infinity for a nonzero numerator and NaN for zero. `EIGS_STRICT=1` raises `divide: division by zero`; overflow gives infinity by default (#971, R2.2). Broadcasting or truncating two buffers raises `limit` if the result exceeds the cap. A list result nested too deeply raises `value`. |
+| `multiply` | `multiply of [a, b]` | Element-wise multiplication; two int scalar or list elements produce an exact int, raising `value` on int64 overflow. Buffer arithmetic stays float. Broadcasting or truncating two buffers raises `limit` if the result exceeds the cap. A list result nested too deeply raises `value`. |
+| `negative` | `negative of t` | Element-wise negation; scalar and list ints remain exact ints, raising `value` at INT64_MIN. Float and buffer elements remain floats. Lists nested too deeply raise `value`. |
+| `pow` | `pow of [base, exp]` | Element-wise exponentiation; overflow gives infinity. A negative base with a fractional exponent gives NaN and sets `math_flags.invalid`; `EIGS_STRICT=1` raises a `value` error naming `pow` (#971, R2.2). Broadcasting or truncating two buffers raises `limit` if the result exceeds the cap. A list result nested too deeply raises `value`. |
+| `subtract` | `subtract of [a, b]` | Element-wise subtraction; two int scalar or list elements produce an exact int, raising `value` on int64 overflow. Buffer arithmetic stays float. Broadcasting or truncating two buffers raises `limit` if the result exceeds the cap. A list result nested too deeply raises `value`. |
 
 **`add`** · `[a, b]` → number, list or buffer
 
@@ -2402,17 +2437,17 @@ in a buffer first converts it to float and can round it.
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `exp` | `exp of t` | Element-wise e^x; overflow gives infinity by default and raises `value` under `EIGS_STRICT=1`. |
-| `expm1` | `expm1 of t` | Element-wise exp(x)-1 via C libm, accurate near zero. Preserves signed zero and tiny inputs; -infinity gives -1.0. Overflow gives infinity by default and raises `value` under `EIGS_STRICT=1`. |
-| `leaky_relu` | `leaky_relu of t` | Element-wise `x < 0 ? 0.01 * x : x`, on a scalar, list or buffer (buffers keep their shape). Non-finite elements are arithmetic: `-inf` gives `-inf`, `inf` gives `inf`, and NaN gives NaN. With `EIGS_STRICT` unset or `0`, IEEE results and arithmetic flags are retained; `EIGS_STRICT=1` raises `value` naming `leaky_relu` on a non-finite result (#973, #2444). |
-| `log` | `log of t` | Element-wise natural log. Positive input, however small, is exact (`log of 1e-15` = -34.538…); zero gives `-inf` and sets `overflow`; negative input gives NaN and sets `invalid`. `EIGS_STRICT=1` traps non-finite results (#865, #1041, R2.2). |
-| `log10` | `log10 of t` | Element-wise base-10 logarithm via libm. Accepts a number, list or buffer. Zero, negative input and strict mode follow `log`. |
-| `log1p` | `log1p of t` | Element-wise ln(1+x) via C libm, accurate near zero. Preserves signed zero and tiny inputs. -1 gives -infinity and sets `overflow`; input below -1 gives NaN and sets `invalid`. `EIGS_STRICT=1` raises `value` for input <= -1 and for non-finite results. |
-| `log2` | `log2 of t` | Element-wise base-2 logarithm via libm. Accepts a number, list or buffer. Zero, negative input and strict mode follow `log`. |
-| `log_softmax` | `log_softmax of t` | Row-wise `(x[j] - m) - log(s)`, with the same `m` and `s` as `softmax`; no probability floor. Thus `[0, -1000]` gives `[0.0, -1000.0]`. Non-finite elements take part in IEEE arithmetic: `[inf, 0]` gives `[nan, nan]`, and `[-inf, 0]` gives `[-inf, 0.0]`. A scalar is a one-element row: finite input gives `0.0`, non-finite input gives NaN. Buffers keep their shape. With `EIGS_STRICT` unset or `0`, IEEE results and arithmetic flags are retained; `EIGS_STRICT=1` raises `value` naming `log_softmax` on a non-finite result. The `[tensor, dim]` form is recognised only as exactly `[list, number]` (#973, #2444). |
-| `relu` | `relu of t` | Element-wise `x < 0 ? 0.0 : x`, on a scalar, list or buffer (buffers keep their shape). Non-finite elements are arithmetic: `-inf` gives `0.0`, `inf` gives `inf`, and NaN gives NaN. With `EIGS_STRICT` unset or `0`, IEEE results and arithmetic flags are retained; `EIGS_STRICT=1` raises `value` naming `relu` only on a non-finite result (#2444). |
-| `softmax` | `softmax of t` | Row-wise `exp(x[j] - m) / s`, where `m` is the first-maximum scan (`x[j] > m`) and `s = sum(exp(x - m))`; no uniform fallback. Infinity and NaN elements take part in IEEE arithmetic: `[inf, 0]` and `[nan, 0]` give `[nan, nan]`, while `[-inf, 0]` gives `[0.0, 1.0]`. A scalar is a one-element row: finite input gives `1.0`, non-finite input gives NaN. A shaped buffer keeps its shape (a 1-D buffer is one row). With `EIGS_STRICT` unset or `0`, results retain their IEEE values and arithmetic flags; `EIGS_STRICT=1` raises `value` naming `softmax` on a non-finite result (#2444). |
-| `sqrt` | `sqrt of t` | Element-wise square root; negative input returns NaN and sets `math_flags.invalid` (`EIGS_STRICT=1` raises `value`). |
+| `exp` | `exp of t` | Element-wise e^x; overflow gives infinity by default and raises `value` under `EIGS_STRICT=1`. Lists nested too deeply raise `value`. |
+| `expm1` | `expm1 of t` | Element-wise exp(x)-1 via C libm, accurate near zero. Preserves signed zero and tiny inputs; -infinity gives -1.0. Overflow gives infinity by default and raises `value` under `EIGS_STRICT=1`. Lists nested too deeply raise `value`. |
+| `leaky_relu` | `leaky_relu of t` | Element-wise `x < 0 ? 0.01 * x : x`, on a scalar, list or buffer (buffers keep their shape). Non-finite elements are arithmetic: `-inf` gives `-inf`, `inf` gives `inf`, and NaN gives NaN. With `EIGS_STRICT` unset or `0`, IEEE results and arithmetic flags are retained; `EIGS_STRICT=1` raises `value` naming `leaky_relu` on a non-finite result (#973, #2444). A list over the element cap raises `limit`. Buffers are exempt. |
+| `log` | `log of t` | Element-wise natural log. Positive input, however small, is exact (`log of 1e-15` = -34.538…); zero gives `-inf` and sets `overflow`; negative input gives NaN and sets `invalid`. `EIGS_STRICT=1` traps non-finite results (#865, #1041, R2.2). Lists nested too deeply raise `value`. |
+| `log10` | `log10 of t` | Element-wise base-10 logarithm via libm. Accepts a number, list or buffer. Zero, negative input and strict mode follow `log`. Lists nested too deeply raise `value`. |
+| `log1p` | `log1p of t` | Element-wise ln(1+x) via C libm, accurate near zero. Preserves signed zero and tiny inputs. -1 gives -infinity and sets `overflow`; input below -1 gives NaN and sets `invalid`. `EIGS_STRICT=1` raises `value` for input <= -1 and for non-finite results. Lists nested too deeply raise `value`. |
+| `log2` | `log2 of t` | Element-wise base-2 logarithm via libm. Accepts a number, list or buffer. Zero, negative input and strict mode follow `log`. Lists nested too deeply raise `value`. |
+| `log_softmax` | `log_softmax of t` | Row-wise `(x[j] - m) - log(s)`, with the same `m` and `s` as `softmax`; no probability floor. Thus `[0, -1000]` gives `[0.0, -1000.0]`. Non-finite elements take part in IEEE arithmetic: `[inf, 0]` gives `[nan, nan]`, and `[-inf, 0]` gives `[-inf, 0.0]`. A scalar is a one-element row: finite input gives `0.0`, non-finite input gives NaN. Buffers keep their shape. With `EIGS_STRICT` unset or `0`, IEEE results and arithmetic flags are retained; `EIGS_STRICT=1` raises `value` naming `log_softmax` on a non-finite result. The `[tensor, dim]` form is recognised only as exactly `[list, number]` (#973, #2444). A list over the element cap raises `limit`. Buffers are exempt. |
+| `relu` | `relu of t` | Element-wise `x < 0 ? 0.0 : x`, on a scalar, list or buffer (buffers keep their shape). Non-finite elements are arithmetic: `-inf` gives `0.0`, `inf` gives `inf`, and NaN gives NaN. With `EIGS_STRICT` unset or `0`, IEEE results and arithmetic flags are retained; `EIGS_STRICT=1` raises `value` naming `relu` on a non-finite result (#2444). A list or buffer over the element cap raises `limit`. |
+| `softmax` | `softmax of t` | Row-wise `exp(x[j] - m) / s`, where `m` is the first-maximum scan (`x[j] > m`) and `s = sum(exp(x - m))`; no uniform fallback. Infinity and NaN elements take part in IEEE arithmetic: `[inf, 0]` and `[nan, 0]` give `[nan, nan]`, while `[-inf, 0]` gives `[0.0, 1.0]`. A scalar is a one-element row: finite input gives `1.0`, non-finite input gives NaN. A shaped buffer keeps its shape (a 1-D buffer is one row). With `EIGS_STRICT` unset or `0`, results retain their IEEE values and arithmetic flags; `EIGS_STRICT=1` raises `value` naming `softmax` on a non-finite result (#2444). A list over the element cap raises `limit`. Buffers are exempt. |
+| `sqrt` | `sqrt of t` | Element-wise square root; negative input returns NaN and sets `math_flags.invalid` (`EIGS_STRICT=1` raises `value`). Lists nested too deeply raise `value`. |
 
 **`exp`** · `t` → number, list or buffer
 
@@ -2488,10 +2523,10 @@ print of (sqrt of 0.5)
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `gather` | `gather of [matrix, indices, dim]` | Infinity and NaN pass through. N5 exact indices (integral floats accepted; fractions raise `value`). Selected list cells retain their numeric kind; buffer elements are floats. Gather one element per row: `out[i] = matrix[i][indices[i]]`. `matrix` may be a nested list or shaped buffer, and `indices` may be a list or buffer; a nested-list `matrix` gives a list and a shaped-buffer `matrix` gives a buffer. `gather of [vec, i]` on a 1-D tensor returns element `i`. An **out-of-range index raises `index_range`** — in every form, list or buffer (#973/#1093, settled at integration: there is no element there, and `scatter_add` raises on the same index). Per-row selection raises `type_mismatch` with the row index if a selected list element is not a list or the input buffer has only one dimension. An argument that is not a list (`gather of "s"`, a number, `null`, a dict or a bool) raises `type_mismatch` in every state. |
-| `matmul` | `matmul of [a, b]` | Matrix multiplication. Two shaped buffers multiply on the flat data and give a buffer; a 1-D left operand gives a 1-D result. Mixed list/buffer operands give a list. Non-finite elements take part in IEEE products and sums (`inf * 0` and an accumulation reaching `inf - inf` give NaN), in the same tiled kernel order with no fused multiply-add. With `EIGS_STRICT` unset or `0`, IEEE results and arithmetic flags are retained; `EIGS_STRICT=1` raises a catchable `value` error naming `matmul` on a non-finite result (#971, #2444, R2.2). Kernels may retain raw non-finite values in buffer storage. Indexing and iteration, like `get_at`, refuse stored NaN and infinity with `value` in every `EIGS_STRICT` state (N13). Under `EIGS_STRICT=1` a NaN keeps the first-NaN diagnostic and INVALID flag; the interpreter, JIT and leaf fallback agree on the error source line. |
-| `matmul_at` | `matmul_at of [a, b]` | `aᵀ·b` without materialising the transpose: `a` is `(m × k)`, `b` is `(m × n)`, result `(k × n)` — the weight gradient `dW = Xᵀ·dY` of a linear layer. Buffers and nested lists; byte-identical to `matmul` of the explicitly transposed operand (same tiled kernel order, no fused multiply-add). Two 1-D operands give their `(k × n)` outer product. Non-finite elements take part in IEEE products and sums (`inf * 0` gives NaN). With `EIGS_STRICT` unset or `0`, IEEE results and arithmetic flags are retained; `EIGS_STRICT=1` raises `value` naming `arithmetic` on a non-finite result. Shape/type/size errors raise like `matmul` (#973, #2444). |
-| `matmul_bt` | `matmul_bt of [a, b]` | `a·bᵀ`: `a` is `(m × k)`, `b` is `(n × k)`, result `(m × n)` — the input gradient `dX = dY·Wᵀ`. A 1-D left operand is a row vector and yields a 1-D result, as for `matmul`. Non-finite elements take part in IEEE products and sums (`inf * 0` gives NaN), in the same tiled kernel order with no fused multiply-add. With `EIGS_STRICT` unset or `0`, IEEE results and arithmetic flags are retained; `EIGS_STRICT=1` raises `value` naming `arithmetic` on a non-finite result (#973, #2444). |
+| `gather` | `gather of [matrix, indices, dim]` | Infinity and NaN pass through. N5 exact indices (integral floats accepted; fractions raise `value`). Selected list cells retain their numeric kind; buffer elements are floats. Gather one element per row: `out[i] = matrix[i][indices[i]]`. `matrix` may be a nested list or shaped buffer, and `indices` may be a list or buffer; a nested-list `matrix` gives a list and a shaped-buffer `matrix` gives a buffer. A per-row buffer result over the cap raises `limit`. `gather of [vec, i]` on a 1-D tensor returns element `i`. An **out-of-range index raises `index_range`** — in every form, list or buffer (#973/#1093, settled at integration: there is no element there, and `scatter_add` raises on the same index). Per-row selection raises `type_mismatch` with the row index if a selected list element is not a list or the input buffer has only one dimension. An argument that is not a list (`gather of "s"`, a number, `null`, a dict or a bool) raises `type_mismatch` in every state. |
+| `matmul` | `matmul of [a, b]` | Matrix multiplication. Two shaped buffers multiply on the flat data and give a buffer; a 1-D left operand gives a 1-D result. Mixed list/buffer operands give a list. Non-finite elements take part in IEEE products and sums (`inf * 0` and an accumulation reaching `inf - inf` give NaN), in the same tiled kernel order with no fused multiply-add. With `EIGS_STRICT` unset or `0`, IEEE results and arithmetic flags are retained; `EIGS_STRICT=1` raises a catchable `value` error naming `matmul` on a non-finite result (#971, #2444, R2.2). Kernels may retain raw non-finite values in buffer storage. Indexing and iteration, like `get_at`, refuse stored NaN and infinity with `value` in every `EIGS_STRICT` state (N13). Under `EIGS_STRICT=1` a NaN keeps the first-NaN diagnostic and INVALID flag; the interpreter, JIT and leaf fallback agree on the error source line. A product or copied operand over the cap raises `limit`. |
+| `matmul_at` | `matmul_at of [a, b]` | `aᵀ·b` without materialising the transpose: `a` is `(m × k)`, `b` is `(m × n)`, result `(k × n)` — the weight gradient `dW = Xᵀ·dY` of a linear layer. Buffers and nested lists; byte-identical to `matmul` of the explicitly transposed operand (same tiled kernel order, no fused multiply-add). Two 1-D operands give their `(k × n)` outer product. Non-finite elements take part in IEEE products and sums (`inf * 0` gives NaN). With `EIGS_STRICT` unset or `0`, IEEE results and arithmetic flags are retained; `EIGS_STRICT=1` raises `value` naming `arithmetic` on a non-finite result. Shape and type errors follow `matmul` (#973, #2444). A product or copied operand over the cap raises `limit`. |
+| `matmul_bt` | `matmul_bt of [a, b]` | `a·bᵀ`: `a` is `(m × k)`, `b` is `(n × k)`, result `(m × n)` — the input gradient `dX = dY·Wᵀ`. A 1-D left operand is a row vector and yields a 1-D result, as for `matmul`. Non-finite elements take part in IEEE products and sums (`inf * 0` gives NaN), in the same tiled kernel order with no fused multiply-add. With `EIGS_STRICT` unset or `0`, IEEE results and arithmetic flags are retained; `EIGS_STRICT=1` raises `value` naming `arithmetic` on a non-finite result (#973, #2444). A product or copied operand over the cap raises `limit`. |
 | `scatter_add` | `scatter_add of [dst, indices, values]` | IEEE arithmetic applies to cells, including NaN propagation. N5 exact indices (fractions raise `value`). The gradient of `gather`, accumulated **in place** into the buffer `dst` (returned). A shaped `[rows × cols]` dst does `dst[i][indices[i]] += values[i]` per row; a 1-D dst does the flat `dst[indices[j]] += values[j]`. `values` is a buffer, a list of numbers, or one number broadcast to every index; repeats accumulate. Lengths must line up exactly — a non-scalar `values` shorter or longer than `indices`, or a per-row `dst` whose row count differs from the index count, raises `value` rather than truncating (a dropped gradient entry is a silent wrong number). Every index is validated **before** anything is written, so a raise (`index_range`, `value`, or `type_mismatch` for a non-buffer dst / non-numeric index or value) leaves `dst` untouched (#973) |
 
 **`gather`** · `[matrix, indices, dim]` → list or buffer
@@ -2545,9 +2580,9 @@ order without copying it to a list. As with `sum` and `mean`, passing a
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `mean` | `mean of t` | IEEE values are accepted. Average of all elements (list, nested list or buffer; an empty buffer or list is `0.0`). A non-number element raises an error naming its zero-based flattened index and type, in either call form; a bool directly in the top-level list raises naming its 1-based position instead (`mean: argument 2 is a bool, which mean does not take there`) (#1649/#2112). |
-| `norm` | `norm of t` | IEEE arithmetic applies to cells, including NaN propagation. Euclidean norm of all elements (list, nested list or buffer; an empty buffer or list is `0.0`). A non-number element raises an error naming its flattened index and type. |
-| `sum` | `sum of t` | Sum of all elements (list, nested list or buffer). An all-int input returns an exact int and raises `value` on int64 overflow. A float anywhere in a nested input makes the reduction float from the start; buffers produce floats with the same IEEE arithmetic rule as lists. An empty list returns int `0`. A non-number element raises an error naming its zero-based flattened index and type, in either call form; a bool directly in the top-level list raises naming its 1-based position instead (`sum: argument 2 is a bool, which sum does not take there`) (#1649/#2112). |
+| `mean` | `mean of t` | IEEE values are accepted. Average of all elements (list, nested list or buffer; an empty buffer or list is `0.0`). A non-number element raises an error naming its zero-based flattened index and type, in either call form; a bool directly in the top-level list raises naming its 1-based position instead (`mean: argument 2 is a bool, which mean does not take there`) (#1649/#2112). Too many elements raise `limit`. Lists nested too deeply raise `value`. |
+| `norm` | `norm of t` | IEEE arithmetic applies to cells, including NaN propagation. Euclidean norm of all elements (list, nested list or buffer; an empty buffer or list is `0.0`). A non-number element raises an error naming its flattened index and type. Too many elements raise `limit`. Lists nested too deeply raise `value`. |
+| `sum` | `sum of t` | Sum of all elements (list, nested list or buffer). An all-int input returns an exact int and raises `value` on int64 overflow. A float anywhere in a nested input makes the reduction float from the start; buffers produce floats with the same IEEE arithmetic rule as lists. An empty list returns int `0`. A non-number element raises an error naming its zero-based flattened index and type, in either call form; a bool directly in the top-level list raises naming its 1-based position instead (`sum: argument 2 is a bool, which sum does not take there`) (#1649/#2112). Lists nested too deeply raise `value`. |
 
 **`mean`** · `t` → num
 
@@ -2578,8 +2613,8 @@ print of (sum of [-1, 1])
 | `random_normal` | `random_normal of [rows, cols, scale]` | Gaussian random float tensor; dimensions follow N5 (integral floats accepted; fractions raise `value`). Dimension refusal precedes the trace-tape boundary |
 | `reshape` | `reshape of [buffer, rows, cols]` | Rows/columns follow N5, then the C int range. New numeric buffer with the same data reinterpreted as `rows`×`cols` (requires `rows*cols == count`; `null` otherwise) |
 | `shape` | `shape of t` | Return dimensions as a list of exact integers |
-| `zeros` | `zeros of n` or `zeros of [rows, cols]` | `zeros of n` returns a **buffer** of `n` zeros (`type of` is `buffer`, `print of` shows `<buffer:n>`); `zeros of [rows, cols]` returns the nested-list 2-D tensor. Breaking change in #1093 — `zeros of n` used to return a list; write `[0 for i in range of n]` if you need that. Counts and dimensions accept exact integers, including integral floats (N5). A negative count or dimension raises `value`. A count, dimension or product above 10,000,000 raises `limit` before allocation, including when the other dimension is zero. Successful allocations charge the sandbox budget. |
-| `zeros_like` | `zeros_like of t` | Zero tensor matching `t`'s shape **and container**: a buffer gives a buffer (shape preserved), a list gives a list, a number gives `0.0`. |
+| `zeros` | `zeros of n` or `zeros of [rows, cols]` | `zeros of n` returns a **buffer** of `n` zeros (`type of` is `buffer`, `print of` shows `<buffer:n>`); `zeros of [rows, cols]` returns the nested-list 2-D tensor. Breaking change in #1093 — `zeros of n` used to return a list; write `[0 for i in range of n]` if you need that. Counts and dimensions accept exact integers, including integral floats (N5). A negative count or dimension raises `value`. A count, dimension or product above the element cap raises `limit` before allocation, including when the other dimension is zero. Successful allocations charge the sandbox budget. |
+| `zeros_like` | `zeros_like of t` | Zero tensor matching `t`'s shape **and container**: a buffer gives a buffer (shape preserved), a list gives a list, a number gives `0.0`. Lists nested too deeply raise `value`. |
 
 **`random_normal`** · `[rows, cols, scale]` → list
 
@@ -2615,9 +2650,10 @@ print of (zeros_like of [-1, 1])
 
 ### Persistence
 
-Both `tensor_save` and `tensor_load` accept up to 10,000,000 elements and
-128 MiB of nested-list storage. Matrices can have at most 100,000 rows,
-even with zero columns. This also applies to files saved by earlier versions.
+In addition to the [element cap](#tensor-limits), `tensor_save` and
+`tensor_load` allow up to 128 MiB of nested-list storage and at most
+100,000 rows per matrix, even with zero columns. These limits also apply
+to files saved by earlier versions.
 
 <!-- api:begin persistence-tensor_save -->
 
