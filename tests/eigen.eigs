@@ -788,6 +788,29 @@ define _p_param_sep(p, tok, prev) as:
     elif tok[0] == "ident":
         _eigen_throw of f"parse error: expected ',' between parameters '{prev}' and '{tok[1]}' at line {tok[2]}"
 
+# #3328: both signatures share this parser after the opening parenthesis.
+# Defer the first duplicate until the rest of the list has parsed.
+define _p_parse_params(p) as:
+    local params is []
+    local duplicate is null
+    loop while (_p_peek_type of p) == "ident":
+        local param is _p_cur of p
+        _p_dunder_error of param
+        if duplicate == null:
+            for prior in params:
+                if prior == param[1]:
+                    duplicate is param
+                    break
+        _eigen_append of [params, param[1]]
+        _p_advance of p
+        _p_param_sep of [p, (_p_cur of p), param[1]]
+    _p_expect of [p, "rparen"]
+    if duplicate != null:
+        _eigen_throw of f"parse error line {duplicate[2]}: duplicate parameter '{duplicate[1]}'"
+    if (_eigen_len of params) == 0:
+        return ["n"]
+    return params
+
 define _p_skip_newlines(p) as:
     loop while (_p_peek_type of p) == "newline":
         _p_advance of p
@@ -847,17 +870,10 @@ define _p_parse_statement(p) as:
             _p_dunder_error of name_tok
             name is name_tok[1]
             # Optional params
-            params is []
+            local params is ["n"]
             if (_p_peek_type of p) == "lparen":
                 _p_advance of p
-                loop while (_p_peek_type of p) == "ident":
-                    _p_dunder_error of (_p_cur of p)
-                    _eigen_append of [params, (_p_cur of p)[1]]
-                    _p_advance of p
-                    _p_param_sep of [p, (_p_cur of p), params[(_eigen_len of params) - 1]]
-                _p_expect of [p, "rparen"]
-            if (_eigen_len of params) == 0:
-                params is ["n"]
+                params is _p_parse_params of p
             # as:
             if (_p_peek_type of p) == "kw":
                 if (_p_peek_val of p) == "as":
@@ -1288,15 +1304,7 @@ define _p_parse_primary(p) as:
                 else:
                     scan_ok is 0
         if is_lambda == 1:
-            params is []
-            loop while (_p_peek_type of p) == "ident":
-                _p_dunder_error of (_p_cur of p)
-                _eigen_append of [params, (_p_cur of p)[1]]
-                _p_advance of p
-                _p_param_sep of [p, (_p_cur of p), params[(_eigen_len of params) - 1]]
-            if (_eigen_len of params) == 0:
-                params is ["n"]
-            _p_expect of [p, "rparen"]
+            local params is _p_parse_params of p
             _p_expect of [p, "arrow"]
             body is _p_parse_expr of p
             return ["lambda", params, body]
