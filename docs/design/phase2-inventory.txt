@@ -53,8 +53,8 @@ eigs_value_as_num           69
 eigs_math_result            60
 AST_NUM                     55
 SLOT_F64_RAW                54
+eigs_list_float             52
 VAL_F64_RAW                 51
-eigs_list_float             51
 VAL_I64_RAW                 46
 slot_is_smi                 46
 eigs_int_arg                44
@@ -81,10 +81,10 @@ eigs_byte_arg                8
 strtod                       8
 eigs_bounded_arg             7
 eigs_float_payload           7
-eigs_list_bounded            7
 eigs_slot_float              7
 eigs_slot_opt_float          7
 list_get_int                 7
+eigs_list_bounded            6
 eigs_list_magnitude          6
 buffer_conversion_f64        5
 buffer_index_at              5
@@ -465,7 +465,7 @@ audio_stream_open            builtin_audio_stream_open          int-requiring   
 audio_stream_push            builtin_audio_stream_push          other            -     bounded                  VAL_FLOAT,VAL_INT,buffer_conversion_f64,eigs_slot_bounded,eigs_slot_float,slot_from_f64
 audio_stream_queued          builtin_audio_stream_queued        int-preserving   -     -                        make_int
 audio_sweep                  builtin_audio_sweep                float-producing  -     magnitude                VAL_FLOAT,VAL_INT,eigs_list_float,eigs_list_int,eigs_math_result,eigs_slot_magnitude,make_float,slot_from_f64
-audio_volume                 builtin_audio_volume               int-requiring    -     bounded                  VAL_FLOAT,VAL_INT,eigs_list_bounded,eigs_list_int_range,make_int
+audio_volume                 builtin_audio_volume               int-requiring    -     bounded                  VAL_FLOAT,VAL_INT,eigs_list_float,eigs_list_int_range,make_int
 bit_and                      builtin_bit_and                    int-requiring    -     -                        eigs_int_arg,make_int,val_is_number
 bit_not                      builtin_bit_not                    int-requiring    -     -                        eigs_int_arg,make_int,val_is_number
 bit_or                       builtin_bit_or                     int-requiring    -     -                        eigs_int_arg,make_int,val_is_number
@@ -1791,7 +1791,7 @@ ext_gfx.c builtin_audio_sweep eigs_math_result GUARD c
 ext_gfx.c builtin_audio_sweep make_float PRODUCE c
 ext_gfx.c builtin_audio_volume VAL_FLOAT TEST a x2
 ext_gfx.c builtin_audio_volume VAL_INT TEST a x2
-ext_gfx.c builtin_audio_volume eigs_list_bounded READ b
+ext_gfx.c builtin_audio_volume eigs_list_float READ b
 ext_gfx.c builtin_audio_volume eigs_list_int_range READ b
 ext_gfx.c builtin_audio_volume make_int PRODUCE c x5
 ext_gfx.c builtin_gfx_circle eigs_geom_shape READ b

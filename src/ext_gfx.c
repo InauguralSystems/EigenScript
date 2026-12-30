@@ -2388,16 +2388,23 @@ static void audio_mix_callback(void *ud, uint8_t *stream, int len) {
     for (int c = 0; c < AUDIO_MAX_CHANNELS; c++) {
         AudioChannel *ch = &g_audio_ch[c];
         if (!ch->active || !ch->samples || ch->count <= 0) continue;
-        int32_t vol = 0;
-        (void)FLOAT_TO_INT_ROUND_CLAMP_RANGE(ch->volume, int32_t, 0, 4, &vol);
+        const double vol = ch->volume;
+        /* Keep the integer mix for exact gains, including the default 1.0. */
+        int32_t whole = 0;
+        const int integral = FLOAT_TO_INT_EXACT_RANGE(vol, int32_t, 0, 4, &whole);
         for (int i = 0; i < n; i++) {
             if (ch->pos >= ch->count) {
                 if (ch->loops < 0) { ch->pos = 0; }
                 else if (ch->loops > 1) { ch->loops--; ch->pos = 0; }
                 else { ch->active = 0; break; }
             }
-            int32_t v = (int32_t)out[i]
-                      + (int32_t)ch->samples[ch->pos++] * vol;
+            /* At gain <= 4 both the contribution and the sum fit int32_t,
+             * so opposite signs can cancel before clipping. */
+            int32_t v = (int32_t)out[i];
+            int32_t scaled = ch->samples[ch->pos++];
+            if (integral) scaled *= whole;
+            else (void)FLOAT_TO_INT_ROUND_CLAMP(scaled * vol, int32_t, &scaled);
+            v += scaled;
             if (v > 32767) v = 32767;
             if (v < -32768) v = -32768;
             out[i] = EIGS_NARROW(int16_t, v);
@@ -3118,8 +3125,10 @@ Value* builtin_audio_volume(Value *arg) {
               "audio_volume", "[number channel, number volume]", make_int(0));
     int64_t channel;
     if (!eigs_list_int_range(arg,0,INT_MIN,INT_MAX,&channel,"audio_volume")) return make_int(0);
-    int vol;
-    if (!eigs_list_bounded(arg,1,0,4,&vol,"audio_volume")) return make_int(0);
+    double vol = eigs_list_float(arg, 1, "audio_volume");
+    if (g_has_error) return make_int(0);
+    if (vol < 0.0) vol = 0.0;
+    if (vol > 4.0) vol = 4.0;
     if (!g_audio_device || channel<1 || channel>AUDIO_MAX_CHANNELS) return make_int(0); /* inactive channel */
     int c=EIGS_NARROW(int, channel)-1;
     p_SDL_LockAudioDevice(g_audio_device);
