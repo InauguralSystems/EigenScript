@@ -1380,11 +1380,14 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   no ink (under a TTF font, the no-break and other Unicode spaces too),
   but a trailing tab the string keeps is drawn (the bitmap font draws it
   as `?`), so it is centred with the rest. Where not even `...` fits, no text is drawn, so a narrow
-  spinbox never shows `120` as `12`. Editable text (`text_input`, an
-  `editable_label` being edited, an open `combobox`'s filter) and
-  `code_view` lines are the exception: their caret and span colours are
-  placed by character position, so they keep an unmarked cut at a UTF-8
-  character boundary.
+  spinbox never shows `120` as `12`. Single-line editors and `code_view` cut
+  at whole UTF-8 characters without adding an ellipsis.
+- **Editing text.** A focused `text_input`, an `editable_label` being
+  edited and an open `combobox` scroll to keep the caret visible. Caret
+  and selection positions use the active font's measured widths. Click in
+  a `text_input` to clear the selection and place the caret at the nearest
+  character boundary. An unfocused field shows the beginning of the text.
+  A right click preserves the selection for a context menu.
 - **Measuring buttons and spinboxes.** `ui.button_min_width of text` gives
   the width that displays a button or toggle button's whole label, including
   the inset. `ui.spinbox_min_width of value` includes the displayed (floored)
@@ -2845,17 +2848,19 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `spinbox_min_width(value)` | Measure the width that fits the displayed value and step buttons. |
 | `spinbox(id, x, y, w, min_val, max_val, value, step, on_change)` | Create a 24px stepped numeric control carrying min/max/value and change callback. |
 | `combobox(id, x, y, w, items, on_change)` | Create a closed, unselected filter control; filtered rows initially match supplied items. |
-| `_render_text_input(widget, ax, ay)` | Internal: paint input frame, text cut without an ellipsis by `_draw_text_cut`, selection and focused blinking caret at supplied absolute origin. |
-| `_render_editable_label(widget, ax, ay)` | Internal: paint plain supplied label colors, ending text whose ink runs past the box's edge (`_text_edge_room`) in an ellipsis (#1714), or editing frame/text/caret when editing. |
+| `_editor_window(widget, text, width, scale, active)` | Keep the caret in view while editing. Return the first visible byte offset, the visible text and the measured caret position in pixels. |
+| `_editor_offset(shown, x, scale)` | Find the nearest complete character boundary in the visible text, in bytes from its start. |
+| `_render_text_input(widget, ax, ay)` | Draw the field, the visible portion of its selection, and a blinking caret while focused. |
+| `_render_editable_label(widget, ax, ay)` | Internal: paint plain supplied label colors, ending text whose ink runs past the box's edge (`_text_edge_room`) in an ellipsis (#1714), or the scrolling text and caret at the label’s scale while editing. |
 | `_render_spinbox(widget, ax, ay)` | Internal: paint numeric text and distinct minus/plus controls using hover state. |
-| `_render_combobox(widget, ax, ay)` | Internal: cache absolute origin and paint box, current filter/selection and arrow; closed, the selection ends in an ellipsis when it does not fit, open, the edited filter keeps the unmarked cut (#1714); popup uses separate pass. |
+| `_render_combobox(widget, ax, ay)` | Cache the popup origin. Draw the selected item with an ellipsis when closed and the scrolling filter with its caret when open. |
 | `_combobox_popup_rect(widget)` | Internal: return absolute popup rectangle below box with 24px rows capped at 200px height. |
 | `_render_combobox_popup(widget)` | Internal: paint open cached-origin popup frame and filtered rows; closed/empty/unplaced popup emits nothing. |
 | `_hit_test_combobox(widget, ax, ay, mx, my)` | Internal: return the widget only within its closed box; popup is excluded from in-tree hit bounds. |
 | `_mousemove_spinbox(hit, root, mx, my)` | Internal: derive minus/plus hover button from absolute mouse x. |
 | `_combobox_item_at(widget, my)` | Internal: map absolute mouse y to filtered row or -1 outside rows. |
 | `_mousemove_combobox(hit, root, mx, my)` | Internal: update open-popup hover index from actual y. |
-| `_mousedown_text_input(hit, root, mx, my, ev)` | Internal: enabled press clears root focus, focuses input and records it in UI state. |
+| `_mousedown_text_input(hit, root, mx, my, ev)` | Focus the enabled input. A left click positions the caret in the visible text and clears the selection. |
 | `_mousedown_editable_label(hit, root, mx, my, ev)` | Internal: single mouse press leaves editing unchanged; editing starts elsewhere. |
 | `_mousedown_spinbox(hit, root, mx, my, ev)` | Internal. A minus or plus press on an enabled spinbox calls the change callback only if the clamped value changes. |
 | `_select_combobox_row(widget, row)` | Ignore missing rows and rows whose source index no longer holds the displayed label. Otherwise set `widget.selected` to the index in `widget.items`, copy the label to `widget.filter_text`, close the popup and invoke `widget.on_change` if present. |
@@ -3107,8 +3112,6 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_render_canvas(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
 | `_render_waveform_view(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
 | `_code_view_layout(widget)` | Measures the lines, text area and horizontal scroll limit using the current font and gutter. |
-| `_code_view_boundary(text, byte, forward)` | Rounds a byte offset within the text to the next or previous whole UTF-8 character boundary. |
-| `_code_view_fit(text, width, from_end)` | Returns the byte offset ending the longest prefix or starting the longest suffix whose measured advance fits. |
 | `_render_code_view(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules; a line number whose ink runs past the inner edge (`_text_edge_room`) ends in an ellipsis, or is not drawn (#1714). |
 | `_mousemove_chart(hit, root, mx, my)` | Internal: Computes observable nearest sample/bar/item hover from actual pointer coordinates. |
 | `_mousedown_chart(hit, root, mx, my, ev)` | Internal: Applies the widget's pointer gesture and invokes its configured callback or claims drag. |
@@ -3170,10 +3173,12 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_draw_text_clipped(x, y, w, text, color, scale)` | Internal: emit one line of text in measured available width, the string `_text_clipped_display` returns: text that fits without its trailing whitespace is drawn through `_text_fit_draw`, wider text is drawn as `_text_ellipsize` returns it, cut at a UTF-8 character boundary before `...`, and nothing is drawn when the ellipsis itself does not fit (#1714). |
 | `_text_centre_width(text, w, scale)` | Internal: the width text centred in `w` is placed by: the advance of the string `_text_clipped_display` returns, less its trailing characters that draw no ink (0 when it draws nothing). Under the bitmap font, which draws every other whitespace byte as `?`, that is trailing spaces; under any other font, the trailing run of `_blank_space` members. A tab draws ink under the bitmap font and every TTF font measured, and is counted (#2698 review). |
 | `_blank_space` | Internal: the Unicode space separators (category Zs, less U+1680) that draw no ink under a TTF font, measured with `gfx_read`; `_text_centre_width` leaves a trailing run of them out under any font but the bitmap one (#2698 review). |
-| `_draw_text_cut(x, y, w, text, color, scale)` | Internal: the unmarked cut kept for editable text placed by character position: fitting text is drawn as `_draw_text_clipped` draws it, wider text is cut to the longest prefix of whole UTF-8 characters that fits, with no ellipsis, and nothing is drawn when the first character is too wide (#1714). |
+| `_draw_text_cut(x, y, w, text, color, scale)` | Internal: draw fitting text as `_draw_text_clipped` does. Cut wider text to a whole UTF-8 prefix without an ellipsis. Draw nothing if the first character is too wide (#1714). |
 | `_text_fit_width(text, scale)` | Internal: measured width with trailing whitespace excluded: Unicode White_Space (25 code points), tested on each last whole UTF-8 character, so a member is excluded whole; every other character counts as text, including a byte that is not part of a whole character and a character that merely ends in a member's last byte. Leading and interior whitespace still count. Layout and alignment continue to use exact `text_width`. |
 | `_text_fit_end(text)` | Internal: the byte offset where the trailing whitespace run that `_text_fit_width` excludes begins (the length of the text when it has none) (#1683). |
 | `_text_next_offset(text, start)` | Internal: return the byte offset just after the UTF-8 character starting at `start`. An invalid byte advances by one, and the end of the string stays at the end. |
+| `_text_boundary(text, byte, forward)` | Rounds a byte offset within the text to the next or previous whole UTF-8 character boundary. |
+| `_text_fit_offset(text, width, from_end, scale?)` | Returns the byte offset ending the longest prefix or starting the longest suffix whose measured advance fits at the requested scale (default 1). |
 | `_text_last_char(text, end)` | Internal: the start offset and code point of the whole UTF-8 character that ends at byte offset `end`; `[end - 1, -1]` when those bytes are not one well-formed character (a lone or extra continuation byte, a truncated sequence, an overlong form) (#1683). |
 | `_text_fit_draw(text, w, scale)` | Internal: the string to draw for text that fits `w` without its trailing whitespace: the text unchanged when it fits whole or its trailing whitespace run is spaces only (a space draws no ink, so padding is kept), else the text without that whole run, even a part inside `w`, since non-space whitespace can draw ink (one `?` per byte in the bitmap font, or a missing-glyph box in a TrueType font that lacks the glyph); a multi-byte member is dropped whole, never cut (#1683). |
 | `_text_ellipsize(text, w, scale)` | Internal: judge fit without trailing whitespace and return fitting text unchanged (including padding), else its longest measured whole-word prefix plus `...`; a word is cut only when no whole word fits beside the ellipsis, and then after whole characters: only prefixes ending on a UTF-8 character boundary are measured and kept, never one inside a multi-byte sequence; nothing is returned when the ellipsis itself does not fit (#1683). |
