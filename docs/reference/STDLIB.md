@@ -1448,6 +1448,22 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   `checkbox`, and `toggle` all draw it; a theme-colored `button` still
   swaps `btn_hover`/`btn_pressed` as before.
 
+For a `slider`, `vslider` or `knob` with a positive range, the timing of
+`on_change(w)` lets you group a drag into a single undo step.
+
+| Input | When `on_change(w)` runs | `w.dragging` during the call |
+| --- | --- | --- |
+| Press | Once for a slider. A knob starts the drag silently. | `true` |
+| Captured motion | On every move, even if the value stays the same. | `true` |
+| Mouse up | Once more, even if the value stays the same. | `false` |
+| Arrow key | Once per key that changes the focused control's value. | Unchanged, normally `false` |
+
+Remember whether you saw a call with `dragging` set to distinguish the
+final release from a subsequent key press. If you cancel the drag with
+`release_drag of null`, finish the undo step yourself. Cancellation
+clears `dragging` immediately and silently, and the later mouse up
+doesn't trigger a final call.
+
 Custom-widget input seams (`canvas` is the reference consumer;
 `examples/ui_canvas_events.eigs` exercises all three): a widget's
 `on_mouse(w, ev)` receives mousedown, hover mousemove, and — after the
@@ -3241,7 +3257,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `pop_modal()` | Hide and return the top dialog, remove it from the modal stack and rebuild focus. |
 | `push_modal(dlg, parent_w, parent_h)` | Center and show a dialog, append it to the modal stack and scope focus to its children. |
 | `register_hotkey(combo, callback)` | Append a key combination and callback to the ordered hotkey registry. |
-| `release_drag()` | Clear the current pointer-capture owner. |
+| `release_drag()` | Cancel pointer capture and clear the owner's `dragging` flag, if present, without invoking callbacks. |
 | `_draw_widget(widget, ox, oy)` | Internal: draw a widget and its laid-out descendants at the supplied paint origin. |
 | `render(widget, ox, oy)` | Lay out the visible widget and its descendants, then draw at the supplied origin, preserving clipping and focus feedback. |
 | `request_quit()` | Latch the quit request that ends the current application loop after its frame. |

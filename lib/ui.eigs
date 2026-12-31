@@ -591,6 +591,9 @@ define claim_drag(widget) as:
     _ui.drag_widget is widget
 
 define release_drag() as:
+    local owner is _ui.drag_widget
+    if owner != null and (has_key of [owner, "dragging"]):
+        owner.dragging is false
     _ui.drag_widget is null
 
 # Quit (#564) — any callback (menu item, button, hotkey) can end app_loop
