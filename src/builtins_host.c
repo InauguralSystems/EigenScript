@@ -1494,6 +1494,11 @@ Value* builtin_exec_capture(Value *arg) {
          * captured child silently no-ops on
          * broken-pipe writes instead of dying (issue #150). */
         signal(SIGPIPE, SIG_DFL);
+#ifdef SIGXFSZ
+        /* Ignored dispositions survive exec. Keep the CLI's file size
+         * policy out of programs started by exec_capture (#3415). */
+        if (signal(SIGXFSZ, SIG_DFL) == SIG_ERR) _exit(127);
+#endif
         close(pipefd[0]);
         dup2(pipefd[1], STDOUT_FILENO);
         close(pipefd[1]);
