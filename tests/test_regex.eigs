@@ -21,6 +21,47 @@ assert_eq of [nums[2], "c3", "match_all last"]
 empty2 is regex_find of ["hello", "[0-9]+"]
 assert_eq of [len of empty2, 0, "match_all empty"]
 
+# Continue on the original subject, even after an empty match (#3282).
+assert_eq of [regex_find of ["aaa", "^a"], ["a"], "find at the start only"]
+assert_eq of [regex_replace of ["aaa", "^a", "b"], "baa", "replace at the start only"]
+assert_eq of [regex_replace of ["one two", "^[a-z]+ ?", ""], "two", "strip first word once"]
+assert_eq of [regex_find of ["ab", "^x*"], [""], "empty anchored find"]
+assert_eq of [regex_replace of ["ab", "^x*", "-"], "-ab", "empty anchored replace"]
+assert_eq of [regex_replace of ["a", "^a*", "-"], "-", "no new start at the end"]
+
+# Word assertions are extensions to POSIX ERE. Check the host dialect with
+# the single-match builtin before exercising the two repeated searches.
+for boundary in ["\\bfoo", "\\<foo"]:
+    if (regex_match of ["foo", boundary]) == ["foo"]:
+        assert_eq of [regex_find of ["foofoo", boundary], ["foo"], "no word break within foofoo"]
+        assert_eq of [regex_replace of ["foofoo foo", boundary, "x"], "xfoo x", "real word break after a space"]
+
+# Some ERE libraries treat \1 literally. On hosts with backreferences,
+# later searches must keep the original group numbers.
+has_backrefs is false
+try:
+    has_backrefs is (regex_match of ["aa", "(a)\\1\\b"]) == ["aa", "a"]
+catch e:
+    assert_eq of [e.kind, "value", "unsupported ERE extension"]
+if has_backrefs:
+    assert_eq of [regex_find of ["aa aa", "(a)\\1\\b"], ["aa", "aa"], "repeat first capture"]
+    assert_eq of [regex_replace of ["abb abb", "(a)(b)\\2\\b", "!"], "! !", "repeat second capture"]
+    assert_eq of [regex_find of ["bb aa |aa", "(a|b)\\1\\b|[[:digit:]|]aa"], ["bb", "aa", "|aa"], "nested and outer alternatives"]
+
+# A dense mix of ordinary and anchored matches (#3282, #3300). The first
+# token is special only once, even after thousands of successive searches.
+dense is "12 -345 6789 0\n"
+for i in range of 13:
+    dense is dense + dense
+dense_pattern is "^12 |12|-?[0-9]+\n?"
+dense_hits is regex_find of [dense, dense_pattern]
+assert_eq of [len of dense_hits, 32768, "all dense matches"]
+assert_eq of [dense_hits[0], "12 ", "first match includes the space"]
+assert_eq of [dense_hits[32764], "12", "last line starts inside the original text"]
+dense_out is regex_replace of [dense, dense_pattern, "X"]
+assert_eq of [len of dense_out, 57343, "only the initial space was consumed"]
+assert_eq of [dense_out[6:13], "X X X X", "second line preserves gaps"]
+
 # regex_replace — replace all
 replaced is regex_replace of ["hello world", "[aeiou]", "X"]
 assert_eq of [replaced, "hXllX wXrld", "regex_replace vowels"]
