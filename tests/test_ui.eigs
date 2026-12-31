@@ -555,6 +555,8 @@ ui_dispatch of [cvroot, {"type": "mousemove", "x": 100, "y": 60}]
 assert_true of [_ui.drag_widget != null, "handler-less claimant keeps capture, no throw"]
 release_drag of null
 assert_true of [_ui.drag_widget == null, "release_drag clears capture"]
+release_drag of null
+assert_false of [has_key of [cv0, "dragging"], "repeated cancellation leaves a canvas without a dragging field"]
 
 # ============================================================
 # 9. Registry-driven drag back-compat (built-in draggable types)
@@ -7559,4 +7561,59 @@ assert_eq of [_thumb_grab of [rounded3361, 11, 77], null, "#3361 the side gutter
 assert_eq of [_scrollbar_thumb_len of [600, 0.01], 30, "#3361 a long scrollbar keeps a thumb at least 5% of its length"]
 assert_eq of [_scrollbar_thumb_len of [200, 1.1], 200, "#3361 a scrollbar thumb proportion is capped at one"]
 
+# #3376: cancellation drops capture without synthesizing a release callback.
+define _test_release_drag_3376() as:
+    local saved is {}
+    for field in keys of _ui:
+        saved[field] is _ui[field]
+    _ui.modal_stack is []
+    _ui.drag_widget is null
+    _ui.focused_input is null
+    _ui.focused_widget is null
+    _ui.dnd_state is {"active": false}
+    local root is panel of ["cancel", 0, 0, 400, 300]
+    local calls is []
+    define record(w) as:
+        append of [calls, [w.value, w.dragging]]
+    local level is slider of ["level", 10, 10, 210, 0, 100, 0, record]
+    local rotary is knob of ["rotary", 250, 10, 40, 0, 100, 50, record]
+    local vertical is vslider of ["vertical", 10, 50, 100, 0, 100, 0, record]
+    local bar is scrollbar of ["bar", 10, 200, 200, false, record]
+    local split is splitter of ["split", 60, 70, 160, 80, 80, record]
+    for w in [level, rotary, vertical, bar, split]:
+        add_child of [root, w]
+    _layout of [root, 0, 0]
+    define mouse(kind, x, y) as:
+        ui_dispatch of [root, {"type": kind, "button": 1, "x": x, "y": y}]
+    local right is {"type": "keydown", "key": "right", "shift": false, "ctrl": false, "alt": false}
+    mouse of ["mousedown", 60, 18]
+    mouse of ["mousemove", 115, 18]
+    mouse of ["mouseup", 115, 18]
+    handle_key of [root, right]
+    assert_eq of [calls, [[22.5, true], [50, true], [50, false], [52, false]], "#3376 slider press, move, release and Right"]
+    list_truncate of [calls, 0]
+    mouse of ["mousedown", 270, 30]
+    assert_eq of [len of calls, 0, "#3376 knob press only starts the drag"]
+    mouse of ["mousemove", 270, 10]
+    mouse of ["mouseup", 270, 10]
+    handle_key of [root, right]
+    assert_eq of [calls, [[60, true], [60, false], [62, false]], "#3376 knob move, release and Right"]
+
+    for sample in [[rotary, 270, 30], [vertical, 18, 100], [bar, 110, 206], [split, 142, 78], [level, 60, 18]]:
+        local owner is sample[0]
+        list_truncate of [calls, 0]
+        mouse of ["mousedown", sample[1], sample[2]]
+        assert_true of [(same_object of [owner, _ui.drag_widget]) and owner.dragging, f"#3376 {owner.type} captured"]
+        local state is [owner.value, owner.split_pos, len of calls]
+        release_drag of null
+        assert_eq of [[owner.dragging, _ui.drag_widget], [false, null], f"#3376 {owner.type} cancelled immediately"]
+        mouse of ["mousemove", 190, 140]
+        mouse of ["mouseup", 190, 140]
+        assert_eq of [[owner.value, owner.split_pos, len of calls], state, f"#3376 {owner.type} stops updating silently"]
+    handle_key of [root, right]
+    assert_eq of [calls, [[22.5, true], [24.5, false]], "#3376 Right after cancellation is outside the drag"]
+    for field in keys of saved:
+        _ui[field] is saved[field]
+
+_test_release_drag_3376 of []
 test_summary of null
