@@ -2607,6 +2607,10 @@ either way: it never counts as a project file, so it neither warns nor
 displaces the stdlib shipped alongside the running binary or extracted
 from a bundle (#904).
 
+`--bundle` refuses to overwrite its script or optional tape, even through
+a link. A bundle reserves a leading `--replay` and forwards all other
+arguments to the script in order.
+
 ```eigenscript
 import math
 print of (math.clamp of [15, 0, 10])

@@ -37,6 +37,10 @@ With `EIGS_REPLAY_STRICT=1`, file replay exits 3 and identifies the first
 unread stream declaration (`B`), result (`N`) or continuation (`C`) when
 the run ends early. Lenient replay permits a shorter run.
 
+`--bundle` refuses to overwrite its script or optional tape, even through
+a link. A bundle reserves a leading `--replay` and forwards all other
+arguments to the script in order.
+
 Non-finite float text uses `inf`, `-inf`, and unsigned `nan` in `print`,
 `str`, f-strings, and fixed-decimal number formatting. These are output
 words, not JSON literals: JSON decoding of `1e400` (including a nested

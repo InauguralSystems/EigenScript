@@ -334,6 +334,10 @@ With `EIGS_REPLAY_STRICT=1`, file replay exits 3 and identifies the first
 unread stream declaration (`B`), result (`N`) or continuation (`C`) when
 the run ends early. Lenient replay permits a shorter run.
 
+`--bundle` refuses to overwrite its script or optional tape, even through
+a link. A bundle reserves a leading `--replay` and forwards all other
+arguments to the script in order.
+
 ## The Language
 
 A skipped branch creates no binding. At module scope and inside functions,
