@@ -28,3 +28,19 @@ true
 `scrollbar` requires a boolean `vertical` state before computing geometry. The `separator` constructor's orientation argument remains a numeric geometry code (`1` vertical, `0` horizontal); it is not stored in the widget, and a non-number raises `separator: vertical must be num, got <type>`. `checkbox` and `toggle` reject a non-boolean initial `value` before measuring or drawing. `dock_set_collapsed` likewise rejects a non-boolean value before changing panel state. Widget dictionaries are intentionally direct state objects; consumers assigning fields themselves must honor the documented field type.
 
 `property_editor` validates every boolean property before constructing or measuring any row. Tweens interpolate numeric fields; attempting to animate a checkbox, toggle, or toggle-button `value` raises before changing the animation queue. Assign those boolean values directly.
+
+## Keyboard navigation in tabs
+
+For a `ui.tabs` widget named `strip`, Tab and Shift+Tab visit the title row
+as one stop. The focus ring surrounds the active title. A narrow row
+shifts to keep that title in view. Tab then moves into the active panel
+if it has a focusable control, or to the next widget. Hidden, disabled
+and empty title rows are skipped. A single-line text input handles keys
+while editing. Press Return or Escape to leave the field before using
+Tab or Shift+Tab again.
+
+While the row has focus, Left and Right select the previous and next titles,
+wrapping at either end. Home selects the first title and End selects the
+last. The panel switches immediately. Each of these keys returns `true`
+from `ui.handle_key`. When the index changes, the widget updates
+`strip.active` and calls `strip.on_tab of strip` once if a callback is set.

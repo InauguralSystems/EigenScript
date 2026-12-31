@@ -7,6 +7,8 @@ define _build_focus_list(widget) as:
     if widget.visible != null and not widget.visible:
         return null
     if (_is_focusable of widget):
+        if same_object of [widget, _ui.focused_widget]:
+            _ui.focus_index is len of _ui.focus_list
         append of [_ui.focus_list, widget]
     if _is_container of widget.type:
         for i in range of (len of widget.children):
@@ -26,18 +28,20 @@ define _sync_focus_to(widget) as:
         _ui.focused_widget is widget
         # Try to find index in current focus list
         for i in range of (len of _ui.focus_list):
-            if _ui.focus_list[i].id == widget.id:
+            if same_object of [_ui.focus_list[i], widget]:
                 _ui.focus_index is i
                 return null
         _ui.focus_index is -1
 
 define _focus_next(root, reverse) as:
+    # A panel change can move or remove the current stop. Locate it
+    # during the new walk, even if a click found it in the old list.
+    _ui.focus_index is -1
     _ui.focus_list is []
     _build_focus_list of root
     n is len of _ui.focus_list
     if n == 0:
         _ui.focused_widget is null
-        _ui.focus_index is -1
         return null
     if reverse == 1:
         _ui.focus_index is _ui.focus_index - 1
@@ -87,6 +91,28 @@ define _handle_focus_key(root, ev) as:
             if w.on_click != null:
                 w.on_click of w
             return true
+    # The title row is one stop. A selection keeps focus on the row so
+    # the next Tab enters the newly active panel.
+    if w.type == "tabs" and (list_contains of [["left", "right", "home", "end"], ev.key]):
+        # A parent may have hidden this row or switched panels since Tab.
+        _ui.focus_index is -1
+        _ui.focus_list is []
+        _build_focus_list of root
+        if _ui.focus_index < 0:
+            return false
+        local count is len of w.tab_names
+        local target is 0
+        if ev.key == "left":
+            target is (w.active - 1) % count
+        elif ev.key == "right":
+            target is (w.active + 1) % count
+        elif ev.key == "end":
+            target is count - 1
+        if target != w.active:
+            w.active is target
+            if w.on_tab != null:
+                w.on_tab of w
+        return true
     # Arrow keys for sliders/knobs
     if ev.key == "left" or ev.key == "right" or ev.key == "up" or ev.key == "down":
         if w.type == "slider" or w.type == "vslider" or w.type == "knob":

@@ -3917,6 +3917,8 @@ assert_ui_transition1 of [_clear_hover_tabs, coverage_tabs, {"hover_tab": -1}, "
 assert_ui_transition1 of [_clear_hover_menu_bar, coverage_bar, {"hover_index": -1}, "_clear_hover_menu_bar reset"]
 assert_ui_transition2 of [_update_tab_hover, coverage_tabs, 1, {"hover_tab": 0}, "tab hover helper first interval"]
 assert_eq of [_tab_index_at of [coverage_tabs, 1], 0, "tab index first interval"]
+assert_eq of [_hit_test_tabs of [coverage_tabs, 10.25, 20, 10, 21], coverage_tabs, "#3400 the rounded left pixel belongs to the strip"]
+assert_eq of [_hit_test_tabs of [coverage_tabs, 10.25, 20, 130, 21], null, "#3400 the rounded right edge is outside the strip"]
 assert_eq of [_radio_index_at of [coverage_radio, 1], 0, "radio index first interval"]
 coverage_bar.open_index is 0
 coverage_bar.popups[0].visible is true
@@ -6232,6 +6234,234 @@ assert_eq of [str of (_dialog_btn_rects of [dlg2702, 10, 20])[1], str of [154, 1
 _gfx_rec is saved_rec_1714
 set_theme of saved_theme_1714
 
+
+# #3400 — the row of titles is one stop before the active panel.
+define _test_tabs_keyboard_3400() as:
+    local saved_ui is {}
+    for field in keys of _ui:
+        saved_ui[field] is _ui[field]
+    local saved_gfx is [_gfx_rec, _gfx_log]
+    _ui.modal_stack is []
+    _ui.hotkeys is []
+    _ui.drag_widget is null
+    _ui.dnd_state is {"active": false}
+    _ui.focus_list is []
+    _ui.focus_index is -1
+    _ui.focused_widget is null
+    _ui.focused_input is null
+
+    local changes is []
+    local clicks is []
+    local form is panel of ["root", 5, 6, 300, 160]
+    local strip is tabs of ["strip", 5, 14, 280, 100, ["One", "Two", "Three"], (w) => append of [changes, w.active]]
+    add_child of [form, strip]
+    add_child of [form, button of ["go", 20, 130, 80, 24, "Go", (w) => append of [clicks, w.id]]]
+
+    define key(name, shift is false) as:
+        return handle_key of [form, {"type": "keydown", "key": name, "shift": shift}]
+
+    define ring() as:
+        _gfx_rec is 1
+        _gfx_log is []
+        render of [form, 0, 0]
+        _gfx_rec is 0
+        local edges is []
+        for call in _gfx_log:
+            if call[0] == "rect" and call[1][4:7] == _theme.focus_ring:
+                append of [edges, call[1][:4]]
+        return edges
+
+    assert_eq of [ring of [], [], "#3400 no ring before focus"]
+    assert_eq of [[key of "tab", _ui.focused_widget.id, key of "return", clicks], [true, "strip", false, []], "#3400 first Tab reaches the titles"]
+    assert_eq of [ring of [], [[10, 20, 60, 2], [10, 46, 60, 2], [10, 22, 2, 24], [68, 22, 2, 24]], "#3400 only the first title has a ring"]
+    assert_eq of [[key of "tab", _ui.focused_widget.id, key of "return", clicks], [true, "go", true, ["go"]], "#3400 second Tab reaches Go"]
+    assert_eq of [[key of "right", key of "end", strip.active], [false, false, 0], "#3400 navigation belongs to the focused strip"]
+    key of ["tab", true]
+    for row in [["right", 1], ["left", 0], ["left", 2], ["right", 0], ["home", 0], ["end", 2], ["end", 2], ["home", 0], ["end", 2]]:
+        assert_eq of [[key of row[0], strip.active], [true, row[1]], f"#3400 {row[0]} selects {row[1]}"]
+    assert_eq of [changes, [1, 0, 2, 0, 2, 0, 2], "#3400 the callback sees each new index exactly once"]
+    assert_eq of [ring of [], [[130, 20, 84, 2], [130, 46, 84, 2], [130, 22, 2, 24], [212, 22, 2, 24]], "#3400 the ring follows the wider last title"]
+
+    local second is button of ["second", 0, 0, 80, 24, "Next", null]
+    local third is text_input of ["third", 0, 0, 80, "", null]
+    strip.tab_panels is [null, second, third]
+    render of [form, 0, 0]
+    key of "tab"
+    assert_eq of [[third.focused, [w.id for w in _ui.focus_list]], [true, ["strip", "third", "go"]], "#3400 only controls on the active page follow the titles"]
+
+    # A click can precede the first focus walk in a headless application.
+    _ui.focus_list is []
+    list_truncate of [changes, 0]
+    for i in range of 2:
+        ui_dispatch of [form, {"type": "mousedown", "x": 80, "y": 24, "button": 1}]
+    assert_eq of [[strip.active, changes, third.focused, _ui.focused_input], [1, [1, 1], false, null], "#3400 clicking the second title still notifies on each click and releases the old input"]
+    key of "tab"
+    assert_eq of [_ui.focused_widget.id, "second", "#3400 Tab after a click enters the selected panel"]
+    key of ["tab", true]
+    strip.tab_panels is []
+    strip.on_tab is null
+    assert_eq of [[key of "home", strip.active], [true, 0], "#3400 changing tabs needs no callback"]
+    strip.tab_names is ["Only"]
+    strip.on_tab is (w) => append of [changes, w.active]
+    list_truncate of [changes, 0]
+    assert_eq of [[key of "left", key of "right", strip.active, changes], [true, true, 0, []], "#3400 one title consumes arrows without a change"]
+    strip.enabled is false
+    assert_eq of [[key of "right", ring of []], [false, []], "#3400 disabling a focused strip suppresses navigation and its ring"]
+    strip.enabled is true
+    strip.visible is false
+    assert_eq of [key of "end", false, "#3400 hiding a focused strip suppresses navigation"]
+    strip.visible is true
+    strip.tab_names is []
+    assert_eq of [[key of "left", strip.active, changes], [false, 0, []], "#3400 an emptied strip ignores navigation"]
+    key of "tab"
+    assert_eq of [[w.id for w in _ui.focus_list], ["go"], "#3400 an empty strip takes no focus stop"]
+
+    # The 140px strip from #1714 has no room for Gamma at its natural x.
+    strip.tab_names is ["Alpha", "Beta", "Gamma"]
+    strip.w is 140
+    key of "tab"
+    render of [form, 0, 0]
+    ui_dispatch of [form, {"type": "mousemove", "x": 120, "y": 24}]
+    assert_eq of [strip.hover_tab, 1, "#3400 mouse starts over Beta"]
+    key of "end"
+    assert_eq of [ring of [], [[66, 20, 84, 2], [66, 46, 84, 2], [66, 22, 2, 24], [148, 22, 2, 24]], "#3400 End brings the last title's ring inside a narrow row"]
+    assert_eq of [[call[1][:3] for call in _gfx_log if call[0] == "text" and call[1][2] == "Gamma"], [[78, 27, "Gamma"]], "#3400 the last title is visible inside its ring"]
+    assert_eq of [strip.hover_tab, 2, "#3400 stationary pointer follows the repaint after End"]
+    ui_dispatch of [form, {"type": "mousemove", "x": 65, "y": 24}]
+    assert_eq of [strip.hover_tab, 1, "#3400 the preceding pixel belongs to Beta"]
+    ui_dispatch of [form, {"type": "mousemove", "x": 66, "y": 24}]
+    ui_dispatch of [form, {"type": "mousedown", "x": 66, "y": 24, "button": 1}]
+    assert_eq of [[strip.hover_tab, strip.active, changes], [2, 2, [2, 2]], "#3400 hover and click hit Gamma at its painted left edge"]
+    key of "home"
+    assert_eq of [ring of [], [[10, 20, 84, 2], [10, 46, 84, 2], [10, 22, 2, 24], [92, 22, 2, 24]], "#3400 Home restores the start of the row"]
+
+    # Selecting a long title must not take away the way back by mouse.
+    define click_title(x) as:
+        render of [form, 0, 0]
+        for kind in ["mousemove", "mousedown", "mouseup"]:
+            ui_dispatch of [form, {"type": kind, "x": x, "y": 24, "button": 1}]
+        return strip.hover_tab
+
+    # Click Gamma first so the row stays put for the neighbouring pixel on Beta.
+    for bounds in [[5, 139.4], [5.25, 139.6]]:
+        strip.x is bounds[0]
+        strip.w is bounds[1]
+        key of "end"
+        local painted is ring of []
+        local hovered is []
+        list_truncate of [changes, 0]
+        if painted:
+            local edge is round of painted[0][0]
+            hovered is [click_title of edge, click_title of (edge - 1)]
+        assert_eq of [[hovered, changes], [[2, 1], [2, 1]], f"#3400 hover and click straddle Gamma's painted edge at width {strip.w}"]
+
+    # app_loop applies tweens after layout and before drawing.
+    strip.x is 5
+    key of "home"
+    _layout of [form, 0, 0]
+    strip.x is 4
+    _draw_widget of [form, 0, 0]
+    ui_dispatch of [form, {"type": "mousemove", "x": 9, "y": 24}]
+    assert_eq of [strip.hover_tab, 0, "#3400 a moving row uses its new left edge for hover"]
+    strip.x is 5
+
+    strip.w is 118
+    strip.tab_names is ["One", "Beta"]
+    key of "right"
+    ring of []
+    local ink_ends is [(_text_ink of [call[1][2], _theme.font_scale, call[1][0], call[1][1]])[2] for call in _gfx_log if call[0] == "text" and call[1][:2] == [82, 27]]
+    assert_eq of [[x <= 126 for x in ink_ends], [true], "#3400 focused text stays inside the right edge of the ring"]
+
+    strip.w is 120
+    for name in ["Settings", "Configuration"]:
+        strip.tab_names is ["One", name]
+        strip.active is 0
+        list_truncate of [changes, 0]
+        assert_eq of [[click_title of 80, click_title of 20, strip.active, changes], [1, 0, 0, [1, 0]], f"#3400 mouse round trip through {name}"]
+    strip.w is 140
+    strip.tab_names is ["Alpha", "Beta", "Configuration"]
+    list_truncate of [changes, 0]
+    key of "end"
+    ring of []
+    assert_eq of [[call[1][:3] for call in _gfx_log if call[0] == "text" and call[1][0] == 22], [[22, 27, "..."]], "#3400 the preceding title has a visible way back"]
+    assert_eq of [[click_title of 20, click_title of 20, strip.active, changes], [1, 0, 0, [2, 1, 0]], "#3400 mouse can step back after End reveals a wide title"]
+    strip.active is 0
+
+    # A nested row can leave the focus walk without changing its own flags.
+    local page is panel of ["page", 0, 0, 140, 70]
+    local inner is tabs of ["inner", 0, 0, 140, 70, ["A", "B"], strip.on_tab]
+    add_child of [page, inner]
+    strip.tab_panels is [page]
+    list_truncate of [changes, 0]
+    key of "tab"
+    assert_eq of [_ui.focused_widget.id, "inner", "#3400 Tab enters the nested row"]
+    strip.active is 1
+    render of [form, 0, 0]
+    assert_eq of [[key of "right", inner.active, changes], [false, 0, []], "#3400 an inactive page cannot switch its nested tabs"]
+    strip.active is 0
+    page.visible is false
+    assert_eq of [[key of "end", inner.active, changes], [false, 0, []], "#3400 a hidden parent leaves its nested row's keys free"]
+    key of "tab"
+    assert_eq of [_ui.focused_widget.id, "strip", "#3400 a vanished stop restarts the walk at the first visible widget"]
+
+    # Keep the populated list across each page change and mouse click.
+    local controls is panel of ["controls", 0, 0, 140, 70]
+    add_child of [controls, second]
+    add_child of [controls, button of ["other", 0, 30, 80, 24, "Other", null]]
+    strip.tab_panels is [controls]
+    define click_go() as:
+        render of [form, 0, 0]
+        for kind in ["mousedown", "mouseup"]:
+            ui_dispatch of [form, {"type": kind, "x": 30, "y": 140, "button": 1}]
+
+    click_go of []
+    key of "tab"
+    key of "right"
+    click_go of []
+    key of ["tab", true]
+    assert_eq of [[strip.active, _ui.focused_widget.id], [1, "strip"], "#3400 Shift+Tab finds the row after two controls disappear before Go"]
+    key of "left"
+    click_go of []
+    key of "tab"
+    assert_eq of [[strip.active, _ui.focused_widget.id], [0, "strip"], "#3400 Tab wraps after two controls appear before Go"]
+
+    # Double-click a label on the first page, type, then click its own title.
+    local commits is []
+    local editor is editable_label of ["name", 0, 0, "abc", (w) => append of [commits, w.text]]
+    strip.tab_panels is [editor]
+    _ui.edit_root is form
+    list_truncate of [changes, 0]
+    define edit(name) as:
+        render of [form, 0, 0]
+        for i in range of 2:
+            for kind in ["mousedown", "mouseup"]:
+                ui_dispatch of [form, {"type": kind, "x": 15, "y": 52, "button": 1}]
+        key of name
+
+    edit of "x"
+    click_title of 20
+    assert_eq of [[editor.editing, commits, changes, _ui.focused_input, _ui.focused_widget.id], [false, ["abcx"], [0], null, "strip"], "#3400 clicking the active title commits the label before Return"]
+    assert_eq of [[key of "return", commits], [false, ["abcx"]], "#3400 Return on the row cannot commit the label twice"]
+
+    # A commit handler can give a field outside the changing page focus.
+    local search is text_input of ["search", 170, 14, 100, "", null]
+    add_child of [form, search]
+    define commit_and_focus(w) as:
+        append of [commits, w.text]
+        ui_dispatch of [form, {"type": "mousedown", "x": 180, "y": 24, "button": 1}]
+
+    editor.on_commit is commit_and_focus
+    edit of "y"
+    click_title of 120
+    key of "z"
+    assert_eq of [[editor.editing, commits, changes, search.focused, search.text], [false, ["abcx", "abcxy"], [0, 1], true, "z"], "#3400 changing pages preserves the focus set by on_commit"]
+
+    _gfx_rec is saved_gfx[0]
+    _gfx_log is saved_gfx[1]
+    for field in keys of saved_ui:
+        _ui[field] is saved_ui[field]
+
+_test_tabs_keyboard_3400 of []
 
 # A spy on the clipper proves the hex ASCII column bypasses it.  Keep this at
 # the end because EigenScript function redefinition is global.

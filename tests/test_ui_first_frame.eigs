@@ -206,8 +206,26 @@ define _test_modal_answers() as:
         click of [20, 20]
         assert_eq of [[len of _ui.modal_stack, len of hits], [0, i + 1], "each answer restores clicks without Escape"]
 
+# #3438: the app root passed to handle_key does not contain the modal.
+# Click a title, then navigate the focused row with the keyboard.
+define _test_modal_tabs() as:
+    local root is panel of ["modal-tabs", 0, 0, 400, 240]
+    local dlg is dialog of ["chooser", 280, 190, "Choose", "", ["OK"], null]
+    local changes is []
+    local strip is tabs of ["titles", 10, 30, 220, 80, ["A", "B", "C"], (w) => append of [changes, w.active]]
+    add_child of [dlg, strip]
+    define open_tabs(ev) as:
+        if ev.key == "o":
+            show_dialog of [dlg, root.w, root.h]
+    # The centered dialog starts at (60, 25). Click the first title.
+    local down is {"type": "mousedown", "button": 1, "x": 81, "y": 66}
+    local up is {"type": "mouseup", "button": 1, "x": 81, "y": 66}
+    _play of [root, [_key of "o", down, up, _key of "right", _key of "end", _key of "left", _key of "home"], open_tabs]
+    assert_eq of [changes, [0, 1, 2, 1, 0], "clicked modal tabs accept Right, End, Left and Home"]
+
 _test_registry of []
 _test_modal of []
 _test_modal_input of []
 _test_modal_answers of []
+_test_modal_tabs of []
 test_summary of null
