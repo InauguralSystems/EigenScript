@@ -8,6 +8,7 @@
 
 set -u
 TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
+. "$TESTS_DIR/lsan_classify.sh" || exit 1
 ROOT="$(cd "$TESTS_DIR/.." && pwd)"
 EIGS="${EIGENSCRIPT:-$ROOT/src/eigenscript}"
 
@@ -109,9 +110,12 @@ check_bundle_output() {
     else
         msg=$("$EIGS" --bundle "$script" "$dst" --with-tape "$tape" 2>&1); rc=$?
     fi
-    local reason="same file"
+    # This standalone child has no tolerated-leak ledger. Require a clean
+    # diagnostic as in test_error_examples.sh, even at the expected exit 1.
+    local reason="same file" san
+    san=$(lsan_classify_name "$msg")
     if [ "$form" = missing ]; then reason="cannot read $input"; fi
-    if [ "$rc" -eq 1 ] && [[ "$msg" == *"$reason"* ]] &&
+    if [ "$san" = none ] && [ "$rc" -eq 1 ] && [[ "$msg" == *"$reason"* ]] &&
        cmp -s "$dir/original" "$protected" && cmp -s "$dir/original" "$dst"; then
         ok "bundle preserves files for $input $form"
     else
