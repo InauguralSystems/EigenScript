@@ -138,6 +138,51 @@ typedef struct {
 #endif
 } RegexSubject;
 
+#ifndef REG_STARTEND
+#include <wchar.h>
+
+/* Consume one character of left context in every outer alternative.
+ * Wrapping the pattern in a capture would renumber backreferences.
+ * The host already compiled the ERE, so only locate its separators. */
+static char *regex_with_context(const char *pattern) {
+    size_t n = strlen(pattern);
+    if (n > (SIZE_MAX - 2) / 2) return NULL;
+    char *out = xmalloc(2 * n + 2);
+    size_t used = 0, depth = 0;
+    out[used++] = '.';
+    for (size_t i = 0; i < n; i++) {
+        char c = pattern[i];
+        if (c == '[') {
+            size_t start = i++;
+            if (pattern[i] == '^') i++;
+            if (pattern[i] == ']') i++;
+            while (i < n && pattern[i] != ']') {
+                /* A character class, collating element or equivalence class
+                 * has a closing bracket of its own. */
+                if (pattern[i] == '[' && i + 1 < n && strchr(":.=", pattern[i + 1])) {
+                    char delim = pattern[i + 1];
+                    i += 2;
+                    while (i < n && !(pattern[i] == delim && pattern[i + 1] == ']')) i++;
+                    if (i < n) i++;
+                }
+                if (i < n) i++;
+            }
+            if (i >= n) { free(out); return NULL; }
+            memcpy(out + used, pattern + start, i - start + 1);
+            used += i - start + 1;
+            continue;
+        }
+        out[used++] = c;
+        if (c == '\\' && i + 1 < n) out[used++] = pattern[++i];
+        else if (c == '(') depth++;
+        else if (c == ')' && depth) depth--;
+        else if (c == '|' && !depth) out[used++] = '.';
+    }
+    out[used] = '\0';
+    return out;
+}
+#endif
+
 static int regex_next(RegexSubject *s, regex_t *re, const char *p, regmatch_t *m) {
     int flags = p == s->text ? 0 : REG_NOTBOL;
 #ifdef REG_STARTEND
@@ -155,19 +200,15 @@ static int regex_next(RegexSubject *s, regex_t *re, const char *p, regmatch_t *m
     }
 #else
     /* musl has word assertions but no range argument. For these patterns
-     * consume one preceding character outside the capture. The first
+     * consume one preceding character before the requested match. The first
      * search still uses the original ERE, including a possible ^ match. */
     if (p != s->text && s->pattern) {
         if (!s->compiled) {
-            size_t n = strlen(s->pattern);
-            if (n > SIZE_MAX - 4) {
-                rt_error(EK_LIMIT, 0, "regex pattern too large");
+            char *wrapped = regex_with_context(s->pattern);
+            if (!wrapped) {
+                rt_error(EK_VALUE, 0, "cannot construct regex continuation");
                 return 0;
             }
-            char *wrapped = xmalloc(n + 4);
-            memcpy(wrapped, ".(", 2);
-            memcpy(wrapped + 2, s->pattern, n);
-            memcpy(wrapped + 2 + n, ")", 2);
             int rc = regcomp(&s->continuation, wrapped, REG_EXTENDED);
             free(wrapped);
             if (rc != 0) {
@@ -181,12 +222,18 @@ static int regex_next(RegexSubject *s, regex_t *re, const char *p, regmatch_t *m
          * character, even for a subject containing malformed bytes. */
         if (MB_CUR_MAX > 1)
             while (prev > s->text && p - prev < 4 && (*prev & 0xc0) == 0x80) prev--;
-        regmatch_t pair[2];
-        if (regexec(&s->continuation, prev, 2, pair, flags) != 0) return 0;
+        if (regexec(&s->continuation, prev, 1, m, flags) != 0) return 0;
+        size_t width = 1;
+        if (MB_CUR_MAX > 1) {
+            mbstate_t state = {0};
+            width = mbrlen(prev + m->rm_so, EIGS_NARROW(size_t, m->rm_eo - m->rm_so), &state);
+            if (!width || width > MB_CUR_MAX) return 0;
+        }
         regoff_t prefix = EIGS_NARROW(regoff_t, p - prev);
-        if (pair[1].rm_so < prefix) return 0;
-        m->rm_so = pair[1].rm_so - prefix;
-        m->rm_eo = pair[1].rm_eo - prefix;
+        m->rm_so += EIGS_NARROW(regoff_t, width);
+        if (m->rm_so < prefix) return 0;
+        m->rm_so -= prefix;
+        m->rm_eo -= prefix;
         return 1;
     }
 #endif

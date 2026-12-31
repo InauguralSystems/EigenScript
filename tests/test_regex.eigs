@@ -36,6 +36,18 @@ for boundary in ["\\bfoo", "\\<foo"]:
         assert_eq of [regex_find of ["foofoo", boundary], ["foo"], "no word break within foofoo"]
         assert_eq of [regex_replace of ["foofoo foo", boundary, "x"], "xfoo x", "real word break after a space"]
 
+# Some ERE libraries treat \1 literally. On hosts with backreferences,
+# later searches must keep the original group numbers.
+has_backrefs is false
+try:
+    has_backrefs is (regex_match of ["aa", "(a)\\1\\b"]) == ["aa", "a"]
+catch e:
+    assert_eq of [e.kind, "value", "unsupported ERE extension"]
+if has_backrefs:
+    assert_eq of [regex_find of ["aa aa", "(a)\\1\\b"], ["aa", "aa"], "repeat first capture"]
+    assert_eq of [regex_replace of ["abb abb", "(a)(b)\\2\\b", "!"], "! !", "repeat second capture"]
+    assert_eq of [regex_find of ["bb aa |aa", "(a|b)\\1\\b|[[:digit:]|]aa"], ["bb", "aa", "|aa"], "nested and outer alternatives"]
+
 # A dense mix of ordinary and anchored matches (#3282, #3300). The first
 # token is special only once, even after thousands of successive searches.
 dense is "12 -345 6789 0\n"
