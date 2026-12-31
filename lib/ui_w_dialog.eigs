@@ -4,8 +4,7 @@
 # ============================================================
 
 # A modal dialog. `buttons` is a list of labels laid out right-aligned
-# along the bottom; `on_button(dlg, index)` fires on a click and the
-# dialog hides itself.
+# along the bottom. A click dismisses the dialog before on_button(dlg, index).
 #
 # It is a CONTAINER (#575): `add_child of [dlg, w]` mounts any widget
 # inside it, positioned relative to the dialog's own top-left, and the
@@ -336,7 +335,12 @@ define _hit_test_dialog(widget, ax, ay, mx, my, wheel_path is null) as:
 define _mousedown_dialog(hit, root, mx, my, ev) as:
     i is _dialog_btn_at of [hit, hit._ax, hit._ay, mx, my]
     if i >= 0:
-        hit.visible is false
+        # The callback may immediately open the next dialog (#3353).
+        local n is len of _ui.modal_stack
+        if n > 0 and (same_object of [hit, _ui.modal_stack[n - 1]]):
+            pop_modal of null
+        else:
+            hit.visible is false
         if hit.on_button != null:
             hit.on_button of [hit, i]
 

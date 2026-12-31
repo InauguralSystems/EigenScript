@@ -1239,9 +1239,7 @@ _ui.last_click_id is ""
 ui_dispatch of [droot, {"type": "mousedown", "x": dr0[0] + 2, "y": dr0[1] + 2, "button": 1}]
 assert_eq of [len of dbtn, 1, "dialog button fired"]
 assert_eq of [dbtn[0], 0, "the button under the click fired (OK)"]
-assert_eq of [ddlg.visible, false, "the dialog closed itself"]
-_ui.modal_stack is []
-_ui.focused_input is null
+assert_eq of [[ddlg.visible, len of _ui.modal_stack], [false, 0], "the dialog closed and released input"]
 
 # ============================================================
 # 21. file_dialog (#575)
@@ -1299,7 +1297,7 @@ _ui.last_click_id is ""
 ui_dispatch of [froot, {"type": "mousedown", "x": fr0[0] + 2, "y": fr0[1] + 2, "button": 1}]
 assert_eq of [len of fchosen, 1, "Open fired on_ok"]
 assert_eq of [fchosen[0], "/tmp/eigs_fd_probe/a.wav", "on_ok got the chosen path"]
-assert_eq of [fd.visible, false, "Open closed the dialog"]
+assert_eq of [[fd.visible, len of _ui.modal_stack], [false, 0], "Open closed the dialog and released input"]
 
 fd2 is file_dialog of ["fd2", 460, 340, "Open", FD_ROOT, fd_ok]
 push_modal of [fd2, 800, 600]
@@ -1307,7 +1305,7 @@ fr1 is _dialog_btn_rect of [fd2, 1, fd2._ax, fd2._ay]
 _ui.last_click_id is ""
 ui_dispatch of [froot, {"type": "mousedown", "x": fr1[0] + 2, "y": fr1[1] + 2, "button": 1}]
 assert_eq of [len of fchosen, 1, "Cancel does not call on_ok"]
-assert_eq of [fd2.visible, false, "Cancel closed the dialog"]
+assert_eq of [[fd2.visible, len of _ui.modal_stack], [false, 0], "Cancel closed the dialog and released input"]
 
 # path joining does not double the separator, and root is handled
 assert_eq of [_fd_join of ["/tmp", "x"], "/tmp/x", "join: plain"]
@@ -1324,7 +1322,6 @@ assert_eq of [len of fd3.listing.items, 1, "a missing directory lists just .."]
 remove_file of "/tmp/eigs_fd_probe/b.txt"
 remove_file of "/tmp/eigs_fd_probe/a.wav"
 remove_file of "/tmp/eigs_fd_probe/sub/inner.txt"
-_ui.modal_stack is []
 
 # ============================================================
 # #631: a modal owns the keyboard, not just the pointer
@@ -1332,7 +1329,6 @@ _ui.modal_stack is []
 # Before the fix, dispatch returned keys with the real root above the modal
 # rebind, so Tab escaped to a background widget and Enter activated it — an
 # "Are you sure? [Cancel]" dialog could fire the destructive action behind it.
-_ui.modal_stack is []
 _ui.focus_list is []
 _ui.focused_widget is null
 _ui.focused_input is null
@@ -1361,7 +1357,7 @@ push_modal of [m631_dlg, 800, 600]
 
 # Tab scopes to the dialog, never the background.
 ui_dispatch of [m631_root, {"type": "keydown", "key": "tab", "shift": 0, "ctrl": 0, "alt": 0}]
-assert_true of [_ui.focused_widget != null, "#631 Tab under a modal focuses a dialog child, not nothing"]
+assert_true of [(same_object of [_input_root of m631_root, m631_dlg]) and _ui.focused_widget != null, "#631 Tab has a focused widget in the modal input tree"]
 assert_eq of [_ui.focused_widget.id, "M631_C1", "#631 Tab lands on the dialog's first child"]
 
 # Enter fires the DIALOG child, never the button behind the modal.
@@ -1377,9 +1373,7 @@ assert_eq of [_ui.focused_widget.id, "M631_C2", "#631 Tab cycles between the dia
 pop_modal of null
 ui_dispatch of [m631_root, {"type": "keydown", "key": "tab", "shift": 0, "ctrl": 0, "alt": 0}]
 assert_eq of [_ui.focused_widget.id, "M631_BEHIND", "#631 after pop_modal, Tab returns to the background widget"]
-assert_eq of [m631_fired[0], 0, "#631 the background button never fired via keyboard"]
-
-_ui.modal_stack is []
+assert_true of [(same_object of [_input_root of m631_root, m631_root]) and m631_fired[0] == 0, "#631 pop restores the background without activating it"]
 _ui.edit_root is null
 
 # ============================================================

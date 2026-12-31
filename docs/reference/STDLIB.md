@@ -1158,9 +1158,18 @@ top modal as the root for each event, so children hit-test, hover, drag
 and take keyboard focus exactly as they do anywhere else, while clicks
 outside the dialog reach nothing behind it.
 
+Keyboard navigation through `handle_key`, `app_loop` and `ui_dispatch`
+stays in the top dialog. Escape dismisses it unless a hotkey handles
+Escape first. Clicking one of its bottom
+buttons removes the dialog from the modal stack before calling
+`on_button(dlg, index)`. The callback can open another dialog right away.
+Remove any extra `pop_modal` call from the callback, since it would close
+the dialog underneath.
+
 **`file_dialog(id, w, h, title, start_dir, on_ok)`** is a path picker
-built on that. `start_dir` null means `getcwd`; `on_ok(fd, path)` fires
-with the full path when Open is clicked, Cancel just closes. The listing
+built on that. A null `start_dir` selects `getcwd`. Both Open and Cancel
+remove the file dialog from the stack. Only Open calls `on_ok(fd, path)`
+with the full path. The listing
 shows `..` first, then directories (trailing `/`), then files, each group
 sorted; clicking a directory navigates into it, clicking a file puts it
 in the path box, and the chosen path is on `fd.path_input.text`. A
@@ -2937,7 +2946,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_mousedown_color_picker(hit, root, mx, my, ev)` | Internal: Selects the SV or hue drag region and calls the change callback. |
 | `_drag_color_picker(w, ev)` | Internal: Clamps dragged HSV coordinates, recomputes RGB and calls the callback. |
 | `_hit_test_dialog(widget, ax, ay, mx, my, wheel_path?)` | Internal: Hit-tests children topmost-first, then visible dialog chrome. |
-| `_mousedown_dialog(hit, root, mx, my, ev)` | Internal: Hides a dialog after a valid button click and reports its index. |
+| `_mousedown_dialog(hit, root, mx, my, ev)` | Internal: Dismisses the clicked dialog before reporting the button index to its callback. |
 | `_mousemove_dialog(hit, root, mx, my)` | Internal: Sets hovered button from the shared button geometry. |
 | `_clear_hover_dialog(widget)` | Internal: Clears the hovered button sentinel. |
 | `_fd_join(dir, name)` | Internal: Joins an entry path, with parent-navigation handling. |
@@ -3228,6 +3237,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `ui_dispatch(root, ev)` | Route keyboard, pointer, drag and wheel events through the active modal and widget registry. |
 | `find_by_id(widget, id)` | Search the widget and supported descendants for the requested id, returning null when absent. |
 | `handle_key(root, ev)` | Apply hotkey, modal, text-input and focus priorities and report whether a key was consumed. |
+| `_input_root(root)` | Internal: Return the top modal while a dialog is open and the supplied root otherwise. |
 | `pop_modal()` | Hide and return the top dialog, remove it from the modal stack and rebuild focus. |
 | `push_modal(dlg, parent_w, parent_h)` | Center and show a dialog, append it to the modal stack and scope focus to its children. |
 | `register_hotkey(combo, callback)` | Append a key combination and callback to the ordered hotkey registry. |
