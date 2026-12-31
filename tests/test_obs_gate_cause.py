@@ -5,15 +5,23 @@ import subprocess
 import sys
 import tempfile
 
+from sanitizer_diagnostic import hard_diagnostic
 
-def run(source, *, stats="1", rc=0, **settings):
-    path.write_text(source)
+
+def invoke(*args, stdin=None, stats="1", **settings):
     env = {k: v for k, v in os.environ.items() if not k.startswith("EIGS_")}
     env.update(EIGS_OBS_GATE_STATS=stats, **settings)
-    p = subprocess.run([sys.argv[1], path], env=env, text=True,
+    p = subprocess.run([sys.argv[1], *args], input=stdin, env=env, text=True,
                        capture_output=True, timeout=15)
-    assert p.returncode == rc, (p.returncode, p.stdout, p.stderr)
+    output = p.stdout + "\n" + p.stderr
+    if hard_diagnostic(output) or p.returncode != 0:
+        raise SystemExit(f"eigenscript exited {p.returncode}:\n{output}")
     return p.stdout, p.stderr
+
+
+def run(source, **settings):
+    path.write_text(source)
+    return invoke(path, **settings)
 
 
 def cause(stderr, *parts):
@@ -121,8 +129,5 @@ define label(x) as:
         assert out == "1\n" and "obs-gate: unobserved " in err, err
         cause(err, reason, "demo.eigs line 2")
 
-    repl = subprocess.run([sys.argv[1]], input="print of 1\nprint of 2\n",
-                          text=True, capture_output=True, check=True, timeout=15,
-                          env={**{k: v for k, v in os.environ.items() if not k.startswith("EIGS_")},
-                               "EIGS_OBS_GATE_STATS": "1"})
-    cause(repl.stderr, "REPL", "<stdin> line 1")
+    _, err = invoke(stdin="print of 1\nprint of 2\n")
+    cause(err, "REPL", "<stdin> line 1")
