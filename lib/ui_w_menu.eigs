@@ -356,9 +356,31 @@ define _render_tabs(widget, ax, ay) as:
     # Tab bar
     tab_h is 28
     gfx_rect of [ax, ay, widget.w, tab_h, _theme.tab_bg[0], _theme.tab_bg[1], _theme.tab_bg[2]]
-    tab_x is ax
-    for i in range of (len of widget.tab_names):
-        tw is (text_width of [widget.tab_names[i], _theme.font_scale]) + 24
+    # Keep the original hit areas while the active title can still show
+    # an ellipsis. When we must scroll, leave a way to click back even
+    # if the new title is wider than the whole strip.
+    local widths is [(text_width of [name, _theme.font_scale]) + 24 for name in widget.tab_names]
+    local offset is 0
+    if widget.active > 0 and widget.active < (len of widths):
+        local before is sum of (widths[:widget.active])
+        local edge is min of [floor of (widget.w / 2), 12 + (text_width of ["...", _theme.font_scale])]
+        if before + edge > widget.w:
+            offset is min of [before - edge, max of [0, before + widths[widget.active] - widget.w]]
+    if widget._tab_offset != offset:
+        widget._tab_offset is offset
+        # The pointer may have stayed still while the titles moved.
+        if widget.hover_tab >= 0:
+            _update_tab_hover of [widget, _ui.last_mouse_x - ax]
+    local next_x is ax - widget._tab_offset
+    for i in range of (len of widths):
+        # Fit the first visible name to the part of its tab still on screen.
+        local tab_x is max of [ax, next_x]
+        next_x is next_x + widths[i]
+        local tw is next_x - tab_x
+        if tw <= 0:
+            continue
+        if tab_x >= ax + widget.w:
+            break
         if i == widget.active:
             tbg is _theme.tab_active
             tc is _theme.tab_text_active
@@ -373,8 +395,23 @@ define _render_tabs(widget, ax, ay) as:
         # tabs to widget.w: a name whose ink would cross the widget's edge
         # ends in an ellipsis, or is not drawn, rather than being cut
         # (_text_edge_room, #1714).
-        _draw_text_clipped of [tab_x + 12, ay + 7, (_text_edge_room of [tab_x + 12, tw - 24, ax + widget.w, widget.tab_names[i], _theme.font_scale]), widget.tab_names[i], tc, _theme.font_scale]
-        tab_x is tab_x + tw
+        # On the clipped left tab, use the trailing padding for the
+        # ellipsis, up to the start of the next title.
+        local label_w is tw - 24
+        if tw < widths[i]:
+            label_w is tw - 12
+        local focused is i == widget.active and (same_object of [widget, _ui.focused_widget]) and (_is_focusable of widget)
+        local label_end is min of [next_x, ax + widget.w]
+        if focused:
+            label_end is label_end - 2
+        local room is _text_edge_room of [tab_x + 12, label_w, label_end, widget.tab_names[i], _theme.font_scale]
+        _draw_text_clipped of [tab_x + 12, ay + 7, room, widget.tab_names[i], tc, _theme.font_scale]
+        if focused:
+            # Inset the 2px ring so the strip's clip and the next title
+            # leave all four edges visible.
+            local ring_w is min of [tw, ax + widget.w - tab_x]
+            if ring_w > 4:
+                _draw_focus_ring of [tab_x + 2, ay + 2, ring_w - 4, tab_h - 4, _theme.radius_sm]
     # Active tab panel
     if widget.active < (len of widget.tab_panels):
         tp is widget.tab_panels[widget.active]
@@ -401,8 +438,11 @@ define _hit_test_tabs(widget, ax, ay, mx, my, wheel_path is null) as:
             hit is _hit_test of [tp, ax, ay + tab_h, mx, my, wheel_path]
             if hit != null:
                 return hit
-    # Tab bar hit — return the tabs widget itself
-    if _point_in_rect of [mx, my, ax, ay, widget.w, 28]:
+    local left is round of ax
+    local right is round of (ax + widget.w)
+    if _point_in_rect of [mx, my, left, ay, right - left, tab_h]:
+        # A tween can move the strip between layout and paint.
+        widget._ax is ax
         return widget
     return null
 
@@ -486,9 +526,15 @@ define _mousedown_radio_group(hit, root, mx, my, ev) as:
                 hit.on_change of hit
 
 define _mousedown_tabs(hit, root, mx, my, ev) as:
-    abs_x is hit._ax
-    idx is _tab_index_at of [hit, mx - abs_x]
-    if idx >= 0:
+    local idx is _tab_index_at of [hit, mx - hit._ax]
+    if _ui.focused_input != null and (_is_focusable of hit):
+        _unfocus_all of root
+        # Commit only this edit. Its callback may focus another input.
+        if _ui.focused_input.type == "editable_label" and _ui.focused_input.editing:
+            _commit_editing of _ui.focused_input
+        else:
+            _ui.focused_input is null
+    if idx >= 0 and idx < (len of hit.tab_names):
         hit.active is idx
         if hit.on_tab != null:
             hit.on_tab of hit
@@ -508,22 +554,20 @@ define _clear_hover_tabs(widget) as:
 # ---- Helper functions ----
 
 define _update_tab_hover(widget, rel_x) as:
-    tab_x is 0
-    for i in range of (len of widget.tab_names):
-        tw is (text_width of [widget.tab_names[i], _theme.font_scale]) + 24
-        if rel_x >= tab_x and rel_x < tab_x + tw:
-            widget.hover_tab is i
-            return null
-        tab_x is tab_x + tw
-    widget.hover_tab is -1
+    widget.hover_tab is _tab_index_at of [widget, rel_x]
 
 define _tab_index_at(widget, rel_x) as:
-    tab_x is 0
+    # gfx_rect rounds absolute edges. Translate them back to the
+    # pointer's relative coordinates only after rounding.
+    local ax is coalesce of [widget._ax, 0]
+    if rel_x < (round of ax) - ax or rel_x >= (round of (ax + widget.w)) - ax:
+        return -1
+    local next_x is ax - (coalesce of [widget._tab_offset, 0])
     for i in range of (len of widget.tab_names):
-        tw is (text_width of [widget.tab_names[i], _theme.font_scale]) + 24
-        if rel_x >= tab_x and rel_x < tab_x + tw:
+        local tw is (text_width of [widget.tab_names[i], _theme.font_scale]) + 24
+        next_x is next_x + tw
+        if rel_x < (round of next_x) - ax:
             return i
-        tab_x is tab_x + tw
     return -1
 
 define _radio_index_at(widget, rel_x) as:
@@ -752,5 +796,5 @@ _register_widget of ["tabs", {
     "clear_pressed": null,
     "scroll": null,
     "container": false,
-    "focusable": false
+    "focusable": true
 }]
