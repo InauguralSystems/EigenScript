@@ -1,0 +1,1 @@
+- `EIGS_OBS_GATE_STATS=1` names each compiled file and explains why observer recording first turned on. It points to the reader or the load that reached a scan limit (#3416).

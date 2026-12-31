@@ -687,6 +687,8 @@ void       chunk_disassemble(EigsChunk *chunk, const char *label);
  * Conservative in one direction only: every unclear case answers 1. Drives
  * the observer gate, so a wrong 0 is silently-wrong observer results. */
 int        chunk_reads_observer(const EigsChunk *chunk);
+/* First reader in scan order, or NULL. The returned spelling is static. */
+const char *chunk_observer_reader(const EigsChunk *chunk, int *line);
 /* #915: the opcode half alone — true if the chunk contains ANY reader opcode,
  * with no reachability question asked. Recurses into functions[]. Used by
  * chunk_reads_observer and by the descriptor sites (vm_run_bytecode /
@@ -708,8 +710,8 @@ int        chunk_has_reader_opcode(const EigsChunk *chunk);
  * definition. */
 int        chunk_scan_static_loads(const EigsChunk *chunk,
                                    void (*visit)(const char *path, int is_import,
-                                                 void *ud),
-                                   void *ud);
+                                                 int line, void *ud),
+                                   void *ud, int *opaque_line);
 const char *op_name(uint8_t op);
 /* Verify an assembled (untrusted) chunk's bytecode is in-bounds before the VM
  * runs it. Returns 1 if safe to execute, 0 if it must be rejected. */

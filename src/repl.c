@@ -77,7 +77,7 @@ static int repl_eval_buffer(Env *env, strbuf *input, int *failed) {
      * which time gating line N would already have thrown its history away. There
      * is no scan that can see a line the user has not typed yet, so the REPL
      * observes unconditionally. */
-    eigs_obs_enable_runtime();   /* #915: via the helper, so a mid-run flip records the gap */
+    eigs_obs_enable_runtime("REPL", "<stdin>", 1, NULL);
     EigsChunk *repl_chunk = compile_ast(ast, env, input->data, "<stdin>");
     /* As in builtin_eval: the chunk owns all it needs. */
     free_tokenlist(&tl);

@@ -1019,6 +1019,7 @@ struct EigsState {
      * Accessed atomically because
      * worker-reachable arming sites also consume it. */
     int             obs_compile_pending;
+    int             obs_cause_reported;  /* #3416: one diagnostic per gate, shared by workers */
     /* Explicit public arming pins the next embed eval boundary too. Internal
      * compiler/runtime arming must not set this one-unit host request. */
     int             obs_host_arm_pending;
@@ -1887,7 +1888,9 @@ extern const char *const eigs_no_arg_builtins[];
  * Executed: one `vm_run_bytecode of [1,[0,0,0,40],[7]]` before the read turned
  * a loud raise into `equilibrium` on a diverging series. This helper keeps the
  * two answers apart. */
-void eigs_obs_enable_runtime(void);
+/* All strings are borrowed for the duration of the call. A NULL file
+ * identifies a runtime request at the current VM instruction. */
+void eigs_obs_enable_runtime(const char *why, const char *file, int line, const char *target);
 /* Public host arming also pins the next embed eval boundary; internal source
  * scan/runtime evidence uses the helper above, without a future host pin. */
 void eigs_obs_enable(void);

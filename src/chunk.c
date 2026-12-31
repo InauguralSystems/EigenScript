@@ -1119,7 +1119,31 @@ void chunk_scan_leaf_accessor(EigsChunk *c) {
  *      the population — the one binding-load opcode in op_verify_operands.
  */
 static int chunk_step_ip(const EigsChunk *chunk, int i);   /* defined below */
-static int chunk_has_direct_or_indirect_reader(const EigsChunk *chunk) {
+static int obs_line(const EigsChunk *chunk, int i) {
+    return i < chunk->lines_len ? chunk->lines[i] : 0;
+}
+
+/* The instruction name is not the word the author has to look for.
+ * The first operand of a predicate or question carries that spelling. */
+static const char *obs_reader_word(const EigsChunk *chunk, int i) {
+    if (i + 2 >= chunk->code_len) return "truncated reader";
+    uint16_t kind = EIGS_NARROW(uint16_t, chunk->code[i + 1] | (chunk->code[i + 2] << 8));
+    switch (chunk->code[i]) {
+    case OP_PREDICATE: case OP_PREDICATE_SLOT: case OP_PREDICATE_NAME:
+        return eigs_predicate_name(kind);
+    case OP_INTERROGATE: case OP_INTERROGATE_NAMED:
+    case OP_INTERROGATE_NAMED_AT: case OP_INTERROGATE_NAMED_WHEN:
+        return eigs_interrogative_word(kind);
+    case OP_REPORT_SLOT: case OP_REPORT_NAME: return "report";
+    case OP_REPORT_VALUE_SLOT: case OP_REPORT_VALUE_NAME: return "report_value";
+    case OP_OBSERVE_VALUE_SLOT: case OP_OBSERVE_VALUE_NAME: return "observe";
+    case OP_TRAJECTORY_SLOT: case OP_TRAJECTORY_NAME: return "trajectory";
+    case OP_LOOP_STALL_CHECK: case OP_LOOP_STALL_NAMED: return "loop stall check";
+    default: return op_name(chunk->code[i]);
+    }
+}
+
+static const char *chunk_direct_reader(const EigsChunk *chunk, int *line) {
     /* Names reachable only as BUILTINS; the opcode forms are covered by the
      * opcode scan above.
      *
@@ -1175,32 +1199,42 @@ static int chunk_has_direct_or_indirect_reader(const EigsChunk *chunk) {
     /* Check both populations in one instruction walk per function. */
     int i = 0;
     while (i < chunk->code_len) {
-        if (opcode_is_observer_reader(chunk->code[i])) return 1;
+        if (opcode_is_observer_reader(chunk->code[i])) {
+            if (line) *line = obs_line(chunk, i);
+            return obs_reader_word(chunk, i);
+        }
         if (chunk->const_interns && chunk->code[i] == OP_GET_NAME) {
-            if (i + 3 > chunk->code_len) return 1;         /* truncated: observe */
+            if (i + 3 > chunk->code_len) return "truncated name";
             /* LITTLE-endian, as read_u16 reads it (vm.c). */
             int v = chunk->code[i + 1] | (chunk->code[i + 2] << 8);
-            if (v < 0 || v >= chunk->const_count) return 1;   /* malformed: observe */
+            if (v < 0 || v >= chunk->const_count) return "invalid name";
             const char *s = chunk->const_interns[v];
             if (s)
                 for (int b = 0; OBS_BUILTINS[b]; b++)
-                    if (*s == *OBS_BUILTINS[b] && strcmp(s, OBS_BUILTINS[b]) == 0) return 1;
+                    if (*s == *OBS_BUILTINS[b] && strcmp(s, OBS_BUILTINS[b]) == 0) {
+                        if (line) *line = obs_line(chunk, i);
+                        return OBS_BUILTINS[b];
+                    }
         }
         i = chunk_step_ip(chunk, i);
     }
-    return 0;
+    return NULL;
 }
 
-int chunk_reads_observer(const EigsChunk *chunk) {
-    if (!chunk) return 1;            /* unknown -> observe */
+const char *chunk_observer_reader(const EigsChunk *chunk, int *line) {
+    if (!chunk) return "unknown chunk";
     /* #830's flag: a chunk assembled from a descriptor (vm_run_bytecode /
      * sandbox_run) never went through the compiler, so nothing scanned it and
      * its opcode stream is caller-supplied. Do not gate it. */
-    if (!chunk->compiler_scanned) return 1;
-    if (chunk_has_direct_or_indirect_reader(chunk)) return 1;
-    for (int f = 0; f < chunk->fn_count; f++)
-        if (chunk_reads_observer(chunk->functions[f])) return 1;
-    return 0;
+    if (!chunk->compiler_scanned) return "unscanned bytecode";
+    const char *reader = chunk_direct_reader(chunk, line);
+    for (int f = 0; !reader && f < chunk->fn_count; f++)
+        reader = chunk_observer_reader(chunk->functions[f], line);
+    return reader;
+}
+
+int chunk_reads_observer(const EigsChunk *chunk) {
+    return chunk_observer_reader(chunk, NULL) != NULL;
 }
 
 /* The OPCODE half of the scan above, split out so it can be run against a chunk
@@ -1349,8 +1383,8 @@ static int const_pool_index_of(const EigsChunk *chunk, const char *name) {
 }
 
 int chunk_scan_static_loads(const EigsChunk *chunk,
-                            void (*visit)(const char *path, int is_import, void *ud),
-                            void *ud) {
+                            void (*visit)(const char *path, int is_import, int line, void *ud),
+                            void *ud, int *opaque_line) {
     if (!chunk) return 1;
     if (!chunk->compiler_scanned) return 1;   /* unscanned chunk — see #830 above */
 
@@ -1386,11 +1420,12 @@ int chunk_scan_static_loads(const EigsChunk *chunk,
             int nops = op_verify_operands(op, roles);
 
             if (op == OP_IMPORT) {
+                if (opaque_line) *opaque_line = obs_line(chunk, i);
                 if (nops != 1 || i + 3 > chunk->code_len) return 1;
                 int v = chunk->code[i + 1] | (chunk->code[i + 2] << 8);
                 if (v < 0 || v >= chunk->const_count || !chunk->const_interns ||
                     !chunk->const_interns[v]) return 1;
-                if (visit) visit(chunk->const_interns[v], 1, ud);
+                if (visit) visit(chunk->const_interns[v], 1, obs_line(chunk, i), ud);
             }
 
             /* Operands are LITTLE-endian (read_u16, vm.c) — the same order the
@@ -1407,6 +1442,7 @@ int chunk_scan_static_loads(const EigsChunk *chunk,
             }
 
             if (names_lf) {
+                if (opaque_line) *opaque_line = obs_line(chunk, i);
                 /* Only the head of the recognized shape is acceptable. */
                 if (op != OP_GET_NAME) return 1;
                 int j = chunk_skip_lines(chunk, chunk_step_ip(chunk, i));
@@ -1419,7 +1455,7 @@ int chunk_scan_static_loads(const EigsChunk *chunk,
                 if (c + 2 >= chunk->code_len || chunk->code[c] != OP_CALL) return 1;
                 int argc = chunk->code[c + 1] | (chunk->code[c + 2] << 8);
                 if (argc != 1) return 1;
-                if (visit) visit(k->data.str, 0, ud);
+                if (visit) visit(k->data.str, 0, obs_line(chunk, i), ud);
                 /* Fall through to the normal step: the CONST/CALL are walked
                  * again harmlessly (neither names `load_file`). */
             }
@@ -1428,6 +1464,6 @@ int chunk_scan_static_loads(const EigsChunk *chunk,
     }
 
     for (int f = 0; f < chunk->fn_count; f++)
-        if (chunk_scan_static_loads(chunk->functions[f], visit, ud)) return 1;
+        if (chunk_scan_static_loads(chunk->functions[f], visit, ud, opaque_line)) return 1;
     return 0;
 }

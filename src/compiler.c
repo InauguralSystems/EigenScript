@@ -3805,22 +3805,46 @@ enum { OBS_GATE_MAX_LOADS = 64, OBS_GATE_MAX_DEPTH = 8 };
  * covers this repo only — the consumer trees above are why the headroom is
  * 3.5x rather than the 1.8x that would suffice for lib/ alone. */
 #define OBS_GATE_SPECULATIVE_BUDGET (1024L * 1024)
+
+/* The resolution buffer is reused for the next load. Only a statistics
+ * run needs to retain the name of each file that did the loading. */
+typedef struct {
+    char *file;
+    int line;
+} ObsLoadSite;
+
 typedef struct {
     char **paths;
     char **bases;              /* directory of the file containing each load */
     unsigned char *kinds;      /* #1046: 1 = `import NAME`, 0 = literal load_file */
     const char *base;          /* borrowed while collecting one file */
+    const char *file;
+    ObsLoadSite *sites;        /* NULL with statistics off */
+    char *overflow_path;
+    const char *cause;         /* static spelling, never points into a temporary expression */
+    int cause_line;
     int count, cap, overflow;
     int import_seen;           /* any import noted, even past the cap */
     NameSet *demand;           /* collect named reads, stop on wildcard */
 } ObsLoadList;
 
-static void obs_gate_note_load(const char *path, int is_import, void *ud) {
+static void obs_gate_note_load(const char *path, int is_import, int line, void *ud) {
     /* Collect into a bounded, owned list; resolving here would re-enter the
      * compiler while chunk_scan_static_loads is still walking the chunk. */
     ObsLoadList *L = ud;
     if (is_import) L->import_seen = 1;
-    if (L->count >= L->cap) { L->overflow = 1; return; }  /* caller treats as opaque */
+    if (L->count >= L->cap) {
+        if (!L->overflow && L->sites) {
+            L->overflow_path = xstrdup(path);
+            L->cause_line = line;
+        }
+        L->overflow = 1;
+        return;
+    }
+    if (L->sites) {
+        L->sites[L->count].file = xstrdup(L->file);
+        L->sites[L->count].line = line;
+    }
     if (L->bases) L->bases[L->count] = xstrdup(L->base);
     if (L->kinds) L->kinds[L->count] = EIGS_NARROW(unsigned char, is_import != 0);
     L->paths[L->count++] = xstrdup(path);
@@ -3961,22 +3985,22 @@ static int obs_ast_name_is_observer_builtin(const char *nm) {
  * False positives merely leave recording enabled.  Anything whose load shape
  * is not exactly provable from tokens therefore returns opaque (1).  String
  * tokens are data and are never searched for reader names. */
-static int obs_word_is_reader(const char *s, size_t n) {
+static const char *obs_word_is_reader(const char *s, size_t n) {
     static const char *names[] = {
         "converged", "stable", "improving", "oscillating", "diverging", "equilibrium", "chaotic",
         "observe", "report", "report_value", "trajectory", "classify",
         "state_at", "get_observer_thresholds", "eval", "record_history", NULL
     };
     for (int i = 0; names[i]; i++)
-        if (strlen(names[i]) == n && memcmp(s, names[i], n) == 0) return 1;
-    return 0;
+        if (strlen(names[i]) == n && memcmp(s, names[i], n) == 0) return names[i];
+    return NULL;
 }
 
-static int obs_word_is_interrogative(const char *s, size_t n) {
+static const char *obs_word_is_interrogative(const char *s, size_t n) {
     static const char *names[] = { "what", "who", "when", "where", "why", "how", NULL };
     for (int i = 0; names[i]; i++)
-        if (strlen(names[i]) == n && memcmp(s, names[i], n) == 0) return 1;
-    return 0;
+        if (strlen(names[i]) == n && memcmp(s, names[i], n) == 0) return names[i];
+    return NULL;
 }
 
 static const char *obs_skip_space(const char *p);
@@ -4017,25 +4041,48 @@ static char *obs_copy_word(const char *s, size_t n) {
     return copy;
 }
 
-static int obs_source_scan(const char *source, ObsLoadList *L);
+/* Count newlines only for statistics and only up to a load, interpolation
+ * or reader. Each invocation walks forward in its own buffer. */
+typedef struct { const char *at; int line; } ObsCursor;
+static int obs_source_line(ObsLoadList *L, ObsCursor *pos, const char *to) {
+    if (!L->sites) return 0;
+    while (pos->at < to) {
+        if (*pos->at == '\n') pos->line++;
+        pos->at++;
+    }
+    return pos->line;
+}
+
+static int obs_source_cause(ObsLoadList *L, const char *why, int line) {
+    if (!L->overflow) {
+        L->cause = why;
+        L->cause_line = line;
+    }
+    return 1;
+}
+
+static int obs_source_scan(const char *source, ObsLoadList *L, int first_line);
 
 /* Scan only f-string interpolations. The real lexer's one boundary predicate
  * decides where each code segment ends; literal segments remain data. */
-static int obs_scan_fstring(const char **pp, ObsLoadList *L) {
+static int obs_scan_fstring(const char **pp, ObsLoadList *L, ObsCursor *pos) {
     const char *p = *pp + 2;
+    int start_line = obs_source_line(L, pos, *pp);
     while (*p && *p != '"') {
         if (*p == '\\') { p = fstr_skip_escape(p); continue; }
         if (*p != '{') { p++; continue; }
         int too_deep = 0;
         const char *end = fstr_interp_end(p + 1, 0, &too_deep);
-        if (too_deep || *end != '}') return 1;
+        if (too_deep || *end != '}')
+            return obs_source_cause(L, "unreadable interpolation", obs_source_line(L, pos, p));
         char *expr = obs_copy_word(p + 1, EIGS_NARROW(size_t, (end - (p + 1))));
-        int opaque = obs_source_scan(expr, L);
+        int opaque = obs_source_scan(expr, L, obs_source_line(L, pos, p + 1));
         free(expr);
         if (opaque) return 1;
         p = end + 1;
     }
-    if (*p != '"') return 1;
+    if (*p != '"')
+        return obs_source_cause(L, "unterminated f-string", start_line);
     *pp = p + 1;
     return 0;
 }
@@ -4056,22 +4103,24 @@ static const unsigned char OBS_SCAN_BYTE[256] = {
     ['U'] = 1, ['V'] = 1, ['W'] = 1, ['X'] = 1, ['Y'] = 1, ['Z'] = 1
 };
 
-static int obs_source_scan(const char *source, ObsLoadList *L) {
+static int obs_source_scan(const char *source, ObsLoadList *L, int first_line) {
+    ObsCursor pos = {source, first_line};
     const char *p = source;
     while (*p) {
         while (*p && !OBS_SCAN_BYTE[eigs_char_byte(*p)]) p++;
         if (!*p) break;
         if (*p == '#') { while (*p && *p != '\n') p++; continue; }
         if (*p == 'f' && p[1] == '"') {
-            if (obs_scan_fstring(&p, L)) return 1;
+            if (obs_scan_fstring(&p, L, &pos)) return 1;
             continue;
         }
         if (*p == '"') {
-            p++;
+            const char *start = p++;
             while (*p && *p != '"') {
                 if (*p == '\\' && p[1]) p += 2; else p++;
             }
-            if (!*p) return 1;
+            if (!*p)
+                return obs_source_cause(L, "unterminated string", obs_source_line(L, &pos, start));
             p++;
             continue;
         }
@@ -4079,48 +4128,57 @@ static int obs_source_scan(const char *source, ObsLoadList *L) {
         const char *word = p++;
         while (isalnum(eigs_char_byte(*p)) || *p == '_') p++;
         size_t n = EIGS_NARROW(size_t, p - word);
-        if (obs_word_is_reader(word, n)) return 1;
+        const char *reader = obs_word_is_reader(word, n);
         /* prev/at and the six question words are soft keywords.  The parser
          * accepts them as ordinary binding names, so spelling alone is not an
          * observer read: only `prev of` and `<question> is` begin the special
          * forms.  `at` can only qualify an already-detected form. */
-        if (n == 4 && memcmp(word, "prev", 4) == 0 &&
-            obs_next_word_is(p, "of")) return 1;
-        if (obs_word_is_interrogative(word, n) &&
-            obs_next_word_is(p, "is")) return 1;
+        if (!reader && n == 4 && memcmp(word, "prev", 4) == 0 &&
+            obs_next_word_is(p, "of")) reader = "prev";
+        if (!reader) {
+            const char *question = obs_word_is_interrogative(word, n);
+            if (question && obs_next_word_is(p, "is")) reader = question;
+        }
+        if (reader) return obs_source_cause(L, reader, obs_source_line(L, &pos, word));
 
         if (n == 6 && memcmp(word, "import", 6) == 0) {
             const char *name = obs_skip_space(p), *end = name;
-            if (!(isalpha(eigs_char_byte(*end)) || *end == '_')) return 1;
+            int line = obs_source_line(L, &pos, word);
+            if (!(isalpha(eigs_char_byte(*end)) || *end == '_'))
+                return obs_source_cause(L, "unrecognized import", line);
             while (isalnum(eigs_char_byte(*end)) || *end == '_') end++;
             char *module = obs_copy_word(name, EIGS_NARROW(size_t, end - name));
-            obs_gate_note_load(module, 1, L);
+            obs_gate_note_load(module, 1, line, L);
             free(module);
             p = end;
             continue;
         }
         if (n != 9 || memcmp(word, "load_file", 9) != 0) continue;
+        int line = obs_source_line(L, &pos, word);
         const char *q = obs_skip_space(p);
         if (q[0] != 'o' || q[1] != 'f' ||
-            isalnum(eigs_char_byte(q[2])) || q[2] == '_') return 1;
+            isalnum(eigs_char_byte(q[2])) || q[2] == '_') goto opaque;
         q = obs_skip_space(q + 2);
         int paren = *q == '(';
         if (paren) q = obs_skip_space(q + 1);
-        if (*q++ != '"') return 1;
+        if (*q++ != '"') goto opaque;
         const char *path = q;
         while (*q && *q != '"') {
-            if (*q == '\\') return 1;
+            if (*q == '\\') goto opaque;
             q++;
         }
-        if (!*q) return 1;
+        if (!*q) goto opaque;
         char *literal = obs_copy_word(path, EIGS_NARROW(size_t, q - path));
         q++;
         if (paren) q = obs_skip_space(q);
-        if (paren && *q++ != ')') { free(literal); return 1; }
-        if (!obs_literal_argument_ends(q)) { free(literal); return 1; }
-        obs_gate_note_load(literal, 0, L);
+        if (paren && *q++ != ')') { free(literal); goto opaque; }
+        if (!obs_literal_argument_ends(q)) { free(literal); goto opaque; }
+        obs_gate_note_load(literal, 0, line, L);
         free(literal);
         p = q;
+        continue;
+opaque:
+        return obs_source_cause(L, "load_file without a simple literal path", line);
     }
     return 0;
 }
@@ -4162,7 +4220,7 @@ static int obs_ast_scan_d(ASTNode *n, ObsLoadList *L, int depth) {
     case AST_PREDICATE: return 1; /* bare: any assignment can be last */
     case AST_IMPORT:   /* #1046: resolved and scanned by the caller's loop, like a literal load */
         if (L->demand) return 1;
-        obs_gate_note_load(n->data.import.module_name, 1, L);
+        obs_gate_note_load(n->data.import.module_name, 1, n->line, L);
         return 0;
     case AST_IDENT:
         if (strcmp(n->data.ident.name, "load_file") == 0) return 1;   /* not the call shape below */
@@ -4189,7 +4247,7 @@ static int obs_ast_scan_d(ASTNode *n, ObsLoadList *L, int depth) {
                      arg->data.list.elems[0]->type == AST_STR)
                 lit = arg->data.list.elems[0];
             if (!lit || !lit->data.str || strlen(lit->data.str) != lit->str_len) return 1;
-            obs_gate_note_load(lit->data.str, 0, L);
+            obs_gate_note_load(lit->data.str, 0, n->line, L);
             return 0;
         }
         return obs_ast_scan_d(fn, L, depth + 1) || obs_ast_scan_d(arg, L, depth + 1);
@@ -4253,7 +4311,16 @@ static int obs_ast_scan_d(ASTNode *n, ObsLoadList *L, int depth) {
     return 1;   /* an unknown node kind arms the gate, never the reverse */
 }
 
-static void obs_gate_resolve_static_loads(EigsChunk *chunk) {
+static void obs_load_cause(const ObsLoadList *L, int i, const char *why) {
+    const ObsLoadSite *site = L->sites ? &L->sites[i] : NULL;
+    eigs_obs_enable_runtime(why, site ? site->file : L->file, site ? site->line : 0, L->paths[i]);
+}
+
+static void obs_overflow_cause(const ObsLoadList *L) {
+    eigs_obs_enable_runtime("more than 64 loads at", L->file, L->cause_line, L->overflow_path);
+}
+
+static void obs_gate_resolve_static_loads(EigsChunk *chunk, const char *file, int stats) {
     ObsLoadList L = {0};
     char *slots[OBS_GATE_MAX_LOADS];
     char *resolved = NULL;
@@ -4271,20 +4338,38 @@ static void obs_gate_resolve_static_loads(EigsChunk *chunk) {
      * Nor must sandbox_run, whose text can load nothing. */
     if (!g_obs_gate_scan_enabled) return;
 
-    if (g_obs_gate_depth >= OBS_GATE_MAX_DEPTH) { eigs_obs_enable_runtime(); return; }
+    int depth_limit = g_obs_gate_depth >= OBS_GATE_MAX_DEPTH;
+    if (depth_limit && !stats) {
+        eigs_obs_enable_runtime("load depth limit (8)", file, 0, NULL);
+        return;
+    }
+    L.file = file;
+    if (stats) L.sites = xcalloc_array(OBS_GATE_MAX_LOADS, sizeof(*L.sites));
 
     L.bases = xcalloc_array(OBS_GATE_MAX_LOADS, sizeof(char *));
     L.kinds = xcalloc_array(OBS_GATE_MAX_LOADS, sizeof(unsigned char));
     L.base = chunk->src && chunk->src->resolve_dir
                  ? chunk->src->resolve_dir : eigs_current_file_dir();
 
-    if (chunk_scan_static_loads(chunk, obs_gate_note_load, &L)) { eigs_obs_enable_runtime(); goto done; }
-    if (L.overflow) { eigs_obs_enable_runtime(); goto done; }   /* more loads than slots — see above */
+    int opaque_line = 0;
+    int opaque = chunk_scan_static_loads(chunk, obs_gate_note_load, &L, stats ? &opaque_line : NULL);
+    /* At the depth limit, statistics may inspect this chunk for a site,
+     * but we must not resolve any of its loads. */
+    if (depth_limit) {
+        if (L.count) obs_load_cause(&L, 0, "load depth limit (8) at");
+        else eigs_obs_enable_runtime("load depth limit (8)", file, opaque_line, NULL);
+        goto done;
+    }
+    if (L.overflow) { obs_overflow_cause(&L); goto done; }
+    if (opaque) {
+        eigs_obs_enable_runtime("load_file without a simple literal path", file, opaque_line, NULL);
+        goto done;
+    }
     /* A trace already records observer history.  If this unit names a static
      * load, record and replay choose the same conservative gate answer rather
      * than doing speculative filesystem I/O outside the runtime loader. */
     if (g_trace_enabled || g_replay_enabled) {
-        if (L.count > 0) eigs_obs_enable_runtime();
+        if (L.count > 0) obs_load_cause(&L, 0, "trace or replay at");
         goto done;
     }
 
@@ -4292,7 +4377,7 @@ static void obs_gate_resolve_static_loads(EigsChunk *chunk) {
      * states such as HTTP workers. See eigs_process_single_thread_begin. */
     if (L.count > 0) {
         if (g_vm_multithreaded || !eigs_process_single_thread_begin()) {
-            eigs_obs_enable_runtime(); goto done;
+            obs_load_cause(&L, 0, "concurrent execution at"); goto done;
         }
         single_thread_reserved = 1;
     }
@@ -4306,7 +4391,7 @@ static void obs_gate_resolve_static_loads(EigsChunk *chunk) {
      * recursive path suspect; that rule was bought on exactly this shape. */
     if (L.count > 0) {
         resolved = malloc(8192);
-        if (!resolved) { eigs_obs_enable_runtime(); goto done; }
+        if (!resolved) { obs_load_cause(&L, 0, "no resolution buffer for"); goto done; }
     }
 
     /* #3182: a unit that does not compile never runs, so it needs no answer. */
@@ -4319,7 +4404,10 @@ static void obs_gate_resolve_static_loads(EigsChunk *chunk) {
         int source_replayed = trace_source_replay("observer_source", &source, &size,
                                                    &tape_identity, &tape_error);
         if (source_replayed) {
-            if (tape_error) { free(tape_error); eigs_obs_enable_runtime(); break; }
+            if (tape_error) {
+                free(tape_error);
+                obs_load_cause(&L, i, "source replay failed for"); break;
+            }
             snprintf(resolved, 8192, "%s", tape_identity);
             free(tape_identity);
             if (size == 0) { free(source); continue; } /* recorded memo hit/empty unit */
@@ -4352,11 +4440,11 @@ static void obs_gate_resolve_static_loads(EigsChunk *chunk) {
             single_thread_reserved = 0;
             if (eigs_source_lookup(L.paths[i])) {
                 trace_source_record("observer_source", NULL, 0, NULL, "observer gate: provider source");
-                eigs_obs_enable_runtime(); break;
+                obs_load_cause(&L, i, "provider source for"); break;
             }
             if (g_vm_multithreaded || !eigs_process_single_thread_begin()) {
                 trace_source_record("observer_source", NULL, 0, NULL, "observer gate: concurrent source");
-                eigs_obs_enable_runtime(); break;
+                obs_load_cause(&L, i, "concurrent execution at"); break;
             }
             single_thread_reserved = 1;
             resolved_ok = eigs_import_resolve(L.bases[i], L.paths[i], resolved, 8192, NULL, 0);
@@ -4368,7 +4456,7 @@ static void obs_gate_resolve_static_loads(EigsChunk *chunk) {
 #endif
         if (!resolved_ok) {
             trace_source_record("observer_source", NULL, 0, NULL, "observer gate: unresolved source");
-            eigs_obs_enable_runtime(); break;
+            obs_load_cause(&L, i, "unresolved source for"); break;
         }
 
 #if !EIGENSCRIPT_FREESTANDING
@@ -4400,16 +4488,16 @@ static void obs_gate_resolve_static_loads(EigsChunk *chunk) {
          * nothing against the budget and is what yields the identity the memo
          * keys on — see ObsMemoKey above for why the spelling would not do. */
         struct stat st;
-        if (stat(resolved, &st) != 0 || !S_ISREG(st.st_mode) ||
-            st.st_size > OBS_GATE_MAX_MODULE_BYTES) {
+        int regular = stat(resolved, &st) == 0 && S_ISREG(st.st_mode);
+        if (!regular || st.st_size > OBS_GATE_MAX_MODULE_BYTES) {
             trace_source_record("observer_source", NULL, 0, NULL, "observer gate: inadmissible source");
-            eigs_obs_enable_runtime(); break;
+            obs_load_cause(&L, i, regular ? "8 MiB module limit at" : "unavailable or non-regular source for"); break;
         }
         module_dir = eigs_file_directory(resolved);
         struct stat dir_st;
         if (stat(module_dir, &dir_st) != 0) {
             trace_source_record("observer_source", NULL, 0, NULL, "observer gate: unavailable directory");
-            eigs_obs_enable_runtime(); break;
+            obs_load_cause(&L, i, "unavailable directory for"); break;
         }
         if (obs_memo_seen(st.st_dev, st.st_ino, dir_st.st_dev, dir_st.st_ino)) {
             trace_source_record("observer_source", "", 0, resolved, NULL);
@@ -4417,7 +4505,7 @@ static void obs_gate_resolve_static_loads(EigsChunk *chunk) {
         }
         if (g_obs_spec_bytes + st.st_size > OBS_GATE_SPECULATIVE_BUDGET) {
             trace_source_record("observer_source", NULL, 0, NULL, "observer gate: source budget");
-            eigs_obs_enable_runtime(); break;
+            obs_load_cause(&L, i, "1 MiB scan budget at"); break;
         }
         g_obs_spec_bytes += st.st_size;
         source = read_file_util(resolved, &size);
@@ -4425,7 +4513,7 @@ static void obs_gate_resolve_static_loads(EigsChunk *chunk) {
         if (!source) {
             trace_source_record("observer_source", NULL, 0, NULL,
                                 "observer gate: module source unavailable");
-            eigs_obs_enable_runtime(); break;
+            obs_load_cause(&L, i, "cannot read source for"); break;
         }
 #if !EIGENSCRIPT_FREESTANDING
         obs_memo_add(st.st_dev, st.st_ino, dir_st.st_dev, dir_st.st_ino);
@@ -4438,8 +4526,10 @@ static void obs_gate_resolve_static_loads(EigsChunk *chunk) {
          * Nested literal loads are appended to L and visited by this same loop
          * (whose bound re-reads L.count). */
         L.base = module_dir;
-        int scan_armed = obs_source_scan(source, &L) || L.overflow;
-        if (scan_armed) eigs_obs_enable_runtime();
+        L.file = resolved;
+        int scan_armed = obs_source_scan(source, &L, 1);
+        if (L.overflow) obs_overflow_cause(&L);
+        else if (scan_armed) eigs_obs_enable_runtime(L.cause, L.file, L.cause_line, NULL);
         free(source);
     }
 
@@ -4450,7 +4540,10 @@ done:
     for (int i = 0; i < L.count; i++) {
         free(L.paths[i]);
         free(L.bases[i]);
+        if (L.sites) free(L.sites[i].file);
     }
+    free(L.overflow_path);
+    free(L.sites);
     free(L.bases);
     free(L.kinds);
 }
@@ -4603,6 +4696,8 @@ static EigsChunk *compile_ast_unit(ASTNode *ast, Env *env, const char *src,
      * explicit arming (REPL/default embed/native host) already consumed it.
      * The existing scan below still decides the verdict, unchanged. Later
      * compilations OR their evidence into this unit, never close its gate. */
+    const char *unit = file ? file : chunk->name;
+    int stats = eigs_env_flag("EIGS_OBS_GATE_STATS");
     if (g_obs_compile_pending) {
         obs_flag_store(obs_compile_pending, 0);
         /* Already a RELEASE atomic store. The surrounding decision requires
@@ -4610,6 +4705,8 @@ static EigsChunk *compile_ast_unit(ASTNode *ast, Env *env, const char *src,
          * make check-then-clear atomic against concurrent native arming. */
         if (!g_obs_exec_started)
             obs_flag_store(obs_needed, 0);
+        else
+            eigs_obs_enable_runtime("execution before first compile", unit, 0, NULL);
     }
     /* #1028: functions may escape through globals, module exports, containers
      * or callbacks. Their later call sites have no source to scan. Preserve
@@ -4626,19 +4723,22 @@ static EigsChunk *compile_ast_unit(ASTNode *ast, Env *env, const char *src,
      * Corpus comparisons depend on this distinction. If the gated run
      * treats "0" as enabled, both arms force observation and a missing
      * reader classification becomes invisible. */
-    if (!g_obs_needed && force_observer) eigs_obs_enable_runtime();
-    if (!g_obs_needed && chunk_reads_observer(chunk)) eigs_obs_enable_runtime();
-    if (!g_obs_needed) obs_gate_resolve_static_loads(chunk);
+    if (!g_obs_needed && force_observer)
+        eigs_obs_enable_runtime("EIGS_OBS_FORCE", unit, 0, NULL);
+    if (!g_obs_needed) {
+        int line = 0;
+        const char *reader = chunk_observer_reader(chunk, stats ? &line : NULL);
+        if (reader) eigs_obs_enable_runtime(reader, unit, line, NULL);
+    }
+    if (!g_obs_needed) obs_gate_resolve_static_loads(chunk, unit, stats);
     /* Same convention as EIGS_OBS_FORCE above — these two are documented as
      * adjacent rows of one table in docs/explanation/OBSERVER.md, and read with a bare
      * getenv this one printed its stats for EIGS_OBS_GATE_STATS=0. Found by
      * sweeping every getenv site after fixing the FORCE flag, rather than
      * assuming that defect was isolated. */
-    {
-        if (eigs_env_flag("EIGS_OBS_GATE_STATS"))
-            fprintf(stderr, "obs-gate: %s %s\n",
-                    g_obs_needed ? "observed" : "unobserved", chunk->name);
-    }
+    if (stats)
+        fprintf(stderr, "obs-gate: %s %s\n",
+                g_obs_needed ? "observed" : "unobserved", unit);
 
     return chunk;
 }

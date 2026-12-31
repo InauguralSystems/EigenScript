@@ -4711,13 +4711,14 @@ obs_cap() {
     else OBS_CAP=$("$@" 2>&1); OBS_CAP_RC=$?; fi
     if rc_expect "$want" "$OBS_CAP_RC" "$OBS_CAP"; then OBS_OK=1; else OBS_OK=0; fi
 }
-# obs_pick count ERE | open ERE | head | tail
+# obs_pick count ERE | open ERE | verdict | tail
 obs_pick() {
     [ "$OBS_OK" = 1 ] || { echo "exit-refused-rc$OBS_CAP_RC"; return; }
     case "$1" in
         count) printf '%s\n' "$OBS_CAP" | grep -cE "$2" ;;
         open)  if printf '%s\n' "$OBS_CAP" | grep -qE "$2"; then echo open; else echo closed; fi ;;
-        head)  printf '%s\n' "$OBS_CAP" | sed -n 1p ;;
+        # The first cause can precede the verdict. Require exactly one verdict for plain.eigs.
+        verdict) printf '%s\n' "$OBS_CAP" | awk '$1 == "obs-gate:" && ($2 == "observed" || $2 == "unobserved") {print $2}' ;;
         tail)  printf '%s\n' "$OBS_CAP" | sed -n '$p' ;;
     esac
 }
@@ -5172,10 +5173,10 @@ for OBS_FV in unset 0 EMPTY 1; do
         EMPTY) obs_cap 0 err env EIGS_OBS_GATE_STATS=1 EIGS_OBS_FORCE= $EIGS_BIN "$OBS_GATE_TMP/plain.eigs" ;;
         *)     obs_cap 0 err env EIGS_OBS_GATE_STATS=1 EIGS_OBS_FORCE="$OBS_FV" $EIGS_BIN "$OBS_GATE_TMP/plain.eigs" ;;
     esac
-    OBS_FR=$(obs_pick head)
+    OBS_FR=$(obs_pick verdict)
     case "$OBS_FR" in
-        *unobserved*) OBS_FORCE_V="$OBS_FORCE_V$OBS_FV=off " ;;
-        *observed*)   OBS_FORCE_V="$OBS_FORCE_V$OBS_FV=on " ;;
+        unobserved) OBS_FORCE_V="$OBS_FORCE_V$OBS_FV=off " ;;
+        observed)   OBS_FORCE_V="$OBS_FORCE_V$OBS_FV=on " ;;
         *)            OBS_FORCE_V="$OBS_FORCE_V$OBS_FV=?$OBS_FR " ;;
     esac
 done
