@@ -1215,6 +1215,12 @@ freestanding-env-version-riscv32:
 build/$(EMBED_OBSERVER_VARIANT)/strict_shape_descriptor: tests/strict_shape_descriptor.c $(EMBED_OBSERVER_OBJ) $(wildcard $(SRC_DIR)/*.h) Makefile tools/werror_flags.txt
 	$(CC) $(FLAGS_$(EMBED_OBSERVER_VARIANT)) -I$(SRC_DIR) -o $@ $< $(EMBED_OBSERVER_OBJ) $(LIBS_$(EMBED_OBSERVER_VARIANT))
 
+# #3283: link the suite's CLI with controlled regex failures in the host TU.
+REGEX_VARIANT ?= release
+REGEX_OBJ := $(filter-out build/$(REGEX_VARIANT)/builtins_host.o,$(OBJ_$(REGEX_VARIANT)))
+build/$(REGEX_VARIANT)/test_regex_errors: tests/test_regex_errors.c $(SRC_DIR)/builtins_host.c $(REGEX_OBJ) $(wildcard $(SRC_DIR)/*.h) Makefile tools/werror_flags.txt
+	$(CC) $(FLAGS_$(REGEX_VARIANT)) -I$(SRC_DIR) -o $@ $< $(REGEX_OBJ) $(LIBS_$(REGEX_VARIANT))
+
 # #1575: direct history-writer boundary, including actual trace.c privately
 # for metadata inspection. No production test hooks or CLI alias relink.
 HISTORY_BOUNDARY_VARIANT ?= release
