@@ -845,15 +845,17 @@ def selftest():
             p.write_text(original)
             p = tree / 'docs/reference/BUILTINS.md'
             original = p.read_text()
-            p.write_text(original.replace('Returns `true` on success or `false` when libSDL2 is unavailable.',
-                                          'Returns 1 on success or `false` when libSDL2 is unavailable.', 1))
+            # Keep the plant live when the generated description changes (#3450).
+            planted, rows = re.subn(r'^(\|[ \t]*`gfx_open`[ \t]*\|.*)\|[ \t]*$',
+                                    r'\1 Returns 1 on success. |', original, flags=re.M)
+            if rows != 1:
+                raise ValueError(f'bool-result: expected one gfx_open table row, found {rows}')
+            p.write_text(planted)
             result = gate()
-            ok = result.returncode != 0 and 'bool builtin gfx_open has numeric result claim' in result.stdout
+            ok = result.returncode == 1 and 'bool builtin gfx_open has numeric result claim' in result.stdout
             passed += ok
             print(f'SELFTEST: bool-result: {"PASS" if ok else "FAIL"}')
             p.write_text(original)
-            p = tree / 'docs/reference/BUILTINS.md'
-            original = p.read_text()
             # Exercise prose beyond the argument paragraph even when a font
             # note is renamed or removed. Only the section heading is required.
             gfx = re.search(r'^## Graphics \(SDL2\) Extension\n.*?(?=^## |\Z)', original, re.M | re.S)
