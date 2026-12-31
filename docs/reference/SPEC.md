@@ -941,6 +941,11 @@ unknown escapes. `\0`, `\x00` and `\u{0}` each produce the same byte as
 argument such as a path, environment name, subprocess argument, POSIX
 regular expression or its subject raises `value` on an embedded NUL.
 
+`regex_find` and `regex_replace` search left to right for non-overlapping
+matches. The start anchor `^` refers to the beginning of the original
+text, including when the preceding match was empty. Word boundary
+extensions such as `\b` depend on the host's regular expression library.
+
 F-strings interpolate expressions inside `{}`. Use `\{` and `\}` for
 literal braces. For example, `f"\x41da paid \u{20AC}{2}"` renders as
 `Ada paid €2`.

@@ -836,6 +836,9 @@ before copying them. Oversized script or module source raises `limit` while comp
 stacks, tape bookkeeping (including N-record encoding) and other untracked allocations. The separate `sandbox_run` byte allowance counts cumulative
 growth and reports `sandbox` on exhaustion.
 
+In `regex_find` and `regex_replace`, `^` matches only the start of the
+original text. Replacing `^a` with “b” in “aaa” gives “baa”.
+
 With `EIGS_REPLAY_STRICT=1`, file replay exits 3 and identifies the first
 unread stream declaration (`B`), result (`N`) or continuation (`C`) when
 the run ends early. Lenient replay permits a shorter run.

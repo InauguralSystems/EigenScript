@@ -28,6 +28,9 @@ before copying them. Compilation and teardown are the exceptions.
 Tape bookkeeping, including the buffer for large recorded values, does not count toward the cap.
 An actual allocator failure still terminates the process.
 
+In `regex_find` and `regex_replace`, `^` matches only the start of the
+original text. Replacing `^a` with “b” in “aaa” gives “baa”.
+
 With `EIGS_REPLAY_STRICT=1`, file replay exits 3 and identifies the first
 unread stream declaration (`B`), result (`N`) or continuation (`C`) when
 the run ends early. Lenient replay permits a shorter run.
