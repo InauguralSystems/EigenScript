@@ -510,6 +510,12 @@ define _match_hotkey(ev) as:
 
 # Modal stack
 
+define _input_root(root) as:
+    local n is len of _ui.modal_stack
+    if n > 0:
+        return _ui.modal_stack[n - 1]
+    return root
+
 define push_modal(dlg, parent_w, parent_h) as:
     dlg.x is floor of ((parent_w - dlg.w) / 2)
     dlg.y is floor of ((parent_h - dlg.h) / 2)
@@ -543,9 +549,7 @@ define pop_modal() as:
     # Restore focus to whatever is now on top (#631): the next modal down, or
     # the app root once the stack is empty. edit_root is null until app_loop
     # runs, so a headless push/pop just clears focus rather than erroring.
-    focus_root is _ui.edit_root
-    if (len of new_stack) > 0:
-        focus_root is new_stack[(len of new_stack) - 1]
+    focus_root is _input_root of _ui.edit_root
     _ui.focus_list is []
     if focus_root != null:
         _build_focus_list of focus_root
@@ -611,6 +615,8 @@ define handle_key(root, ev) as:
     if ev.key == "escape" and (len of _ui.modal_stack) > 0:
         pop_modal of null
         return true
+    # app_loop and headless callers can enter here without ui_dispatch (#3354).
+    root is _input_root of root
     if _ui.focused_widget != null and _ui.focused_widget.type == "combobox" and _ui.focused_widget.open:
         _handle_combobox_key of [_ui.focused_widget, ev]
         return true
@@ -629,22 +635,11 @@ define handle_key(root, ev) as:
 # Event ui_dispatch — registry-driven
 
 define ui_dispatch(root, ev) as:
-    local app_root is root
-    # A modal owns ALL input — pointer AND keyboard (#631). Rebind the root to
-    # the top of the stack BEFORE routing anything, so hit-testing, the
-    # registry walk, hover, drag AND keyboard focus navigation/activation all
-    # run against the dialog's subtree — nothing behind it can be reached. The
-    # keys previously returned above this rebind (mouse-only modality), which
-    # let a user Tab to a background widget and Enter-activate it through the
-    # dialog. This is also what lets a dialog host children (#575): they are
-    # dispatched to like any other widget. Escape still pops the modal —
-    # handle_key checks the stack directly, so it survives the rebind.
-    if (len of _ui.modal_stack) > 0:
-        root is _ui.modal_stack[(len of _ui.modal_stack) - 1]
-    # Keys route through the same public handler app_loop uses (#563), so
-    # ui_dispatch is the single event door for mouse, wheel and keyboard.
     if ev.type == "keydown" or ev.type == "keyup":
         return handle_key of [root, ev]
+    # Route the pointer to the same subtree as keyboard navigation (#575, #631).
+    local app_root is root
+    root is _input_root of root
     mx is 0
     my is 0
     if ev.type == "mousemove" or ev.type == "mousedown" or ev.type == "mouseup":
@@ -727,9 +722,7 @@ define ui_dispatch(root, ev) as:
             owner_entry.clear_hover of dw
         # Start a fresh tooltip delay even when releasing over the owner.
         _ui.tooltip_widget is null
-        root is app_root
-        if (len of _ui.modal_stack) > 0:
-            root is _ui.modal_stack[(len of _ui.modal_stack) - 1]
+        root is _input_root of app_root
 
     # Motion during capture skipped hover. Recompute it at release (#3402).
     if ev.type == "mousemove" or drag_release:
@@ -941,7 +934,7 @@ define app_loop(root, on_key, on_tick) as:
     _layout of [root, 0, 0]
     # Build initial focus list
     _ui.focus_list is []
-    _build_focus_list of root
+    _build_focus_list of (_input_root of root)
     # Section [97] uses this opt-in marker to distinguish arrival here from a
     # hang during example setup. The screenshot sweep instead asks to
     # leave through normal teardown after the first complete presentation.
