@@ -42,6 +42,31 @@ static int builtin_host_c_int(const Value *v, const char *who) {
     return EIGS_NARROW(int, n);
 }
 
+static int regex_compile(regex_t *re, const char *pattern, const char *who) {
+    int rc = regcomp(re, pattern, REG_EXTENDED);
+    if (!rc) return 1;
+    if (rc == REG_ESPACE)
+        rt_error(EK_LIMIT, 0, "%s: out of memory compiling pattern", who);
+    else
+        rt_error(EK_VALUE, 0, "%s: invalid pattern '%s'", who, pattern);
+    return 0;
+}
+
+/* A failed search must not look like a complete result. In particular,
+ * glibc can collapse REG_ESPACE into REG_NOMATCH while the failing
+ * allocation leaves ENOMEM. Clear stale errno before *each* call (#3283). */
+static int regex_search(const regex_t *re, const char *text, size_t slots,
+                        regmatch_t *matches, int flags, const char *who) {
+    errno = 0;
+    int rc = regexec(re, text, slots, matches, flags);
+    if (!rc) return 1;
+    if (rc == REG_ESPACE || (rc == REG_NOMATCH && errno == ENOMEM))
+        rt_error(EK_LIMIT, 0, "%s: out of memory matching pattern", who);
+    else if (rc != REG_NOMATCH)
+        rt_error(EK_VALUE, 0, "%s: regular expression search failed (%d)", who, rc);
+    return 0;
+}
+
 /* ==== BUILTIN: match — regex match, return list of groups ==== */
 /* match of [string, pattern] -> [full_match, group1, ...] or [] */
 Value* builtin_match(Value *arg) {
@@ -61,10 +86,7 @@ Value* builtin_match(Value *arg) {
     regex_t re;
     /* #500: an invalid pattern used to return [] — indistinguishable from a
      * clean no-match. Raise so a broken pattern is visible. */
-    if (regcomp(&re, pattern, REG_EXTENDED) != 0) {
-        rt_error(EK_VALUE, 0, "regex_match: invalid pattern '%s'", pattern);
-        return make_list(0);
-    }
+    if (!regex_compile(&re, pattern, "regex_match")) return make_null();
 
     /* #629: size the match array from the compiled pattern (full match + one
      * slot per capture group) rather than a fixed 16. A fixed cap silently
@@ -79,10 +101,10 @@ Value* builtin_match(Value *arg) {
         return make_null();
     }
     regmatch_t *matches = xmalloc_array(ng, sizeof(regmatch_t));
-    if (regexec(&re, str, ng, matches, 0) != 0) {
+    if (!regex_search(&re, str, ng, matches, 0, "regex_match")) {
         free(matches);
         regfree(&re);
-        return make_list(0);
+        return g_has_error ? make_null() : make_list(0);
     }
 
     /* Overlapping captures each own their text. Check their combined
@@ -183,7 +205,8 @@ static char *regex_with_context(const char *pattern) {
 }
 #endif
 
-static int regex_next(RegexSubject *s, regex_t *re, const char *p, regmatch_t *m) {
+static int regex_next(RegexSubject *s, regex_t *re, const char *p, regmatch_t *m,
+                      const char *who) {
     int flags = p == s->text ? 0 : REG_NOTBOL;
 #ifdef REG_STARTEND
     /* glibc's regoff_t can be narrower than size_t. Never truncate the
@@ -193,7 +216,7 @@ static int regex_next(RegexSubject *s, regex_t *re, const char *p, regmatch_t *m
         regoff_t start = EIGS_NARROW(regoff_t, p - s->text);
         m->rm_so = start;
         m->rm_eo = end;
-        if (regexec(re, s->text, 1, m, flags | REG_STARTEND) != 0) return 0;
+        if (!regex_search(re, s->text, 1, m, flags | REG_STARTEND, who)) return 0;
         m->rm_so -= start;
         m->rm_eo -= start;
         return 1;
@@ -209,12 +232,9 @@ static int regex_next(RegexSubject *s, regex_t *re, const char *p, regmatch_t *m
                 rt_error(EK_VALUE, 0, "cannot construct regex continuation");
                 return 0;
             }
-            int rc = regcomp(&s->continuation, wrapped, REG_EXTENDED);
+            int ok = regex_compile(&s->continuation, wrapped, who);
             free(wrapped);
-            if (rc != 0) {
-                rt_error(EK_VALUE, 0, "cannot compile regex continuation");
-                return 0;
-            }
+            if (!ok) return 0;
             s->compiled = 1;
         }
         const char *prev = p - 1;
@@ -222,7 +242,7 @@ static int regex_next(RegexSubject *s, regex_t *re, const char *p, regmatch_t *m
          * character, even for a subject containing malformed bytes. */
         if (MB_CUR_MAX > 1)
             while (prev > s->text && p - prev < 4 && (*prev & 0xc0) == 0x80) prev--;
-        if (regexec(&s->continuation, prev, 1, m, flags) != 0) return 0;
+        if (!regex_search(&s->continuation, prev, 1, m, flags, who)) return 0;
         size_t width = 1;
         if (MB_CUR_MAX > 1) {
             mbstate_t state = {0};
@@ -237,7 +257,7 @@ static int regex_next(RegexSubject *s, regex_t *re, const char *p, regmatch_t *m
         return 1;
     }
 #endif
-    return regexec(re, p, 1, m, flags) == 0;
+    return regex_search(re, p, 1, m, flags, who);
 }
 
 static void regex_subject_init(RegexSubject *s, const Value *text, const char *pattern) {
@@ -278,17 +298,14 @@ Value* builtin_match_all(Value *arg) {
     const char *pattern = list_get_ref(arg, 1)->data.str;
 
     regex_t re;
-    if (regcomp(&re, pattern, REG_EXTENDED) != 0) {           /* #500 */
-        rt_error(EK_VALUE, 0, "regex_find: invalid pattern '%s'", pattern);
-        return make_list(0);
-    }
+    if (!regex_compile(&re, pattern, "regex_find")) return make_null();
 
     Value *result = make_list(16);
     RegexSubject subject;
     regex_subject_init(&subject, list_get_ref(arg, 0), pattern);
     regmatch_t m[1];
     const char *p = str;
-    while (regex_next(&subject, &re, p, m)) {
+    while (!g_has_error && regex_next(&subject, &re, p, m, "regex_find")) {
         size_t len = EIGS_NARROW(size_t, m[0].rm_eo - m[0].rm_so);
         list_append_owned(result, make_str_len(p + m[0].rm_so, len));
         p += m[0].rm_eo;
@@ -296,6 +313,10 @@ Value* builtin_match_all(Value *arg) {
         if (!*p) break;
     }
     regex_subject_free(&subject, &re);
+    if (g_has_error) {
+        val_decref(result);
+        return make_null();
+    }
     return result;
 }
 
@@ -328,13 +349,7 @@ Value* builtin_regex_replace(Value *arg) {
     regex_t re;
     /* #500: an invalid pattern used to return the input unchanged — a silent
      * no-op that hides the broken pattern. Raise. */
-    if (regcomp(&re, pattern, REG_EXTENDED) != 0) {
-        rt_error(EK_VALUE, 0, "regex_replace: invalid pattern '%s'", pattern);
-        /* an invalid pattern always raises
-         * (EK_VALUE, a regcomp domain failure — not an argument TYPE); the ""
-         * is the discarded post-raise value. */
-        return make_str("");
-    }
+    if (!regex_compile(&re, pattern, "regex_replace")) return make_null();
 
     strbuf out;
     strbuf_init(&out);
@@ -343,7 +358,7 @@ Value* builtin_regex_replace(Value *arg) {
     size_t rep_len = strlen(replacement);
     RegexSubject subject;
     regex_subject_init(&subject, list_get_ref(arg, 0), pattern);
-    while (regex_next(&subject, &re, p, m)) {
+    while (!g_has_error && regex_next(&subject, &re, p, m, "regex_replace")) {
         strbuf_append_n(&out, p, EIGS_NARROW(size_t, m[0].rm_so));
         strbuf_append_n(&out, replacement, rep_len);
         p += m[0].rm_eo;
@@ -352,9 +367,12 @@ Value* builtin_regex_replace(Value *arg) {
             else break;
         }
     }
-    strbuf_append(&out, p);
-
     regex_subject_free(&subject, &re);
+    if (g_has_error) {
+        strbuf_free(&out);
+        return make_null();
+    }
+    strbuf_append(&out, p);
     /* #965: the strbuf payload is already charged (reserve growth + finish
      * shortfall); take ownership instead of copying (a copy would charge it twice). */
     Value *v = make_str_owned(strbuf_finish(&out));

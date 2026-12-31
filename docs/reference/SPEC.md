@@ -945,6 +945,10 @@ regular expression or its subject raises `value` on an embedded NUL.
 matches. The start anchor `^` refers to the beginning of the original
 text, including when the preceding match was empty. Word boundary
 extensions such as `\b` depend on the host's regular expression library.
+If the library reports memory exhaustion during compilation or search,
+`regex_match`, `regex_find` and `regex_replace` raise `limit`. Other
+reported regex errors raise `value`. A failed search discards any partial
+matches or replacements.
 
 F-strings interpolate expressions inside `{}`. Use `\{` and `\}` for
 literal braces. For example, `f"\x41da paid \u{20AC}{2}"` renders as

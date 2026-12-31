@@ -1,0 +1,26 @@
+# The test CLI fails regcomp or regexec for the named patterns (#3283).
+checks is 0
+for op in ["match", "find", "replace"]:
+    for row in [["compile", "limit"], ["explicit", "limit"], ["hidden", "limit"], ["other", "value"], ["partial", "limit"]]:
+        pattern is row[0]
+        if pattern == "partial" and op == "match":
+            continue
+        try:
+            if op == "match":
+                result is regex_match of ["partial partial", pattern]
+            elif op == "find":
+                result is regex_find of ["partial partial", pattern]
+            else:
+                result is regex_replace of ["partial partial", pattern, "!"]
+            print of ["FAIL", op, pattern, result]
+        catch e:
+            if e.kind == row[1]:
+                checks is checks + 1
+            else:
+                print of ["FAIL", op, pattern, e.kind]
+
+assert of [checks == 14, "a regex failure returned a result"]
+assert of [(regex_match of ["a", "x"]) == [], "real no-match"]
+assert of [(regex_find of ["a", "x"]) == [], "real empty find"]
+assert of [(regex_replace of ["a", "x", "!"]) == "a", "real unchanged text"]
+print of "PASS: 14 regex failures and 3 no-match controls"

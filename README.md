@@ -327,6 +327,8 @@ input and output of `read_bytes_buf` before copying them.
 
 In `regex_find` and `regex_replace`, `^` matches only the start of the
 original text. Replacing `^a` with “b” in “aaa” gives “baa”.
+If the regex library runs out of memory, these functions and `regex_match`
+raise `limit` and discard any partial result.
 
 With `EIGS_REPLAY_STRICT=1`, file replay exits 3 and identifies the first
 unread stream declaration (`B`), result (`N`) or continuation (`C`) when
