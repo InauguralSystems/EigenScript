@@ -1002,6 +1002,13 @@ future runtime path that writes to a pipe brings its own measured requirement
 and states its contract here (#1607). Section [0f2] checks that this
 subsection names every `src/` file that controls SIGPIPE.
 
+### File size limits
+
+The embedding host owns the SIGXFSZ disposition. The standalone CLI
+ignores it so writes past the process file size limit report EFBIG.
+`exec_capture` restores the default disposition in the forked child
+before running the command. The parent's disposition stays unchanged.
+
 ## Stability
 
 The embedding API is stable in shape — names, signatures, and ownership

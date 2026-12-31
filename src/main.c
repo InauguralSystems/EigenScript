@@ -10,6 +10,7 @@
 #include "vm.h"
 #include "trace.h"
 #include "repl.h"
+#include <signal.h>
 
 #ifdef EIGS_TSAN_TEST_SEAM
 #include <errno.h>
@@ -197,6 +198,14 @@ static void set_exe_dir(const char *argv0) {
 }
 
 int main(int argc, char **argv) {
+#ifdef SIGXFSZ
+    /* Let a write past RLIMIT_FSIZE report EFBIG through the usual I/O
+     * error path. Only the CLI owns this policy, never an embedding host. */
+    if (signal(SIGXFSZ, SIG_IGN) == SIG_ERR) {
+        perror("eigenscript: SIGXFSZ");
+        return 2;
+    }
+#endif
 #ifdef EIGS_TSAN_TEST_SEAM
     if (getenv("EIGS_TSAN_SEEDED_RACE_CONTROL"))
         return tsan_seeded_race_control();

@@ -44,7 +44,9 @@ def caught(call):
 
 
 def limit_file():
-    signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    # Exercise the CLI with the default disposition, as in a shell (#3415).
+    signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     resource.setrlimit(resource.RLIMIT_FSIZE, (24, 24))
 
 
@@ -85,6 +87,15 @@ def rows(tier, env):
     end_checks = caught("stream_write of 1") + caught("stream_close of null")
     succeed = ["true"] * 5
     cases = [
+        ("text write past file limit",
+         caught('write_text of ["a.bin", "' + "x" * 5000 + '"]'),
+         [f"io|write_text: 'a.bin': {LARGE}"], {}),
+        ("byte write past file limit",
+         caught('write_bytes of ["a.bin", [65 for _i in range of 5000], 0]'),
+         [f"io|write_bytes: 'a.bin': {LARGE}"], {}),
+        ("captured child has default file limit signal",
+         f'r is exec_capture of ["sh", "-c", "printf ready; kill -{int(signal.SIGXFSZ)} $$; printf survived"]\n'
+         'print of r[0]\nprint of r[1]\n', ["-1", "ready"], {}),
         ("replacement succeeds byte-for-byte", REPLACE, succeed + ["true"] * 3,
          dict(files={"a.bin": FIRST, "b.bin": SECOND}, limited=False)),
         ("replacing a stream whose close fails", WRITE_FOUR +
@@ -116,8 +127,9 @@ def rows(tier, env):
 
 if __name__ == "__main__":
     base = {k: v for k, v in os.environ.items() if not k.startswith("EIGS_")}
-    print("PLAN: 45")  # 15 cases in each of the three tiers
+    planned = 18 * len(TIERS)
+    print(f"PLAN: {planned}")
     results = []
     for tier, extra in TIERS.items():
         results.extend(rows(tier, {**base, **extra, "LC_ALL": "C"}))
-    sys.exit(0 if len(results) == 45 and all(results) else 1)
+    sys.exit(0 if len(results) == planned and all(results) else 1)

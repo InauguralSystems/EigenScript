@@ -14,6 +14,10 @@ static void host_sigpipe(int signum) { (void)signum; deliveries++; }
 
 static int disposition_is_host(void) {
     struct sigaction current;
+#ifdef SIGXFSZ
+    if (sigaction(SIGXFSZ, NULL, &current) != 0 || current.sa_handler != host_sigpipe)
+        return 0;
+#endif
     return sigaction(SIGPIPE, NULL, &current) == 0 && current.sa_handler == host_sigpipe;
 }
 
@@ -164,6 +168,9 @@ int main(int argc, char **argv) {
     action.sa_handler = host_sigpipe;
     sigemptyset(&action.sa_mask);
     if (sigaction(SIGPIPE, &action, NULL) != 0 || argc != 2) return 2;
+#ifdef SIGXFSZ
+    if (sigaction(SIGXFSZ, &action, NULL) != 0) return 2;
+#endif
     /* Bound a stalled control without a platform-specific timeout tool. */
     alarm(10);
 
