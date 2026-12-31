@@ -12,6 +12,11 @@ dependency analysis can't see dynamic imports, and the superset is
 cheap), the stdlib `lib/` modules (so `import list` works on a bare
 machine), and optionally a trace tape. The result is one executable.
 
+The script and optional tape must be readable regular files. The output
+must be a different regular file, even when a symbolic link or hard link
+points at an input. If either input is missing or aliases the output,
+the command exits with status 1 and leaves existing files intact.
+
 If the script has an adjacent `eigs.json`, the bundle includes an empty
 JSON object at that path. This preserves the project boundary for
 [sibling package imports](../reference/SPEC.md#modules) without copying the app's
@@ -50,6 +55,9 @@ existing resolution rule just works (`import name` →
 `eigs_modules/name/name.eigs`, `import list` → `lib/list.eigs`). The
 tempdir is removed at exit. In bundle mode all arguments belong to the
 bundled script — only `--replay` (first argument) is intercepted.
+The script gets every remaining argument in order, including empty
+strings and filenames containing spaces. The operating system's argument
+size limit still applies.
 
 ## Format
 

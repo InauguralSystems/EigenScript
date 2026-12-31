@@ -59,13 +59,70 @@ echo "$OUT" | grep -q "hello bundle" \
 
 # ---- 3. script args pass through to `args of null`
 cat > "$APP/argy.eigs" <<'EOF'
-print of (args of null)
+values is args of null
+if (len of values) > 2:
+    print of (len of values)
+    print of values[(len of values) - 1]
+else:
+    print of values
 EOF
 "$EIGS" --bundle "$APP/argy.eigs" "$APP/outargs" > /dev/null 2>&1
 OUT=$(cd / && "$APP/outargs" alpha beta 2>&1)
 echo "$OUT" | grep -q "alpha" && echo "$OUT" | grep -q "beta" \
     && ok "bundle passes script args through" \
     || fail "bundle passes script args through" "$OUT"
+
+# #3279: the old fixed table silently discarded every argument after 253.
+many=()
+for ((i=1; i<=400; i++)); do many+=("file $i"); done
+OUT=$(cd / && "$APP/outargs" "${many[@]}" 2>&1); RC=$?
+if [ "$RC" -eq 0 ] && [ "$OUT" = $'400\nfile 400' ]; then
+    ok "bundle keeps 400 arguments including the last filename"
+else
+    fail "bundle keeps 400 arguments including the last filename" "rc=$RC: $OUT"
+fi
+
+# #3281: each negative case uses fresh files so a bad write cannot spoil
+# another case or the script and tape used by the replay checks.
+check_bundle_output() {
+    local input=$1 form=$2 dir="$TMPDIR/$1-$2" script tape dst protected msg rc
+    mkdir "$dir" || { fail "prepare $input $form"; return; }
+    script="$dir/entry.eigs"
+    tape="$dir/data.tape"
+    printf 'print of "keep me"\n' > "$script"
+    printf 'keep this tape\n' > "$tape"
+    if [ "$input" = script ]; then protected=$script; else protected=$tape; fi
+    dst="$dir/out"
+    case "$form" in
+        same) dst=$protected ;;
+        relative) dst="$dir/./${protected##*/}" ;;
+        symlink) ln -s "$protected" "$dst" || { fail "prepare symlink"; return; } ;;
+        hardlink) ln "$protected" "$dst" || { fail "prepare hardlink"; return; } ;;
+        missing)
+            if [ "$input" = script ]; then script="$dir/absent"; else tape="$dir/absent"; fi
+            printf 'previous build\n' > "$dst"
+            protected=$dst ;;
+    esac
+    cat "$protected" > "$dir/original" || { fail "save fixture"; return; }
+    if [ "$input" = script ]; then
+        msg=$("$EIGS" --bundle "$script" "$dst" 2>&1); rc=$?
+    else
+        msg=$("$EIGS" --bundle "$script" "$dst" --with-tape "$tape" 2>&1); rc=$?
+    fi
+    local reason="same file"
+    if [ "$form" = missing ]; then reason="cannot read $input"; fi
+    if [ "$rc" -eq 1 ] && [[ "$msg" == *"$reason"* ]] &&
+       cmp -s "$dir/original" "$protected" && cmp -s "$dir/original" "$dst"; then
+        ok "bundle preserves files for $input $form"
+    else
+        fail "bundle preserves files for $input $form" "rc=$rc: $msg"
+    fi
+}
+for input in script tape; do
+    for form in same relative symlink hardlink missing; do
+        check_bundle_output "$input" "$form"
+    done
+done
 
 # ---- 4. tape-attached bundle replays byte-identically, without the
 # original environment (nondet served from the tape, not live). The

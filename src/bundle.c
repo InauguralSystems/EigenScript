@@ -179,19 +179,23 @@ static int emit_entry_header(FILE *out, const char *path, uint64_t size) {
     return 1;
 }
 
-/* Append one file under archive path `apath`. Returns 1 on success. */
+/* Append an already open input. The caller owns the stream. */
+static int emit_stream(FILE *out, FILE *f, const char *apath, uint32_t *count) {
+    if (fseek(f, 0, SEEK_END) != 0) return 0;
+    long sz = ftell(f);
+    if (sz < 0 || fseek(f, 0, SEEK_SET) != 0) return 0;
+    int ok = emit_entry_header(out, apath, EIGS_NARROW(uint64_t, sz)) &&
+             copy_stream(f, out, EIGS_NARROW(uint64_t, sz));
+    if (ok) (*count)++;
+    return ok;
+}
+
 static int emit_file(FILE *out, const char *fspath, const char *apath,
                      uint32_t *count) {
     FILE *f = fopen(fspath, "rb");
     if (!f) return 0;
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (sz < 0) { fclose(f); return 0; }
-    int ok = emit_entry_header(out, apath, EIGS_NARROW(uint64_t, sz)) &&
-             copy_stream(f, out, EIGS_NARROW(uint64_t, sz));
+    int ok = emit_stream(out, f, apath, count);
     fclose(f);
-    if (ok) (*count)++;
     return ok;
 }
 
@@ -241,6 +245,25 @@ static const char *stdlib_dir(const char *self, char *buf, size_t cap) {
     return NULL;
 }
 
+/* Keep the checked files open until they have been archived. A pathname
+ * comparison misses both hard links and symbolic links (#3281). */
+static FILE *bundle_input(const char *path, const char *kind, struct stat *st) {
+    int fd = open(path, O_RDONLY | O_NONBLOCK);
+    if (fd >= 0) {
+        if (fstat(fd, st) == 0 && S_ISREG(st->st_mode)) {
+            FILE *f = fdopen(fd, "rb");
+            if (f) return f;
+        }
+        close(fd);
+    }
+    fprintf(stderr, "bundle: cannot read %s '%s'\n", kind, path);
+    return NULL;
+}
+
+static int same_bundle_file(const struct stat *a, const struct stat *b) {
+    return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
+}
+
 int eigs_bundle_create(const char *argv0, const char *script,
                        const char *outpath, const char *tape) {
     char self[4096];
@@ -264,13 +287,32 @@ int eigs_bundle_create(const char *argv0, const char *script,
     }
     fseek(in, 0, SEEK_SET);
 
-    /* explicit mode — never world-writable regardless of umask; the
-     * final chmod below still stamps the executable bit set. */
-    int outfd = open(outpath, O_WRONLY | O_CREAT | O_TRUNC, 0755);
-    FILE *out = outfd >= 0 ? fdopen(outfd, "wb") : NULL;
+    struct stat script_stat, tape_stat, out_stat;
+    FILE *source = bundle_input(script, "script", &script_stat);
+    FILE *recording = source && tape ? bundle_input(tape, "tape", &tape_stat) : NULL;
+    if (!source || (tape && !recording)) {
+        if (source) fclose(source);
+        fclose(in);
+        return 1;
+    }
+
+    /* Truncate only the descriptor whose identity we checked. */
+    int outfd = open(outpath, O_WRONLY | O_CREAT | O_NONBLOCK, 0755);
+    FILE *out = NULL;
+    const char *failure = "cannot write";
+    if (outfd >= 0 && fstat(outfd, &out_stat) == 0 && S_ISREG(out_stat.st_mode)) {
+        if (same_bundle_file(&out_stat, &script_stat) ||
+            (recording && same_bundle_file(&out_stat, &tape_stat))) {
+            failure = "output is the same file as an input";
+        } else if (ftruncate(outfd, 0) == 0) {
+            out = fdopen(outfd, "wb");
+        }
+    }
     if (!out) {
         if (outfd >= 0) close(outfd);
-        fprintf(stderr, "bundle: cannot write '%s'\n", outpath);
+        fprintf(stderr, "bundle: %s '%s'\n", failure, outpath);
+        fclose(source);
+        if (recording) fclose(recording);
         fclose(in);
         return 1;
     }
@@ -292,7 +334,8 @@ int eigs_bundle_create(const char *argv0, const char *script,
     /* 1. the script — ALWAYS the first entry, archived by basename */
     const char *base = strrchr(script, '/');
     base = base ? base + 1 : script;
-    ok = ok && emit_file(out, script, base, &count);
+    ok = ok && emit_stream(out, source, base, &count);
+    fclose(source);
     if (!ok) fprintf(stderr, "bundle: cannot read script '%s'\n", script);
 
     /* 2. the adjacent eigs_modules/ tree (whole tree: dependency
@@ -325,10 +368,11 @@ int eigs_bundle_create(const char *argv0, const char *script,
     }
 
     /* 4. optional tape */
-    if (ok && tape) {
-        ok = emit_file(out, tape, BUNDLE_TAPE, &count);
+    if (ok && recording) {
+        ok = emit_stream(out, recording, BUNDLE_TAPE, &count);
         if (!ok) fprintf(stderr, "bundle: cannot read tape '%s'\n", tape);
     }
+    if (recording) fclose(recording);
 
     /* trailer */
     if (ok) {
@@ -355,6 +399,7 @@ int eigs_bundle_create(const char *argv0, const char *script,
 /* ---- self-exec reader ------------------------------------------- */
 
 static char g_bundle_tmpdir[4096];
+static char **g_bundle_argv;
 
 /* fd-anchored recursive delete (openat/fstatat/unlinkat): each step is
  * relative to an open directory fd, so a mid-walk path swap can't
@@ -384,6 +429,7 @@ static void rm_tree_fd(int dirfd, int depth) {
 }
 
 static void bundle_cleanup(void) {
+    free(g_bundle_argv);
     if (g_bundle_tmpdir[0]) {
         int fd = open(g_bundle_tmpdir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
         if (fd >= 0) rm_tree_fd(fd, 0);
@@ -408,6 +454,7 @@ static void mkdirs_for(char *path) {
  * In bundle mode ONLY `--replay` (as the first arg) is intercepted —
  * every other argument belongs to the bundled script. */
 int eigs_bundle_selfexec(int *argc, char ***argv) {
+    if (*argc < 1) return 0;
     char self[4096];
     if (!own_exe_path((*argv)[0], self, sizeof(self))) return 0;
     FILE *f = fopen(self, "rb");
@@ -506,16 +553,24 @@ int eigs_bundle_selfexec(int *argc, char ***argv) {
         shift = 1;
     }
 
-    /* argv becomes: [argv0, extracted-script, script args...] */
-    static char *new_argv[256];
+    /* argv becomes [argv0, extracted-script, script args..., NULL].
+     * Only the pointer array is new. Its strings live until exit. */
+    if (*argc == INT_MAX) {
+        fprintf(stderr, "bundle: too many arguments\n");
+        exit(1);
+    }
+    g_bundle_argv = calloc(EIGS_NARROW(size_t, *argc) + 2, sizeof(*g_bundle_argv));
+    if (!g_bundle_argv) {
+        fprintf(stderr, "bundle: cannot allocate argument list\n");
+        exit(1);
+    }
     int n = 0;
-    new_argv[n++] = (*argv)[0];
-    new_argv[n++] = script_path;
-    for (int i = 1 + shift; i < *argc && n < 255; i++)
-        new_argv[n++] = (*argv)[i];
-    new_argv[n] = NULL;
+    g_bundle_argv[n++] = (*argv)[0];
+    g_bundle_argv[n++] = script_path;
+    for (int i = 1 + shift; i < *argc; i++)
+        g_bundle_argv[n++] = (*argv)[i];
     *argc = n;
-    *argv = new_argv;
+    *argv = g_bundle_argv;
     return 1;
 
 torn:
