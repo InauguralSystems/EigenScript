@@ -15,7 +15,7 @@
 # The base digest fixes the starting layer. The built image digest in image.yml
 # also fixes gcc and libc installed by apt below. CI's observer floor checks
 # the resulting toolchain on the update PR before any unrelated job uses it.
-FROM debian:stable@sha256:a32b8984739287d78c4783b0825bdaaad187d157b16a98e0c0c5e5f2675d81fa
+FROM debian:stable@sha256:ff3b1776d1a6a29b419a61ce259cbdfbaf39bf72f4341127efe214cf96d16dbf
 
 ENV DEBIAN_FRONTEND=noninteractive
 
