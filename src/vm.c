@@ -3953,151 +3953,41 @@ vm_budget_dispatch:
     }
 
     CASE(LOCAL_IDX_GET): {
-        /* Fused GET_LOCAL + CONST(int) + INDEX_GET: push local[slot][idx].
-         * Error semantics must match unfused INDEX_GET: out-of-range
-         * and wrong-type indexing raise runtime errors so try/catch can trap them. */
         uint16_t slot = read_u16(ip); ip += 2;
         uint16_t idx = read_u16(ip); ip += 2;
-        Env *e = frame->fn_env;
-        Value *target = vm_local_lift(e, slot);
-        if (target) {
-            int i = EIGS_NARROW(int, idx);
-            if (target->type == VAL_BYTES) {
-                vm_local_byte_get(target, i, current_line);
-                DISPATCH();
-            }
-            if (target->type == VAL_BUFFER) {
-                /* Emit a numeric immediate without boxing the element. */
-                if (i < target->data.buffer.count) {
-                    vm_push_slot(slot_from_f64(buffer_read_f64(target, i)));
-                } else {
-                    rt_error(EK_INDEX, current_line, "buffer index %d out of range (length %d)",
-                                  i, target->data.buffer.count);
-                    vm_push_slot(slot_null());
-                }
-                DISPATCH();
-            }
-            if (target->type == VAL_LIST) {
-                if (i < target->data.list.count) {
-                EigsSlot item = slot_read_owned(list_slot(target, i));
-                vm_push_slot(item);
-                } else {
-                    rt_error(EK_INDEX, current_line, "index %d out of range (list length %d)",
-                                  i, target->data.list.count);
-                    vm_push_slot(slot_null());
-                }
-                DISPATCH();
-            }
-            if (target->type == VAL_STR) {
-                int len = EIGS_NARROW(int, val_str_len(target));
-                if (i < len) {
-                    char buf[2] = { target->data.str[i], 0 };
-                    vm_push(make_str_len(buf, 1));
-                } else {
-                    rt_error(EK_INDEX, current_line, "string index %d out of range (length %d)",
-                                  i, len);
-                    vm_push_slot(slot_null());
-                }
-                DISPATCH();
-            }
-            vm_bad_index(current_line, target->type, VAL_INT);
-        } else if (vm_local_is_null(e, slot)) {
-            rt_error(EK_TYPE, current_line, "cannot index null");
-        }
-        vm_push_slot(slot_null());
+        Value *target = vm_local_lift(frame->fn_env, slot);
+        vm_push_slot(vm_local_index_owned(target, idx, current_line));
         DISPATCH();
     }
 
     CASE(LOCAL_IDX_DOT_GET): {
-        /* Fused local[idx].field — the DMG hot path (ctx[0].a, ctx[1].data, etc).
-         * Error semantics match unfused INDEX_GET + DOT_GET path. */
         uint16_t slot = read_u16(ip); ip += 2;
-        uint16_t list_idx = read_u16(ip); ip += 2;
+        uint16_t idx = read_u16(ip); ip += 2;
         uint16_t name_idx = read_u16(ip); ip += 2;
-        Env *e = frame->fn_env;
-        Value *target = vm_local_lift(e, slot);
-        int i = EIGS_NARROW(int, list_idx);
-        EIGS_VIEW_NOCHECK(dict_view);
-        if (target && target->type == VAL_LIST) {
-            if (i < target->data.list.count) {
-                Value *dict = list_get_view(target, i, &dict_view);
-#if EIGS_BORROW_GUARD
-                if (eigs_current->state->vm_view_guard_plant) dict_view.v.refcount++;
-#endif
-                if (dict && dict->type == VAL_DICT) {
-                    const char *key = chunk->const_interns[name_idx];
-                    uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
-                    if (h == 0) { h = env_hash_name(key); if (chunk->const_hashes) chunk->const_hashes[name_idx] = h; }
-                    EigsSlot v = slot_read_value(vm_dict_slot_cached(dict, key, h));
-                    if (!slot_is_null(v)) {
-                        slot_incref(v);
-                        vm_push_slot(v);
+        Value *target = vm_local_lift(frame->fn_env, slot);
+        EigsSlot result = vm_indexed_property_get_owned(target, idx, chunk, name_idx, current_line);
+        vm_push_slot(result);
 #ifdef EIGS_IC_HITCOUNT
-                        EIGS_IC_HIT_IF_LAST(26);
+        if (!slot_is_null(result)) EIGS_IC_HIT_IF_LAST(26);
 #endif
-                        eigs_view_check(&dict_view);
-                        DISPATCH();
-                    }
-                } else if (dict) {
-                    const char *key = chunk->const_interns[name_idx];
-                    rt_error(EK_TYPE, current_line, "cannot access field '%s' on %s",
-                        key, val_type_name(dict->type));
-                }
-            } else {
-                rt_error(EK_INDEX, current_line, "index %d out of range (list length %d)",
-                              i, target->data.list.count);
-            }
-        } else if (target) {
-            vm_bad_index(current_line, target->type, VAL_INT);
-        } else if (vm_local_is_null(e, slot)) {
-            rt_error(EK_TYPE, current_line, "cannot index null");
-        }
-        vm_push_slot(slot_null());
-        eigs_view_check(&dict_view);
         DISPATCH();
     }
 
     CASE(LOCAL_IDX_DOT_SET): {
-        /* Fused local[idx].field = TOS — the DMG hot path (ctx[0].a is X).
-         * Error semantics match unfused INDEX_SET + DOT_SET path. */
         uint16_t slot = read_u16(ip); ip += 2;
-        uint16_t list_idx = read_u16(ip); ip += 2;
+        uint16_t idx = read_u16(ip); ip += 2;
         uint16_t name_idx = read_u16(ip); ip += 2;
-        Env *e = frame->fn_env;
-        Value *target = vm_local_lift(e, slot);
-        int i = EIGS_NARROW(int, list_idx);
-        EIGS_VIEW_NOCHECK(dict_view);
-        if (target && target->type == VAL_LIST) {
-            if (i < target->data.list.count) {
-                Value *dict = list_get_view(target, i, &dict_view);
-                if (dict && dict->type == VAL_DICT) {
-                    const char *key = chunk->const_interns[name_idx];
-                    uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
-                    if (h == 0) { h = env_hash_name(key); if (chunk->const_hashes) chunk->const_hashes[name_idx] = h; }
-                    EigsSlot tos = g_vm.stack[g_vm.sp - 1];
-                    if (dict_set_cached_immediate(dict, key, h, tos)) {
+        Value *target = vm_local_lift(frame->fn_env, slot);
+        EIGS_VIEW_NOCHECK(view);
+        EigsSlot owned = slot_null();
+        Value *receiver = vm_indexed_property_view(target, idx, current_line, &view, &owned);
+        int immediate = vm_property_set(receiver, chunk, name_idx, current_line, 0);
 #ifdef EIGS_IC_HITCOUNT
-                        EIGS_IC_HIT_IF_LAST(29);
+        if (immediate) EIGS_IC_HIT_IF_LAST(29);
 #endif
-                        eigs_view_check(&dict_view);
-                        DISPATCH();
-                    }
-                    Value *val = vm_slot_lift(g_vm.sp - 1);
-                    dict_set_cached(dict, key, h, val);
-                } else if (dict && dict->type != VAL_NULL) {
-                    const char *key = chunk->const_interns[name_idx];
-                    rt_error(EK_TYPE, current_line, "cannot assign field '%s' on %s",
-                        key, val_type_name(dict->type));
-                }
-                eigs_view_check(&dict_view);
-            } else {
-                rt_error(EK_INDEX, current_line, "index %d out of range (list length %d)",
-                              i, target->data.list.count);
-            }
-        } else if (target) {
-            rt_error(EK_TYPE, current_line, "cannot index %s for assignment",
-                          val_type_name(target->type));
-        }
+        (void)immediate;
+        eigs_view_check(&view);
+        slot_decref(owned);
         DISPATCH();
     }
 

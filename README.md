@@ -433,6 +433,11 @@ Alice
 {"kind": "undefined_name", "message": "undefined variable 'risky_operation'", "line": 41}
 ```
 
+Reading a missing dictionary field returns `null`. If `person.address` is
+`null`, reading or writing `person.address.city` raises `type_mismatch`.
+In `people[i].name is value`, the program looks up `people[i]` once before
+computing `value`, even if that computation changes the list.
+
 Comparisons, `not` and predicates return `true`/`false`, a `bool`. A bool is
 not a number: `true + 1` and `(x > 0) == 1` raise, so test a bool directly
 (`if x > 0:`). See [docs/reference/SPEC.md](docs/reference/SPEC.md#booleans-comparison-and-logic).

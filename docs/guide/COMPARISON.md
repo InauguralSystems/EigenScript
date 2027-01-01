@@ -771,6 +771,11 @@ Ada
 3
 ```
 
+Reading a missing dictionary key gives `null`. Reading or writing a field
+on that `null` raises `type_mismatch`. In `rows[i].name is value`, the
+lookup of `rows[i]` finishes before `value` runs. If the lookup fails, the
+expression on the right never runs.
+
 Store handles carry integer `_store_id` and `_store_gen` fields. Every store operation requires exact, in-range integer handle fields; integral floats convert, while fractional, non-finite or out-of-range numeric fields raise `value` before store access (R1.6f-D1). `store_count` returns an integer.
 
 A failed store write, flush or close raises `io` with the path and system

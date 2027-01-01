@@ -1,0 +1,197 @@
+# Indexed field operations must agree in the interpreter, JIT and OSR.
+load_file of "lib/test.eigs"
+
+# Two loop trips and sixty warm calls give each probe a native entry and an
+# OSR entry. Keep the actual field operation inside the witnessed function.
+define evaluation_order_probe_set_fixed(xs, i, rhs) as:
+    k is 0.0
+    loop while k < 2.0:
+        xs[0].a is (rhs of xs)
+        k += 1.0
+
+define evaluation_order_probe_set_at(xs, i, rhs) as:
+    k is 0.0
+    loop while k < 2.0:
+        xs[i].a is (rhs of xs)
+        k += 1.0
+
+define evaluation_order_probe_add_fixed(xs, i, rhs) as:
+    k is 0.0
+    loop while k < 2.0:
+        xs[0].a += (rhs of xs)
+        k += 1.0
+
+define evaluation_order_probe_add_at(xs, i, rhs) as:
+    k is 0.0
+    loop while k < 2.0:
+        xs[i].a += (rhs of xs)
+        k += 1.0
+
+define replace_first(xs) as:
+    xs[0] is {"a": 100}
+    return 5
+
+effects is []
+define bad_value(xs) as:
+    append of [effects, "rhs"]
+    return 1 // 0
+
+define check_order(operation, expected, compound) as:
+    for rep in range of 60:
+        original is {"a": 1}
+        xs is [original]
+        operation of [xs, 0, replace_first]
+        assert_eq of [[original.a, xs[0].a], [expected, 100], "write to the element resolved before the value"]
+    original is {"a": 1}
+    for items in [[], [original], [null]]:
+        error is null
+        try:
+            operation of [items, 0, bad_value]
+        catch e:
+            error is [e.kind, e.message]
+        if (len of items) == 0:
+            assert_eq of [error, ["index_range", "index 0 out of range (list length 0)"], "bad index wins"]
+        elif items[0] == null and compound:
+            assert_eq of [error, ["type_mismatch", "cannot access field 'a' on null"], "compound reads first"]
+        else:
+            assert_eq of [error, ["value", "division by zero"], "bad value propagates"]
+            assert_eq of [original.a, 1, "failed value leaves the field alone"]
+
+check_order of [evaluation_order_probe_set_fixed, 5, false]
+check_order of [evaluation_order_probe_set_at, 5, false]
+check_order of [evaluation_order_probe_add_fixed, 6, true]
+check_order of [evaluation_order_probe_add_at, 6, true]
+assert_eq of [len of effects, 6, "failed index and field reads skip the value"]
+
+# The first trip succeeds. The second tests the same operation on a different
+# receiver, including strings and both kinds of buffer (#3352).
+define evaluation_order_probe_fixed(xs, second, store) as:
+    k is 0.0
+    loop while k < 2.0:
+        if store:
+            xs[0].name is 1.0
+        else:
+            value is xs[0].name
+        xs is second
+        k += 1.0
+
+define evaluation_order_probe_at(xs, second, store) as:
+    k is 0.0
+    i is 0
+    loop while k < 2.0:
+        if store:
+            xs[i].name is 1.0
+        else:
+            value is xs[i].name
+        xs is second
+        k += 1.0
+
+good is [{"name": 0.0}]
+for probe in [evaluation_order_probe_fixed, evaluation_order_probe_at]:
+    for warm in range of 60:
+        probe of [good, good, warm % 2 == 0]
+
+cases is [
+    ["x", "field", "str"],
+    [buffer of 1, "field", "num"],
+    [byte_buffer of 1, "field", "num"],
+    [[1], "field", "num"],
+    [[null], "field", "null"],
+    [null, "type_mismatch", "cannot index null"],
+    [5, "type_mismatch", "cannot index num"],
+    [{}, "type_mismatch", "dict key must be a string, got num"],
+    ["", "index_range", "string index 0 out of range (length 0)"],
+    [buffer of 0, "index_range", "buffer index 0 out of range (length 0)"],
+    [byte_buffer of 0, "index_range", "byte_buffer index 0 out of range (length 0)"],
+    [[], "index_range", "index 0 out of range (list length 0)"]
+]
+for row in cases:
+    receiver is row[0]
+    reason is row[2]
+    for store in [false, true]:
+        expected is [row[1], reason]
+        if row[1] == "field":
+            verb is "access"
+            if store:
+                verb is "set"
+            expected is ["type_mismatch", f"cannot {verb} field 'name' on {reason}"]
+        for probe in [evaluation_order_probe_fixed, evaluation_order_probe_at]:
+            error is null
+            try:
+                probe of [good, receiver, store]
+            catch e:
+                error is [e.kind, e.message]
+            assert_eq of [error, expected, "local indexed field"]
+        i is 0
+        error is null
+        try:
+            if store:
+                receiver[0].name is 1.0
+            else:
+                value is receiver[0].name
+        catch e:
+            error is [e.kind, e.message]
+        assert_eq of [error, expected, "top-level literal index"]
+        error is null
+        try:
+            if store:
+                receiver[i].name is 1.0
+            else:
+                value is receiver[i].name
+        catch e:
+            error is [e.kind, e.message]
+        assert_eq of [error, expected, "top-level variable index"]
+
+# A write through null must stop at the store (#3338).
+define identity_receiver(d) as:
+    return d
+
+global_receiver is {"name": 0.0}
+after_store is buffer of 1
+define evaluation_order_probe_global(d, next_d) as:
+    k is 0.0
+    loop while k < 2.0:
+        if k == 1.0:
+            global_receiver.name is 1.0
+        after_store[0] is k
+        k += 1.0
+
+define evaluation_order_probe_local(d, next_d) as:
+    k is 0.0
+    loop while k < 2.0:
+        d.name is 1.0
+        after_store[0] is k
+        d is next_d
+        k += 1.0
+
+define evaluation_order_probe_result(d, next_d) as:
+    k is 0.0
+    loop while k < 2.0:
+        (identity_receiver of d).name is 1.0
+        after_store[0] is k
+        d is next_d
+        k += 1.0
+
+writers is [evaluation_order_probe_global, evaluation_order_probe_local, evaluation_order_probe_result]
+for writer in writers:
+    for warm in range of 60:
+        writer of [global_receiver, global_receiver]
+global_receiver is null
+for writer in writers:
+    error is null
+    try:
+        writer of [good[0], null]
+    catch e:
+        error is [e.kind, e.message]
+    assert_eq of [error, ["type_mismatch", "cannot set field 'name' on null"], "null receiver"]
+    assert_eq of [after_store[0], 0.0, "second iteration stops at the write"]
+
+song is {"mixer": null}
+error is null
+try:
+    song.mixer.volume is 0.5
+catch e:
+    error is [e.kind, e.message]
+assert_eq of [error, ["type_mismatch", "cannot set field 'volume' on null"], "null nested field"]
+
+test_summary of null

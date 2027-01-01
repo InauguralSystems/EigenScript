@@ -400,6 +400,9 @@ vertical tabs and form feeds. Interior whitespace and other bytes are preserved.
 - A **missing dict key reads as `null`**, never an error: `d.nope`,
   `d["nope"]`. A missing imported module member raises `undefined_name`.
   A list index out of range raises too. Test for a key with `has_key of [d, k]`.
+  Reading or writing a field on `null` raises `type_mismatch`.
+  Both `xs[i].a is value` and `xs[i].a += value` select the element once,
+  before evaluating `value`. An invalid index stops the assignment there.
 - Numbers are signed int64 or IEEE-754 f64. Decimal integer literals within
   int64 are exact; a point/exponent or out-of-range decimal literal gives
   float. Hex literals below 2^64 give two's-complement ints

@@ -144,10 +144,8 @@ else
     fail "borrow plant opt-in control" "rc=$rc got: $out"
 fi
 
-# VM dispatch uses explicit checks because GCC computed goto skips cleanup
-# attributes (and clang rejects those protected scopes outright).  Plant a
-# moved numeric view in the fused local[idx].field handler and prove its
-# explicit pre-DISPATCH check fires in borrow-guard builds.
+# Plant a moved numeric view in the shared local[idx].field read helper.
+# The view guard must fire when the helper returns, before dispatch resumes.
 printf 'define vm_view_plant() as:\n    xs is [7]\n    return xs[0].a\nprint of vm_view_plant of []\n' \
     > "$TMPDIR/vm_view.eigs"
 # `xs[0].a` on a number raises in every build, so a nonzero rc alone does not

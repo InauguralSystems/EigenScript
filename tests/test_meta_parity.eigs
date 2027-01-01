@@ -267,6 +267,12 @@ define parity(label, src, want) as:
     check of [f"meta: {label}", meta_probe of src, want]
     check of [f"VM: {label}", vm_probe of src, want]
 
+parity of ["#3325 indexed field keeps its receiver",
+    "define replace_row(xs) as:\n    xs[0] is {\"a\": 100}\n    return 5\ndefine update_row(xs) as:\n    xs[0].a is (replace_row of xs)\nrows is [{\"a\": 1}]\nold_row is rows[0]\nupdate_row of rows\n[old_row.a, rows[0].a]",
+    ["ok", [5, 100]]]
+parity of ["#3338 writing through null raises",
+    "song is {\"mixer\": null}\nsong.mixer.volume is 0.5", ["err"]]
+
 # The handler inside the evaluated program sees the original call site
 # even when an argument runs a function body on a different line.
 parity of ["#2423 short call caught inside evaluated source",

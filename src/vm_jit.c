@@ -199,65 +199,11 @@ void jit_helper_set_fn_name_local(EigsChunk *chunk, int idx) {
     }
 }
 
-/* JIT Stage 4l: out-of-line helper for OP_LOCAL_IDX_GET.
- *
- * Mirrors CASE(LOCAL_IDX_GET) — buffer / list / string indexing
- * with the same error semantics so try/catch behavior is preserved.
- * No chunk pointer required (unlike GET_NAME): the slot is enough to
- * reach fn_env via g_vm.frames[]. */
+/* Fused constant-index reads use the same ownership and errors as the VM. */
 int jit_helper_local_idx_get(int slot, int idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    Env *e = frame->fn_env;
-    Value *target = vm_local_lift(e, EIGS_NARROW(uint16_t, slot));
-    if (target) {
-        int i = idx;
-        if (target->type == VAL_BYTES) {
-            vm_local_byte_get(target, i, g_vm.current_line);
-            return g_has_error;
-        }
-        if (target->type == VAL_BUFFER) {
-            if (i < target->data.buffer.count) {
-                vm_push_slot(slot_from_f64(buffer_read_f64(target, i)));
-            } else {
-                rt_error(EK_INDEX, g_vm.current_line,
-                    "buffer index %d out of range (length %d)",
-                    i, target->data.buffer.count);
-                vm_push_slot(slot_null());
-            }
-            return g_has_error;
-        }
-        if (target->type == VAL_LIST) {
-            if (i < target->data.list.count) {
-                EigsSlot item = slot_read_owned(list_slot(target, i));
-                vm_push_slot(item);
-            } else {
-                rt_error(EK_INDEX, g_vm.current_line,
-                    "index %d out of range (list length %d)",
-                    i, target->data.list.count);
-                vm_push_slot(slot_null());
-            }
-            return g_has_error;
-        }
-        if (target->type == VAL_STR) {
-            int len = EIGS_NARROW(int, val_str_len(target));
-            if (i < len) {
-                char buf[2] = { target->data.str[i], 0 };
-                vm_push(make_str_len(buf, 1));
-            } else {
-                rt_error(EK_INDEX, g_vm.current_line,
-                    "string index %d out of range (length %d)",
-                    i, len);
-                vm_push_slot(slot_null());
-            }
-            return g_has_error;
-        }
-        {
-            vm_bad_index(g_vm.current_line, target->type, VAL_INT);
-        }
-    } else if (vm_local_is_null(e, EIGS_NARROW(uint16_t, slot))) {
-        rt_error(EK_TYPE, g_vm.current_line, "cannot index null");
-    }
-    vm_push_slot(slot_null());
+    Value *target = vm_local_lift(frame->fn_env, EIGS_NARROW(uint16_t, slot));
+    vm_push_slot(vm_local_index_owned(target, idx, g_vm.current_line));
     return g_has_error;
 }
 
@@ -271,60 +217,18 @@ int jit_helper_local_dot_get(EigsChunk *chunk, int slot, int name_idx) {
     return g_has_error;
 }
 
-/* JIT Stage 4v: out-of-line helper for OP_LOCAL_IDX_DOT_GET — the #1
- * DMG bailout at 48% of stops, dominating reads of ctx[0].a, ctx[1].pc,
- * etc. on every CPU step. Mirrors CASE(LOCAL_IDX_DOT_GET) in vm.c:
- * push one slot, no sp args needed (helper reads frame from g_vm).
- *
- * On any non-VAL_LIST target or out-of-range index, pushes slot_null()
- * (after runtime_error for the type errors) to match interpreter
- * semantics. The JIT site does not need to sync/reload sp around the
- * call — helper drives g_vm.sp directly via vm_push_*. */
+/* DMG reads ctx[0].a and similar fields on every CPU step. Like the
+ * interpreter, push one result slot even on a failed lookup. */
 int jit_helper_local_idx_dot_get(EigsChunk *chunk, int slot,
                                  int list_idx, int name_idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    Env *e = frame->fn_env;
-    Value *target = vm_local_lift(e, EIGS_NARROW(uint16_t, slot));
-    int i = list_idx;
-    if (target && target->type == VAL_LIST) {
-        if (i < target->data.list.count) {
-            EIGS_VIEW(dict_view);
-            Value *dict = list_get_view(target, i, &dict_view);
-            if (dict && dict->type == VAL_DICT) {
-                const char *key = chunk->const_interns[name_idx];
-                uint32_t h = chunk->const_hashes
-                                ? chunk->const_hashes[name_idx] : 0;
-                if (h == 0) {
-                    h = env_hash_name(key);
-                    if (chunk->const_hashes)
-                        chunk->const_hashes[name_idx] = h;
-                }
-                EigsSlot v = slot_read_value(vm_dict_slot_cached(dict, key, h));
-                if (!slot_is_null(v)) {
-                    slot_incref(v);
-                    vm_push_slot(v);
+    Value *target = vm_local_lift(frame->fn_env, EIGS_NARROW(uint16_t, slot));
+    EigsSlot result = vm_indexed_property_get_owned(target, list_idx, chunk, name_idx,
+                                                    g_vm.current_line);
+    vm_push_slot(result);
 #ifdef EIGS_IC_HITCOUNT
-                    EIGS_IC_HIT_IF_LAST(18);
+    if (!slot_is_null(result)) EIGS_IC_HIT_IF_LAST(18);
 #endif
-                    return g_has_error;
-                }
-            } else if (dict) {
-                const char *key = chunk->const_interns[name_idx];
-                rt_error(EK_TYPE, g_vm.current_line,
-                    "cannot access field '%s' on %s",
-                    key, val_type_name(dict->type));
-            }
-        } else {
-            rt_error(EK_INDEX, g_vm.current_line,
-                "index %d out of range (list length %d)",
-                i, target->data.list.count);
-        }
-    } else if (target) {
-        vm_bad_index(g_vm.current_line, target->type, VAL_INT);
-    } else if (vm_local_is_null(e, EIGS_NARROW(uint16_t, slot))) {
-        rt_error(EK_TYPE, g_vm.current_line, "cannot index null");
-    }
-    vm_push_slot(slot_null());
     return g_has_error;
 }
 

@@ -1665,15 +1665,13 @@ list index is a logic error. Both forms of dict access (`d.k` and `d["k"]`)
 agree. Use `has_key of [d, "k"]` to test membership when `null` is itself a
 valid stored value.
 
-That rationale covers a **dict**. It does not cover `null`, which is not a
-dict — so `null.k` and `null["k"]` **raise**, like field access on any other
-non-dict (#872). This is what keeps a typo'd path from propagating: `d.mising`
-is `null` at the miss, and walking through it (`d.mising.deeper`) fails
-*there* rather than yielding `null` through arbitrary depth and surfacing
-somewhere unrelated, or nowhere.
+Reading or writing a field requires a dictionary. If `d.missing` is `null`,
+both `d.missing.name` and `d.missing.name is "Ada"` raise `type_mismatch`
+at `name` (#872, #3338). The write reports `cannot set field 'name' on null`.
+Bracket access through `null` also raises.
 
-**Status:** Enforced — `tests/test_dict.eigs` (incl. the null-receiver
-cases), `OP_DOT_GET` / `OP_INDEX_GET` in `vm.c`.
+**Status:** Enforced by `tests/test_dict.eigs` and
+`tests/test_field_order_3325.eigs` in the interpreter and native tiers.
 
 ## Dictionaries
 
@@ -4185,6 +4183,11 @@ strict except for the conditional right operand of `and` and `or`:
   assignment evaluates its target, index, and value in that order, and only
   then performs the mutation. A plain binding assignment evaluates its value
   before changing the binding.
+- A field assignment such as `xs[i].a is value` evaluates `xs[i]` once,
+  before `value`. An index error prevents evaluation of `value`. If computing
+  `value` replaces `xs[i]`, the write still goes to the original element.
+  A compound assignment such as `xs[i].a += value` also reads the original
+  field before evaluating `value`.
 - List elements evaluate from left to right. Dictionary entries evaluate in
   source order, with each key immediately followed by its value.
 - Interpolated f-string expressions evaluate in their textual left-to-right

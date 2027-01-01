@@ -812,7 +812,6 @@ result).**
 | `vm.c:vm_leaf_accessor_exec/OP_ADD|OP_SUB|OP_MUL` | smi-arm | Two SMIs with an SMI result compute in place. Overflow, a result that needs a box, boxed int operands and mixed arithmetic bail before any effect (§4.5) (D1) |
 | `vm.c:vm_leaf_accessor_exec/OP_LOCAL_IDX_GET|OP_INDEX_GET` | smi-arm | Borrow through the same checked index resolver as the other tiers. A bad index or nonfinite buffer cell bails before diagnostics (§4.5) (D2) |
 | `vm.c:vm_leaf_accessor_exec/OP_LOCAL_DOT_GET` | guarded | a non-pointer target bails (`return 0`); a non-null field is borrowed as its bits, an SMI included (D2) |
-| `vm_internal.h:vm_local_is_null` | guarded | exact null test (D3) |
 | `vm_internal.h:vm_local_lift` | guarded | a non-pointer, non-null slot goes through `slot_to_value` (compile-forced) and is boxed on purpose (D2) |
 | `vm.c:vm_run_ex/CASE(BNOT)` | smi-arm | an SMI is inverted in place with `slot_from_int(~slot_smi_val(s))`, exact for every SMI and owning nothing; every other operand goes to `eigs_op_unary` (#2512) (D1) |
 | `vm.c:vm_run_ex/CASE(DESTRUCTURE_UNPACK)` | guarded | a non-pointer source takes the error path, which names the type through `slot_type_name` (D2) |

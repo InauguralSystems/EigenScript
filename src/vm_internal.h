@@ -189,25 +189,17 @@ static inline void vm_trace_name_store(EigsChunk *chunk, int idx, int op) {
  * whose targets must be heap values (list/dict/etc). If the slot holds
  * an immediate, materialize it into a heap Value and stash it back in
  * the env so the next access sees a stable pointer (and so legacy
- * type-name error reporting works — "cannot index num"). Returns NULL
- * for null / out-of-range, otherwise a Value* the env owns a ref to. */
+ * type-name error reporting works — "cannot index num"). Language null
+ * has an immortal singleton. Reserve C NULL for an invalid slot. */
 static inline Value *vm_local_lift(Env *e, uint16_t slot) {
     if (EIGS_NARROW(int, slot) >= e->count) return NULL;
     EigsSlot s = e->values[slot];
     SLOT_REFUSE_IF_PARKED(s, "vm_local_lift: an unbound parameter of a recycled call env");
     if (slot_is_ptr(s)) return slot_as_ptr(s);
-    if (slot_is_null(s)) return NULL;
+    if (slot_is_null(s)) return make_null();
     Value *v = slot_to_value(s);
     e->values[slot] = slot_from_heap(v);
     return v;
-}
-
-/* vm_local_lift uses C NULL for both an immediate EigenScript null and an
- * invalid slot.  LOCAL_* reads are compiler-generated with valid slots, but
- * their error paths still need to distinguish the language value from the
- * defensive out-of-range case. */
-static inline int vm_local_is_null(Env *e, uint16_t slot) {
-    return EIGS_NARROW(int, slot) < e->count && slot_is_null(e->values[slot]);
 }
 
 /* Wrap an owned value in a stack slot. Unwrap transfers ownership to the
@@ -645,16 +637,13 @@ static inline __attribute__((always_inline)) EigsSlot vm_property_get_owned(Valu
 
 static inline __attribute__((always_inline)) EigsSlot vm_local_property_get_owned(Env *e, uint16_t slot,
                                                   EigsChunk *chunk, int idx, int line) {
-    Value *target = vm_local_lift(e, slot);
-    if (!target && vm_local_is_null(e, slot))
-        target = make_null();  /* Language null raises; an absent local stays silent. */
-    return vm_property_get_owned(target, chunk, idx, line);
+    return vm_property_get_owned(vm_local_lift(e, slot), chunk, idx, line);
 }
 
 /* Borrow target and the top stack slot. A cached numeric store can leave an
  * immediate in place; otherwise the stack owns any box the store needs.
- * A null receiver silently skips assignment. Return whether the immediate
- * store fired for the caller's tier-specific cache counter. */
+ * Return whether the immediate store fired for the caller's tier-specific
+ * cache counter. All non-dicts, including language null, raise (#3338). */
 static inline __attribute__((always_inline)) int vm_property_set(Value *target, EigsChunk *chunk, int idx, int line,
                                   int stack_receiver) {
     const char *key = chunk->const_interns[idx];
@@ -665,10 +654,10 @@ static inline __attribute__((always_inline)) int vm_property_set(Value *target, 
             return 1;
         dict_set_cached(target, key, h, vm_slot_lift(g_vm.sp - 1));
     } else {
-        /* DOT_SET returns a boxed RHS on the fallback, even for a skipped
-         * store; LOCAL_DOT_SET leaves its existing RHS untouched here. */
+        /* DOT_SET returns a boxed RHS on the fallback. LOCAL_DOT_SET
+         * leaves its existing RHS untouched here. */
         if (stack_receiver) (void)vm_slot_lift(g_vm.sp - 1);
-        if (target && target->type != VAL_NULL)
+        if (target)
             rt_error(EK_TYPE, line, "cannot set field '%s' on %s",
                      key, val_type_name(target->type));
     }
@@ -730,14 +719,58 @@ static inline int vm_subscript_index_is_int(const Value *v, int *out) {
     return vm_index_is_int(VAL_F64_RAW(v), out);
 }
 
-static inline void vm_local_byte_get(Value *target, int i, int line) {
-    if (i >= 0 && i < target->data.bytes.count) {
-        vm_push_slot(slot_from_int(target->data.bytes.data[i]));
-    } else {
+/* The local-index instructions encode an unsigned constant. Both tiers
+ * use the same lookup, including the index error before a field operation. */
+static inline EigsSlot vm_local_index_owned(Value *target, int i, int line) {
+    if (!target) return slot_null();
+    if (target->type == VAL_LIST) {
+        if (i < target->data.list.count)
+            return slot_read_owned(list_slot(target, i));
+        rt_error(EK_INDEX, line, "index %d out of range (list length %d)",
+                 i, target->data.list.count);
+    } else if (target->type == VAL_BUFFER) {
+        if (i < target->data.buffer.count)
+            return slot_from_f64(buffer_read_f64(target, i));
+        rt_error(EK_INDEX, line, "buffer index %d out of range (length %d)",
+                 i, target->data.buffer.count);
+    } else if (target->type == VAL_BYTES) {
+        if (i < target->data.bytes.count)
+            return slot_from_int(target->data.bytes.data[i]);
         rt_error(EK_INDEX, line, "byte_buffer index %d out of range (length %d)",
                  i, target->data.bytes.count);
-        vm_push_slot(slot_null());
+    } else if (target->type == VAL_STR) {
+        int len = EIGS_NARROW(int, val_str_len(target));
+        if (i < len)
+            return slot_bridge_wrap(make_str_len(target->data.str + i, 1));
+        rt_error(EK_INDEX, line, "string index %d out of range (length %d)", i, len);
+    } else {
+        vm_bad_index(line, target->type, VAL_INT);
     }
+    return slot_null();
+}
+
+/* Borrow the list element on the hot path. Otherwise the ordinary lookup
+ * may produce an owned byte string. The caller keeps that slot alive until
+ * the field operation completes. C NULL preserves an earlier index error. */
+static inline Value *vm_indexed_property_view(Value *target, int i, int line,
+                                               EigsView *view, EigsSlot *owned) {
+    if (target && target->type == VAL_LIST && i < target->data.list.count)
+        return list_get_view(target, i, view);
+    *owned = vm_local_index_owned(target, i, line);
+    return target && !g_has_error ? slot_view(*owned, view) : NULL;
+}
+
+static inline EigsSlot vm_indexed_property_get_owned(Value *target, int i, EigsChunk *chunk,
+                                                      int idx, int line) {
+    EIGS_VIEW(view);
+    EigsSlot owned = slot_null();
+    Value *receiver = vm_indexed_property_view(target, i, line, &view, &owned);
+#if EIGS_BORROW_GUARD
+    if (eigs_current->state->vm_view_guard_plant) view.v.refcount++;
+#endif
+    EigsSlot result = vm_property_get_owned(receiver, chunk, idx, line);
+    slot_decref(owned);
+    return result;
 }
 
 /* Resolve a borrowed subscript without allocating or raising.
