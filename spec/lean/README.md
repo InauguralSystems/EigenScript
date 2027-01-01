@@ -2,9 +2,9 @@
 
 This directory contains the current EigenCore-0 model developed by [issue #2018](https://github.com/InauguralSystems/EigenScript/issues/2018). T1 (`record_replay`), T2 (`replay_sound`) and T3 (`record_transparent`) are proved. T4 and T5 are deferred with #2018.
 
-The `spec Lean` CI job checks `lake build`. Do not run this build on the reference dev box (two cores and 4 GB of memory).
+The `spec Lean` CI job checks `lake build`. Use that job if local memory is limited.
 
-On a machine with enough memory, from this directory:
+Run local checks from this directory. Replace `FILE` and `TAPE` with your input paths.
 
 ```bash
 lake build
