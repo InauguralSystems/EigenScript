@@ -162,6 +162,12 @@ from pathlib import Path
 import sys
 
 root = Path(os.environ['BENCH_SELFTEST_ROOT']).resolve()
+if os.environ.get('EIGS_HASH_KEY') != '0123456789abcdef' * 2:
+    raise SystemExit('ir_of did not pin EIGS_HASH_KEY')
+if 'IR_CALLER_PROBE' in os.environ:
+    raise SystemExit('ir_of inherited the caller environment')
+if Path.cwd() != root:
+    raise SystemExit('ir_of ran outside the repository root')
 binary, file = map(Path, sys.argv[-2:])
 tier = 'off' if os.environ.get('EIGS_JIT_OFF') == '1' else 'jit'
 row = file.resolve().relative_to(root).as_posix() + '\t' + tier
@@ -273,7 +279,9 @@ EOF
     bash "$st/tools/phase2_cost.sh" --declared all > "$scratch/declared" || exit 1
     want_decl=$(awk 'NF {n++} END {print n+0}' "$scratch/declared") || exit 1
     [ "$want_decl" -eq $(( want_rows - 1 )) ] || { echo "SELFTEST FAILED: the written ledger gives $want_decl declarations for $want_rows rows"; exit 1; }
-    if ! BENCH_SELFTEST_ROOT="$st" MEASURE_LOG="$measure_log" VALGRIND="$profiler" EIGENSCRIPT="$current" "$gate" --vs "$reference" "$named_reference" >"$scratch/population.out" 2>&1; then
+    # Keep the probe outside the BENCH_SELFTEST_* allowlist so the profiler can detect a missing env -i.
+    if ! IR_CALLER_PROBE=1 BENCH_SELFTEST_ROOT="$st" MEASURE_LOG="$measure_log" \
+      VALGRIND="$profiler" EIGENSCRIPT="$current" "$gate" --vs "$reference" "$named_reference" >"$scratch/population.out" 2>&1; then
         cat "$scratch/population.out"
         echo "SELFTEST FAILED: valid derived benchmark population was rejected"; exit 1
     fi
