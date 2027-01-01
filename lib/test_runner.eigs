@@ -4,7 +4,8 @@
 #
 # Discovers test_*.eigs files and runs each in its OWN interpreter
 # process, so every file gets fresh assertion counters (the lib/test.eigs
-# globals don't bleed between files). A test file PASSES iff it exits 0 —
+# globals don't bleed between files). A test file passes if the runner
+# captures its output successfully and it exits 0 —
 # the test_summary convention, which calls `assert` on failure and so
 # exits nonzero. If a file prints the lib/test.eigs summary line
 # ("Tests: N | Pass: P | Fail: F"), those assertion counts are parsed and
@@ -108,11 +109,25 @@ for f in files:
     # as a byte-identical reproducer. Passing tests discard their tape; failing
     # ones keep it and surface the EIGS_REPLAY invocation below.
     tape is ""
+    capture_error is ""
     if trace_on_fail == 1:
         tape is mktemp of null
-        r is exec_capture of [interp, "--trace", tape, f]
+        cmd is [interp, "--trace", tape, f]
     else:
-        r is exec_capture of [interp, f]
+        cmd is [interp, f]
+    try:
+        r is exec_capture of cmd
+    catch err:
+        if err.kind != "io":
+            throw of err
+        # The runner stopped the child. There is no complete result or
+        # replay to report. Keep going with the next file (#3287).
+        capture_error is err.message
+        r is [-1, capture_error]
+        if tape != "":
+            if file_exists of tape:
+                remove_file of tape
+            tape is ""
     code is r[0]
     output is r[1]
     ok is 0
@@ -130,6 +145,7 @@ for f in files:
     if af >= 0:
         asserts_fail is asserts_fail + af
     rec is {"file": f, "ok": ok, "code": code, "ap": ap, "af": af, "output": output, "tape": tape}
+    rec.capture_error is capture_error
     append of [results, rec]
 
 total_files is len of files
@@ -147,6 +163,8 @@ if json_mode:
         item is item + "," + (json_str of "exit_code") + ":" + (str of rec.code)
         item is item + "," + (json_str of "asserts_pass") + ":" + (str of rec.ap)
         item is item + "," + (json_str of "asserts_fail") + ":" + (str of rec.af)
+        if rec.capture_error != "":
+            item is item + "," + (json_str of "capture_error") + ":" + (json_str of rec.capture_error)
         if trace_on_fail == 1:
             item is item + "," + (json_str of "tape") + ":" + (json_str of rec.tape)
         item is item + "}"
@@ -180,7 +198,7 @@ else:
                 for ln in (split of [rec.output, "\n"]):
                     if (len of (trim of ln)) > 0:
                         print of ("        " + ln)
-                # every failure is a tape: print the exact byte-identical replay
+                # Show replay only for a test whose capture finished.
                 if trace_on_fail == 1 and rec.tape != "":
                     print of ("        replay: EIGS_REPLAY=" + (_replay_word of rec.tape) + " " + (_replay_word of interp) + " " + (_replay_word of rec.file))
         print of ""

@@ -167,6 +167,9 @@ length two. These escapes work in ordinary strings and f-strings.
 Like Python, EigenScript's `read_text`, `read_bytes`, and `read_bytes_buf`
 raise a catchable `io` error carrying the path and operating-system reason for
 missing, unreadable, and directory paths. Empty files return empty values.
+If a read fails after returning some bytes, these readers and `md5_file`
+raise `io` and discard the partial result. `read_line` also raises `io` on
+stdin errors and returns `null` at clean EOF.
 
 `index_of of [s, needle, start]` searches from byte `start` (default zero)
 and returns the absolute byte index of the first match or -1.
@@ -695,6 +698,7 @@ and `sum` follow a nested list 200 levels deep and raise `value` past that. [SPE
 See [tensor file limits](../reference/BUILTINS.md#persistence) for the row and memory caps that apply to both `tensor_save` and `tensor_load`.
 The per-thread tensor writers `stream_open`, `stream_write` and `stream_close` raise `io` with the path and system reason on file errors, and a failed write is reported again until the stream closes.
 In the CLI, exceeding the process file size limit raises `io` on a file write or flush. This includes `write_text`, `write_bytes` and closing a buffered stream. A partial file can remain.
+`write` buffers stdout. `write`, `print` and `flush` raise `io` if they detect an output failure. A failure first detected at the CLI's final flush produces one diagnostic on stderr and status 1. An explicit `exit of N` keeps status N.
 
 `sgd_update`, `sgd_update_rows` and `sgd_update_cols` update parameters in
 place. Only selected cells with a corresponding gradient enter the

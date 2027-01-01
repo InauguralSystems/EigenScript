@@ -182,6 +182,12 @@ static int finish_cli_run(EigsState *st, int status) {
     if (!requested && __atomic_load_n(&st->stream_teardown_failed, __ATOMIC_RELAXED))
         status = 1;
     eigs_state_destroy(st);
+    /* Buffered write can first fail here, after the script's last chance
+     * to catch it. Keep explicit exits and the recorder's status priority. */
+    if (fflush(stdout) == EOF) {
+        fprintf(stderr, "Error: stdout flush failed: %s\n", strerror(errno));
+        if (!requested) status = 1;
+    }
     return trace_recording_failed() ? 3 : status;
 }
 

@@ -714,6 +714,7 @@ Builtins: `matmul`, `add`, `subtract`, `multiply`, `divide`, `softmax`,
 See [tensor file limits](docs/reference/BUILTINS.md#persistence) for the row and memory caps that apply to both `tensor_save` and `tensor_load`.
 The per-thread tensor writers `stream_open`, `stream_write` and `stream_close` raise `io` with the path and system reason on file errors, and a failed write is reported again until the stream closes.
 In the CLI, exceeding the process file size limit raises `io` on a file write or flush. This includes `write_text`, `write_bytes` and closing a buffered stream. A partial file can remain.
+`write` buffers stdout. `write`, `print` and `flush` raise `io` if they detect an output failure. A failure first detected at the CLI's final flush produces one diagnostic on stderr and status 1. An explicit `exit of N` keeps status N.
 
 `sgd_update`, `sgd_update_rows` and `sgd_update_cols` update parameters in
 place. Only selected cells with a corresponding gradient enter the
@@ -741,6 +742,9 @@ File reads follow Python's exception model: `read_text`, `read_bytes`, and
 `read_bytes_buf` raise a catchable `io` error naming the path and the operating
 system reason when a path is missing, unreadable, or a directory. Empty files
 remain successful empty values.
+If a read fails after returning some bytes, these readers and `md5_file`
+raise `io` and discard the partial result. `read_line` also raises `io` on
+stdin errors and returns `null` at clean EOF.
 
 Those of them that take a tensor take a nested list, a flat list, or a flat
 numeric **`buffer`**. `matmul`, `add`, `subtract`, `multiply`, `divide`,
@@ -1241,9 +1245,10 @@ eigenscript --test a.eigs b.eigs   # run specific files
 eigenscript --test --json          # machine-readable results (for CI)
 ```
 
-Each file runs in its own interpreter process (isolated assertion
-state). A file passes iff it exits 0; the runner aggregates the per-file
-pass/fail counts and exits nonzero if any file failed.
+Each file runs in its own interpreter process with isolated assertion
+state. A file passes if it exits 0 and the runner captures its output.
+If stdout exceeds 10 MiB, the runner reports the limit as a failure for
+that file and continues. It exits nonzero if any file failed.
 
 ## Documentation
 

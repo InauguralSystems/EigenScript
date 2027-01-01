@@ -676,6 +676,7 @@ taped answer even if symlinks change.
   caps that apply to both `tensor_save` and `tensor_load`.
 - The per-thread tensor writers `stream_open`, `stream_write` and `stream_close` raise `io` with the path and system reason on file errors, and a failed write is reported again until the stream closes.
 - In the CLI, exceeding the process file size limit raises `io` on a file write or flush. This includes `write_text`, `write_bytes` and closing a buffered stream. A partial file can remain.
+- `write` buffers stdout. `write`, `print` and `flush` raise `io` if they detect an output failure. A failure first detected at the CLI's final flush produces one diagnostic on stderr and status 1. An explicit `exit of N` keeps status N.
 
 `softmax`, `log_softmax`, `relu`, `leaky_relu`, `matmul`, `matmul_at` and
 `matmul_bt` accept infinity and NaN elements as IEEE arithmetic in all their
@@ -704,6 +705,9 @@ For error behaviour, see [`tensor_load`](reference/BUILTINS.md#errors-tensor_loa
 read_text, read_bytes, and read_bytes_buf use Python-style failure semantics:
 missing, unreadable, and directory paths raise catchable io errors containing
 the path and OS reason. Empty files successfully return empty values.
+If a read fails after returning some bytes, these readers and md5_file
+raise io and discard the partial result. read_line also raises io on
+stdin errors and returns null at clean EOF.
 
 For a line on stderr use `eprint of x`: the same rendering, newline and `null`
 result as `print`, written and flushed to the stderr the process already has.
@@ -1303,7 +1307,8 @@ check first with this validation ladder:
 3. **Test suites**: name files `test_*.eigs`, `assert of [cond, msg]` on
    failure, and run `eigenscript --test [dir]`. Add `--trace-on-fail` and a
    failing test prints an `EIGS_REPLAY=<tape> …` line that reproduces it
-   byte-for-byte.
+   byte-for-byte. If stdout exceeds 10 MiB, the runner stops that test,
+   reports a capture error without a replay and continues with the rest.
 
 4. **Sandbox generated source** with `sandbox_run of [source]`. The C compiler
    compiles it against the sealed builtin allowlist. Inspect `ok` first.

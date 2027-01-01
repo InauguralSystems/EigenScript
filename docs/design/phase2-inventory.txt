@@ -509,7 +509,7 @@ divide                       builtin_tensor_divide              float-producing 
 dot                          builtin_dot                        float-producing  -     -                        buffer_read_f64,eigs_math_result,make_float
 eprint                       builtin_eprint                     other            -     -                        eigs_num_text
 ewrite                       builtin_ewrite                     other            -     -                        eigs_num_text
-exec_capture                 builtin_exec_capture               other            -     magnitude                VAL_FLOAT,VAL_INT,eigs_list_float,eigs_magnitude_arg,make_float,make_int
+exec_capture                 builtin_exec_capture               other            -     magnitude                VAL_FLOAT,VAL_INT,eigs_int_arg,eigs_list_float,eigs_magnitude_arg,make_float,make_int,val_is_number
 exit                         builtin_exit                       int-requiring    -     -                        eigs_int_arg_range,val_is_number
 exp                          builtin_tensor_exp                 float-producing  -     -                        eigs_arithmetic_number,eigs_math_result_named,make_float,make_int,val_is_number
 expm1                        builtin_tensor_expm1               float-producing  -     -                        eigs_arithmetic_number,eigs_math_result_named,make_float,make_int,val_is_number
@@ -1102,8 +1102,8 @@ builtins_host.c builtin_write_bytes eigs_slot_elem_byte READ b
 builtins_host.c builtin_write_bytes make_int PRODUCE c x5
 builtins_host.c exec_capture_result make_int PRODUCE c
 builtins_host.c finish_byte_list make_int PRODUCE c
-builtins_host.c reader_cap_parse eigs_int_arg READ b
-builtins_host.c reader_cap_parse val_is_number TEST a
+builtins_host.c parse_max_bytes eigs_int_arg READ b
+builtins_host.c parse_max_bytes val_is_number TEST a
 builtins_host.c replay_reader_size VAL_I64_RAW RAW b x2
 builtins_host.c replay_reader_size VAL_INT TEST a
 builtins_int.c builtin_fround eigs_arithmetic_float READ b

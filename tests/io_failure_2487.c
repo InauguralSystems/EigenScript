@@ -1,5 +1,4 @@
-/* #2487: fail exactly one operation on the output file. Subsequent writes
- * succeed, exposing a writer that keeps going after the first failure. */
+/* #2487, #3285: fail one operation on the selected file. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <stdio.h>
@@ -32,10 +31,58 @@ static int fail_once(FILE *stream, const char *op) {
     return match;
 }
 
+/* Return the same short prefix with and without a stream error. This
+ * distinguishes a failed read from an ordinary file that shrank. */
+static _Thread_local FILE *failed_reader;
+
+static size_t prefix_count(FILE *stream, size_t size, size_t count, int *fail) {
+    if (size == 1 && count > 3) {
+        *fail = fail_once(stream, "fread");
+        if (*fail || fail_once(stream, "short")) return 3;
+    }
+    return count;
+}
+
+static size_t finish_read(FILE *stream, size_t n, int fail) {
+    if (fail) {
+        failed_reader = stream;
+        errno = EIO;
+    }
+    return n;
+}
+
+size_t HOOK(fread)(void *ptr, size_t size, size_t count, FILE *stream) {
+    size_t (*read_file)(void *, size_t, size_t, FILE *) = REAL(fread);
+    if (!read_file) abort();
+    int fail = 0;
+    size_t take = prefix_count(stream, size, count, &fail);
+    return finish_read(stream, read_file(ptr, size, take, stream), fail);
+}
+
+#ifdef __GLIBC__
+/* Some fortified builds call the checked variant for a fixed-size buffer.
+ * Retain its bound and pass oversized requests through unchanged. */
+size_t __fread_chk(void *ptr, size_t bound, size_t size, size_t count, FILE *stream) {
+    size_t (*read_checked)(void *, size_t, size_t, size_t, FILE *) = REAL(__fread_chk);
+    if (!read_checked) abort();
+    int fail = 0;
+    size_t take = count <= bound ? prefix_count(stream, size, count, &fail) : count;
+    return finish_read(stream, read_checked(ptr, bound, size, take, stream), fail);
+}
+#endif
+
+#undef ferror
+int HOOK(ferror)(FILE *stream) {
+    int (*has_error)(FILE *) = REAL(ferror);
+    if (!has_error) abort();
+    return stream == failed_reader || has_error(stream);
+}
+
 int HOOK(fclose)(FILE *stream) {
     int (*close_file)(FILE *) = REAL(fclose);
     if (!close_file) abort();
     int fail = fail_once(stream, "fclose");
+    if (stream == failed_reader) failed_reader = NULL;
     int rc = close_file(stream);
     if (fail) { errno = EIO; return EOF; }
     return rc;
@@ -66,6 +113,8 @@ size_t HOOK(fwrite)(const void *ptr, size_t size, size_t count, FILE *stream) {
     static const struct { __typeof__(&name) replacement, original; } \
         interpose_##name = {test_##name, name}
 INTERPOSE(fwrite);
+INTERPOSE(fread);
+INTERPOSE(ferror);
 INTERPOSE(fflush);
 INTERPOSE(fclose);
 #endif

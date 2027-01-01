@@ -1701,7 +1701,7 @@ current state behind several rows:
 | `dot` | float-producing | - | - | buffer dot product |
 | `eprint` | other | - | - | N6 printing via value_to_string, to stderr (#1636) |
 | `ewrite` | other | - | - | N6 rendering to stderr without a newline (#1636) |
-| `exec_capture` | other | - | magnitude | the timeout is a continuous duration in seconds: a poll interval the C int cannot hold raises (Q7 magnitude); returns exit status ints |
+| `exec_capture` | other | - | magnitude | the timeout is a continuous duration in seconds. A poll interval outside the C int range raises (Q7 magnitude). The optional byte cap takes an exact integer from 1 to 536870912 (N5). The exit status is an int. |
 | `exit` | int-requiring | - | - | exit code: N5, then the C int range (Q1) |
 | `exp` | float-producing | - | - | Lua math.exp |
 | `expm1` | float-producing | - | - | C libm expm1; accurate near zero (#2652) |

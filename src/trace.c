@@ -2202,7 +2202,7 @@ static const struct {
     {"read_bytes",           TK_LIST_ | TK_NULL_ | TK_NUM_, REPLAY_READER},
     {"read_bytes_buf",       TK_BUF_ | TK_NULL_ | TK_NUM_ | TK_LIST_, REPLAY_READER}, /* list: I/O error */
     {"realpath",             TK_STR_ | TK_LIST_, REPLAY_CHECKED},
-    {"read_line",            TK_STR_ | TK_NULL_, REPLAY_CHECKED},
+    {"read_line",            TK_STR_ | TK_NULL_ | TK_LIST_, REPLAY_CHECKED}, /* list: I/O error */
     {"read_text",            TK_STR_ | TK_LIST_ | TK_NUM_, REPLAY_READER}, /* num: over-cap */
     {"remove_file",          TK_BOOL_ | TK_LIST_, REPLAY_CHECKED}, /* list: I/O error */
     {"rename",               TK_BOOL_ | TK_LIST_, REPLAY_CHECKED}, /* list: I/O error */
@@ -3571,6 +3571,14 @@ static int replay_take(const char *fn, Value **out, int host, int chunk, Value *
         /* #1637: the record's kind must be one its builtin can return. */
         const char *who = fn ? fn : hit->name;
         unsigned want = replay_expected_kinds(who);
+        /* A read_line list is exclusively the one-message I/O error
+         * consumed by file_io_replay. Never expose a list as a line. */
+        if (v && v->type == VAL_LIST && !strcmp(who, "read_line") &&
+            (v->data.list.count != 1 || list_elem_type(v, 0) != VAL_STR ||
+             val_str_has_nul(list_get_ref(v, 0)))) {
+            replay_malformed_value(ctx, hit->value);
+            goto refused;
+        }
         if (!want || (v && !(want & TK(v->type)))) {
             char wtxt[96];
             kinds_text(want, wtxt, sizeof wtxt);
