@@ -1674,12 +1674,22 @@ Value* builtin_exec_capture(Value *arg) {
             if (!ok || g_has_error) return make_null();
         }
     }
-    if (replay_blocks("exec_capture", "subprocess/concurrency")) return exec_capture_result(-1, NULL, 0);
     ARG_GUARD(cmd_list->data.list.count < 1,
               "exec_capture", "a non-empty command list", exec_capture_result(-1, NULL, 0));
 
     int total = cmd_list->data.list.count;
     if (reject_nul_args(cmd_list, 0, total, "exec_capture")) return make_null();
+
+    /* Validate every argv element before the replay boundary. A malformed
+     * live call must raise the same argument error under replay, rather than
+     * being hidden by the generic subprocess refusal. */
+    for (int i = 0; i < total; i++) {
+        if (list_elem_type(cmd_list, i) != VAL_STR) {
+            ARG_GUARD(1, "exec_capture", "a list of strings",
+                      exec_capture_result(-1, NULL, 0));
+        }
+    }
+    if (replay_blocks("exec_capture", "subprocess/concurrency")) return exec_capture_result(-1, NULL, 0);
 
     /* Build argv array */
     char **argv = xmalloc_array(EIGS_NARROW(size_t, total) + 1, sizeof(char*));
