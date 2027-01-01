@@ -308,17 +308,29 @@ make_shim() {
 target=$qtarget
 log=$qlog
 name=$qname
+# A consumer can lower RLIMIT_FSIZE below even one log line. Record each
+# result in an empty file's name. Only the parent writes the combined log.
+# On failure invalidate this command, without changing the child's streams.
+record() {
+  # Redirect the children directly. Saving the function's stderr can
+  # exhaust the descriptor limit before its body even runs.
+  # Use system utilities even when a consumer changes PATH. If the
+  # directory no longer allows removal, flag the existing file instead.
+  command -p mktemp "\$log.d/\$name|\$1|\$2.XXXXXXXX" >/dev/null 2>&1 ||
+    command -p rm -f "\$log" >/dev/null 2>&1 ||
+    command -p chmod u+x "\$log" >/dev/null 2>&1 || :
+}
 if [ "\$name" = dmg-eigenscript ]; then
   root=$qdmg
   [[ \$# == 4 && \$1 == "\$root/dmg.eigs" && \$2 == "\$root/roms/cpu_instrs.gb" &&
-     \$3 == --cycles && \$4 == 260000000 ]] || { printf '%s|1|call\n' "\$name" >> "\$log"; exit 1; }
+     \$3 == --cycles && \$4 == 260000000 ]] || { record 1 call; exit 1; }
 fi
 kind=probe
 for arg in "\$@"; do case "\$arg" in -*) ;; *) kind=call ;; esac; done
-if [ "\$target" = missing ]; then printf '%s|127|%s\n' "\$name" "\$kind" >> "\$log"; exit 127; fi
-"\$target" "\$@"
-rc=\$?
-printf '%s|%s|%s\n' "\$name" "\$rc" "\$kind" >> "\$log"
+if [ "\$target" = missing ]; then record 127 "\$kind"; exit 127; fi
+rc=0
+"\$target" "\$@" || rc=\$?
+record "\$rc" "\$kind"
 exit "\$rc"
 SHIM
   chmod 755 "$path"
@@ -470,7 +482,8 @@ consumer_skip_check() {
 # Run each command in its own bounded session. Counts accumulate in row(),
 # but CALL_LOG describes only this command, including any failed calls.
 run_row_command() {
-  local v _rc _kind
+  local v _rc _kind receipt
+  rm -rf "$CALL_LOG.d" && mkdir "$CALL_LOG.d" && rm -f "$CALL_LOG" || { rc=1; return; }
   : > "$CALL_LOG" || { rc=1; return; }
   ( cd "$ECO/$name" && exec "${session[@]}" env PATH="$SHIM:$PATH" \
       "${SELECTOR_ENV[@]}" EIGS_DIR="$OVERLAY" EIGENSCRIPT_DIR="$OVERLAY" \
@@ -478,6 +491,15 @@ run_row_command() {
   ACTIVE=$!
   wait "$ACTIVE" && rc=0 || rc=$?
   stop_row_group
+  if [ ! -f "$CALL_LOG" ] || [ -x "$CALL_LOG" ] || [ ! -d "$CALL_LOG.d" ]; then
+    echo 'FAIL: candidate call accounting incomplete' >> "$log"
+    rc=1; return
+  fi
+  for receipt in "$CALL_LOG.d"/*; do
+    [ -f "$receipt" ] || continue
+    v="${receipt##*/}"
+    printf '%s\n' "${v%.*}" || { rc=1; return; }
+  done > "$CALL_LOG" || { rc=1; return; }
   while IFS='|' read -r v _rc _kind; do
     if [ "$_rc" -eq 127 ]; then
       case "$v" in
@@ -1340,8 +1362,63 @@ CANDIDATE
   if [ "$st_rc" -eq 0 ] && [ "$commit_one" != "$commit_two" ] && [ "$receipt_one" != "$receipt_two" ] && [[ "$receipt_one" == *"commit=$commit_one"* ]] && [[ "$receipt_two" == *"commit=$commit_two"* ]]; then
     echo 'plant AC check=consumer-commit-provenance GREEN commits=distinct receipts=distinct'
   else echo 'plant AC check=consumer-commit-provenance SILENT'; st_bad=1; fi
+  # (AD) A consumer may limit output files and check diagnostics byte for
+  # byte (EigenMiniSat, #3387). Prime the log before lowering the limits.
+  # Use a native candidate so shell redirections in the test program cannot
+  # consume the last descriptors. Inherited errexit must not lose failures.
+  st_reset; st_consumer limited 'eigenscript prime.eigs; PATH="$PWD/local:$PATH" python3 limited.py'
+  printf 'limited\n' > "$st_eco/.ca_expected"
+  mkdir "$st_eco/limited/local"
+  printf '#!/bin/sh\nexit 0\n' > "$st_eco/limited/local/mktemp"
+  chmod +x "$st_eco/limited/local/mktemp"
+  cat > "$st_eco/limited/limited.py" <<'PY'
+import os
+import resource
+import signal
+import subprocess
+
+def limit():
+    signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (1, 1))
+    resource.setrlimit(resource.RLIMIT_NOFILE, (5, 5))
+
+for code in (0, 23):
+    p = subprocess.run(["eigenscript", "limited.eigs", str(code)],
+                       env={**os.environ, "SHELLOPTS": "errexit:pipefail"},
+                       preexec_fn=limit, capture_output=True)
+    if (p.returncode, p.stdout, p.stderr) != (code, b"out", b"err"):
+        raise SystemExit(f"candidate result changed: {p}")
+PY
+  local -a st_flags
+  read -r -a st_flags <<< "$WERROR_FLAGS"
+  "$ST_CC" "${st_flags[@]}" -x c -o "$st_candidate" - <<'CANDIDATE' || st_bad=1
+#include <stdio.h>
+#include <stdlib.h>
+int main(int argc, char **argv) {
+    if (argc != 3) return 0;
+    fputs("out", stdout);
+    fputs("err", stderr);
+    return atoi(argv[2]);
+}
+CANDIDATE
+  st_rc=0; st_run || st_rc=$?
+  if [ "$st_rc" -eq 0 ] && grep -Eq '^row\|limited\|v0[.]43[.]0\|PASS\|0\|[0-9]+\|cand_calls=3\|cand_ok=2\|cand_fail=1\|' "$st_record"; then
+    echo 'plant AD check=file-size-limit GREEN exact outputs, statuses and counts'
+  else echo 'plant AD check=file-size-limit SILENT'; st_bad=1; fi
+  # (AE) A successful first call must not hide a later accounting failure.
+  st_reset; st_consumer lost 'eigenscript prime.eigs
+    receipts="$(dirname "$(command -v eigenscript)")/../calls.d"
+    mv "$receipts" "$receipts.saved"
+    eigenscript work.eigs 2>err
+    mv "$receipts.saved" "$receipts"
+    test ! -s err && touch completed'
+  printf 'lost\n' > "$st_eco/.ca_expected"
+  st_rc=0; st_run || st_rc=$?
+  if [ -f "$st_eco/lost/completed" ]; then
+    st_check AE incomplete-accounting 'row|lost|v0.43.0|FAIL|1|' "$st_record"
+  else echo 'plant AE check=incomplete-accounting SILENT'; st_bad=1; fi
   rm -rf "$st_root"
-  if [ "$st_bad" -eq 0 ]; then echo 'SELF-TEST: PASS -- 41/41 plants'; return 0; fi
+  if [ "$st_bad" -eq 0 ]; then echo 'SELF-TEST: PASS'; return 0; fi
   echo 'SELF-TEST: FAIL'; return 1
 }
 
