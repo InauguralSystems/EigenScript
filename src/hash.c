@@ -4,6 +4,7 @@
  */
 
 #include "eigenscript.h"
+#include "builtins_internal.h"
 #include "trace.h"
 #include <string.h>
 #include <stdio.h>
@@ -321,9 +322,17 @@ Value* builtin_md5_file(Value *arg) {
     MD5_CTX ctx;
     md5_init(&ctx);
     uint8_t buf[4096];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof(buf), f)) > 0)
+    for (;;) {
+        errno = 0;
+        size_t n = fread(buf, 1, sizeof(buf), f);
+        int err = errno;
+        if (ferror(f)) {
+            fclose(f);
+            return file_io_error("md5_file", arg->data.str, err ? err : EIO);
+        }
+        if (n == 0) break;
         md5_update(&ctx, buf, n);
+    }
     fclose(f);
     uint8_t hash[16];
     md5_final(&ctx, hash);
@@ -345,7 +354,7 @@ void register_hash_builtins(Env *env) {
     /* @api {"name": "md5", "section": "lists-append", "signature": "`md5 of string`", "summary": "Return the lowercase hexadecimal MD5 digest of a string.", "args": "`string`", "returns": "str", "example": "print of (md5 of \"Hello\")"} */
     env_set_local_owned(env, "md5",         make_builtin(builtin_md5));
 #if !EIGENSCRIPT_FREESTANDING
-    /* @api {"name": "md5_file", "section": "lists-append", "signature": "`md5_file of path`", "summary": "Return the lowercase hexadecimal MD5 digest of a file; file failures raise `io`.", "args": "`path`", "returns": "string", "example": "define example(path) as:\n    return md5_file of path"} */
+    /* @api {"name": "md5_file", "section": "lists-append", "signature": "`md5_file of path`", "summary": "Return the lowercase hexadecimal MD5 digest of a file; file failures raise `io`. A read error also raises `io`, so a partial digest is never returned.", "args": "`path`", "returns": "string", "example": "define example(path) as:\n    return md5_file of path"} */
     env_set_local_owned(env, "md5_file",    make_builtin(builtin_md5_file));
 #endif /* !EIGENSCRIPT_FREESTANDING */
 }

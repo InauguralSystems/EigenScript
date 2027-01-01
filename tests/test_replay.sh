@@ -315,6 +315,29 @@ else
     fail "replay-block message" "out='$BLOCK_MSG'"
 fi
 
+# Malformed exec_capture arguments must be rejected before the replay
+# boundary. A live and replay run should report the same argument errors.
+cat > "$TMPDIR/p_block_bad.eigs" <<'EOF'
+try:
+    r is exec_capture of ["true", 7]
+catch e:
+    print of ["wrong", e.kind, e.message]
+try:
+    r is exec_capture of ["true", "a\0b"]
+catch e:
+    print of ["nul", e.kind, e.message]
+EOF
+BAD_LIVE=$($EIGS "$TMPDIR/p_block_bad.eigs" 2>/dev/null)
+printf '%s\n' "$VHDR" E > "$TMPDIR/block-bad.tape"
+BAD_REPLAY=$(EIGS_REPLAY="$TMPDIR/block-bad.tape" "$EIGS" "$TMPDIR/p_block_bad.eigs" 2>/dev/null)
+if [ "$BAD_LIVE" = "$BAD_REPLAY" ] \
+   && echo "$BAD_LIVE" | grep -q '^\["wrong", "type_mismatch"' \
+   && echo "$BAD_LIVE" | grep -q '^\["nul", "value"'; then
+    ok "replay-block: malformed argv errors precede the boundary"
+else
+    fail "replay-block malformed argv" "live='$BAD_LIVE' replay='$BAD_REPLAY'"
+fi
+
 # ---- #1464: mktemp is a filesystem replay boundary ----
 # First pin the ordinary lifecycle with the issue's tiny mktemp/print/remove_file
 # shape: a fresh path exists, remove_file succeeds, and the path is gone afterwards.

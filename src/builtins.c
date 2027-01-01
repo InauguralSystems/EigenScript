@@ -121,27 +121,49 @@ const char* val_type_name(ValType t);
 int dict_has(Value *dict, const char *key);
 void dict_remove(Value *dict, const char *key);
 
-/* Keep a line in one hosted stdio call. The freestanding HAL exposes
- * putc, which can carry zeroes even when fputs cannot. */
-static int stdout_bytes(const char *s, size_t len) {
+/* Keep a line in one hosted stdio call. A buffered fwrite can accept every
+ * byte even as it fails to drain the previous buffer. Check the stream's
+ * error indicator too, then consume it so a caught error stays caught. */
+static int stdout_bytes(const char *s, size_t len, int flush) {
 #if EIGENSCRIPT_FREESTANDING
+    /* The HAL exposes putc, which can carry embedded zeroes. */
     for (size_t i = 0; i < len; i++)
-        if (putc(eigs_char_byte(s[i]), stdout) == EOF) return -1;
+        if (putc(eigs_char_byte(s[i]), stdout) == EOF) return errno ? errno : EIO;
+    if (flush && fflush(stdout) == EOF) return errno ? errno : EIO;
     return 0;
 #else
-    return fwrite(s, 1, len, stdout) == len ? 0 : -1;
+    /* Serialize the error check with the operation that can set it. */
+#if defined(_WIN32) && !defined(__CYGWIN__)
+    _lock_file(stdout);
+#else
+    flockfile(stdout);
+#endif
+    errno = 0;
+    int failed = (len && fwrite(s, 1, len, stdout) != len) ||
+                 (flush && fflush(stdout) == EOF) || ferror(stdout);
+    int error = failed ? (errno ? errno : EIO) : 0;
+    if (failed) clearerr(stdout);
+#if defined(_WIN32) && !defined(__CYGWIN__)
+    _unlock_file(stdout);
+#else
+    funlockfile(stdout);
+#endif
+    return error;
 #endif
 }
 
-Value* builtin_print(Value *arg) {
+static Value* stdout_output(Value *arg, int newline, const char *name) {
     char *s = value_to_string(arg);
     size_t len = rendered_len(arg, s);
-    s[len] = '\n';  /* reuse the owned render buffer's trailing sentinel */
-    int failed = stdout_bytes(s, len + 1) < 0 || fflush(stdout) == EOF;
-    int saved_errno = errno;
+    if (newline) s[len++] = '\n';  /* reuse the owned render buffer's trailing sentinel */
+    int error = stdout_bytes(s, len, newline);
     free(s);
-    if (failed) rt_error(EK_IO, 0, "print: stdout write failed: %s", strerror(saved_errno));
+    if (error) rt_error(EK_IO, 0, "%s: stdout write failed: %s", name, strerror(error));
     return make_null();
+}
+
+Value* builtin_print(Value *arg) {
+    return stdout_output(arg, 1, "print");
 }
 
 static Value* stderr_output(Value *arg, int newline, const char *name) {
@@ -172,16 +194,14 @@ Value* builtin_ewrite(Value *arg) {
 
 /* write of value — output without trailing newline */
 Value* builtin_write(Value *arg) {
-    char *s = value_to_string(arg);
-    stdout_bytes(s, rendered_len(arg, s));
-    free(s);
-    return make_null();
+    return stdout_output(arg, 0, "write");
 }
 
 /* flush of null — flush stdout */
 Value* builtin_flush(Value *arg) {
     REQUIRE_NO_ARG(arg, "flush");
-    fflush(stdout);
+    int error = stdout_bytes(NULL, 0, 1);
+    if (error) rt_error(EK_IO, 0, "flush: stdout write failed: %s", strerror(error));
     return make_null();
 }
 
@@ -7506,15 +7526,15 @@ void register_builtins(Env *env) {
     /* @api {"name": "fround", "section": "width-arithmetic-n9-i8_wrapping_add", "signature": "`fround of x`", "summary": "N9: int converts to f64 first; f64 to f32 to f64, returning a float (see [Scalar Math](#scalar-math) for non-finite arguments and result traps).", "args": "`x`", "returns": "num", "example": "print of (fround of 0.5)"} */
     env_set_local_owned(env, "fround", make_builtin(builtin_fround));
 
-    /* @api {"name": "print", "section": "type-system-print", "signature": "`print of value`", "summary": "Output value to stdout with newline", "args": "`value`", "returns": "null", "example": "print of (print of 42)"} */
+    /* @api {"name": "print", "section": "type-system-print", "signature": "`print of value`", "summary": "Write a line to stdout and flush it. Raises `io` on a write or flush failure.", "args": "`value`", "returns": "null", "example": "print of (print of 42)"} */
     env_set_local_owned(env, "print", make_builtin(builtin_print));
     /* @api {"name": "eprint", "section": "type-system-print", "signature": "`eprint of value`", "summary": "Output value to stderr with newline. The rendering, the newline and the `null` result are `print`'s; the line goes to the already-open stderr stream and is flushed, and no pathname is opened (#1636). A failed write raises `io`, `eprint: stderr write failed: <reason>`. Each call is flushed, as `print` flushes stdout, so with `> log 2>&1` alternating `print`/`eprint` lines keep program order; text from `write` stays buffered until the next `print` or `flush of null`, so flush it before an `eprint` that must follow it. Lines from different threads are ordered only by the program's own synchronization. A line written while another thread is inside `try_parse`, `sandbox_run` or a `--json` parse, which suppress only their own front-end diagnostics, still reaches stderr. Like `print`, it is not recorded on the trace tape: replay runs it again. Not available inside `sandbox_run`.", "args": "`value`", "returns": "null", "example": "define example() as:\n    return eprint of \"Invalid input\""} */
     env_set_local_owned(env, "eprint", make_builtin(builtin_eprint));
     /* @api {"name": "ewrite", "section": "type-system-print", "signature": "`ewrite of value`", "summary": "Render as `write` does and flush the existing stderr stream without adding a newline. Returns `null`, raises `io` on failure and runs live during replay.", "args": "`value`", "returns": "null", "example": "define example() as:\n    return ewrite of \"Invalid input\""} */
     env_set_local_owned(env, "ewrite", make_builtin(builtin_ewrite));
-    /* @api {"name": "write", "section": "file-i-o-load_file", "signature": "`write of value`", "summary": "Write to stdout without newline", "args": "`value`", "returns": "null", "example": "print of (write of 42)"} */
+    /* @api {"name": "write", "section": "file-i-o-load_file", "signature": "`write of value`", "summary": "Write to stdout without adding a newline or forcing a flush. Raises `io` on a detected write failure. Use `flush of null` to catch a deferred error in the program. If the CLI first detects it at shutdown, it prints one line on stderr and exits 1 unless the program requested an explicit exit status.", "args": "`value`", "returns": "null", "example": "print of (write of 42)"} */
     env_set_local_owned(env, "write", make_builtin(builtin_write));
-    /* @api {"name": "flush", "section": "file-i-o-load_file", "signature": "`flush of null`", "summary": "Flush stdout", "args": "`null`", "returns": "null", "example": "print of (flush of null)"} */
+    /* @api {"name": "flush", "section": "file-i-o-load_file", "signature": "`flush of null`", "summary": "Flush buffered stdout. Raises `io` if the flush fails.", "args": "`null`", "returns": "null", "example": "print of (flush of null)"} */
     env_set_local_owned(env, "flush", make_builtin(builtin_flush));
     /* @api {"name": "usleep", "section": "time-monotonic_ns", "signature": "`usleep of microseconds`", "summary": "Pause execution. The continuous duration rounds half away from zero; a result outside the C int range raises `value` (Q7 magnitude). Nonpositive durations return immediately.", "args": "`microseconds`", "returns": "null", "example": "print of (usleep of 0)"} */
     env_set_local_owned(env, "usleep", make_builtin(builtin_usleep));

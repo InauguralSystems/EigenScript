@@ -68,6 +68,11 @@ the program's own synchronization (`thread_join`, a channel, a wait as above);
 neither capture nor replay promises a total order across threads that do not
 synchronize.
 
+Failures on stdout also depend on the live destination. A failed
+`write`, `print` or `flush` raises `io` in the call that detects it.
+If the final CLI flush fails, it reports the error to stderr even after
+an explicit exit. A recording failure still takes precedence with status 3.
+
 For partial output, `ewrite of x` renders the same bytes as `write of x` to
 the open stderr stream and flushes it without adding a newline. It returns
 `null`, raises `io` on failure and runs live during replay.
@@ -475,6 +480,10 @@ Notes on the families:
   file's observed size as a `VAL_INT` `N` record and reconstruct the error
   containing both size and active cap. Empty files remain ordinary successful
   empty string/list/buffer records.
+  A read failure after a partial transfer records the same one-string
+  `io` list as an open failure. This includes `md5_file` and stdin errors
+  from `read_line`. A clean stdin EOF is still recorded as `null`.
+  Replay raises the recorded error without consulting live stdin.
   Mutating file builtins return their taped success value or re-raise their
   taped `io` message **before** making any live filesystem call. Mutations whose
   payload is not represented on the tape (including `tensor_save`) are refused
@@ -724,9 +733,8 @@ record and replay to prove the value comes from the tape.
 
 ## Every Failure is a Tape (`--test --trace-on-fail`)
 
-Dynamic typing surfaces errors at runtime; deterministic replay converts that
-weakness into a capability no incumbent ships — every failing test arrives as a
-byte-identical reproducer.
+Record each test as it runs so you can reproduce a failing test with the
+same inputs.
 
 ```
 $ eigenscript --test --trace-on-fail tests/
@@ -750,7 +758,12 @@ forward/back over its L records, reconstruct bindings from its A records,
 and watch each binding's observer-trajectory label at any point.
 
 Under `--json`, each result carries a `"tape"` field for CI to archive as an
-artifact; the human form prints the replay line.
+artifact. The human form prints the replay line.
+
+If a test writes more than 10 MiB to stdout, the runner stops it, discards
+the unfinished tape and continues with the next file. A capture failure
+reports the reason, sets `exit_code` to -1 and includes `capture_error` in
+the JSON result. With `--trace-on-fail` the tape field is empty in this case.
 
 **Same-version enforcement.** A tape is a reproducer for the EigenScript
 version that recorded it, and since #411 the runtime enforces that

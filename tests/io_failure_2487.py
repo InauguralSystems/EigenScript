@@ -1,4 +1,4 @@
-"""One isolated write, flush or close failure in the store and trace tests."""
+"""One isolated short read or I/O failure on a selected file."""
 import functools
 import os
 from pathlib import Path

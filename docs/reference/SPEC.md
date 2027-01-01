@@ -4116,6 +4116,7 @@ the numbers agree element for element with the equivalent list.
 See [tensor file limits](BUILTINS.md#persistence) for the row and memory caps that apply to both `tensor_save` and `tensor_load`.
 The per-thread tensor writers `stream_open`, `stream_write` and `stream_close` raise `io` with the path and system reason on file errors, and a failed write is reported again until the stream closes.
 In the CLI, exceeding the process file size limit raises `io` on a file write or flush. This includes `write_text`, `write_bytes` and closing a buffered stream. A partial file can remain.
+`write` buffers stdout. `write`, `print` and `flush` raise `io` if they detect an output failure. A failure first detected at the CLI's final flush produces one diagnostic on stderr and status 1. An explicit `exit of N` keeps status N.
 
 `sgd_update`, `sgd_update_rows` and `sgd_update_cols` update parameters in
 place. Only selected cells with a corresponding gradient enter the
@@ -4131,6 +4132,12 @@ For error behaviour, see [`tensor_load`](BUILTINS.md#errors-tensor_load), [`sgd_
 model: a missing or unreadable path, or a directory in place of a file, raises
 a catchable `io` error whose message contains the path and the operating-system
 reason. An empty file is successful and returns the reader's empty value.
+If a read fails after returning some bytes, these readers and `md5_file`
+raise `io` and discard the partial result. A file that shrinks during the
+read can still end cleanly. In that case the readers use the bytes read.
+`read_line` also raises `io` on stdin errors, including failures partway
+through a line. It returns a final unterminated line before returning
+`null` at clean EOF.
 When a named path is an unseekable stream (such as `/dev/stdin`, a pipe, or a
 FIFO), these readers consume it in chunks through EOF. Their file-size caps
 also bound streams; the read stops at cap+1 bytes and raises `io` rather than

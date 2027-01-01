@@ -1094,6 +1094,18 @@ int file_io_replay(const char *fn, Value **out) {
     return 1;
 }
 
+/* A size hint can exceed the bytes still available. A short read at EOF
+ * succeeds, but no prefix is a result if stdio also reported an error.
+ * Save the read error before closing the stream. */
+static int reader_read_and_close(FILE *f, void *buf, size_t size, size_t *got) {
+    errno = 0;
+    *got = fread(buf, 1, size, f);
+    int err = errno;
+    int failed = ferror(f);
+    fclose(f);
+    return failed ? (err ? err : EIO) : 0;
+}
+
 /* A negative length selects read_stream_bounded. Return an errno on failure. */
 static int reader_size_hint(FILE *f, long *len) {
     struct stat st;
@@ -1127,6 +1139,27 @@ static int reader_size_hint(FILE *f, long *len) {
 #define READ_BYTES_BUF_DEFAULT_CAP (10LL * 1024 * 1024)
 #define READ_BYTES_BUF_HARD_CAP    (512LL * 1024 * 1024)
 
+/* File readers and captured stdout share the same N5 byte limit. */
+static const char *parse_max_bytes(const char *fn, Value *args, int index,
+                                   long long *cap) {
+    EIGS_VIEW(mv_view);
+    Value *mv = list_get_view(args, index, &mv_view);
+    if (!mv || !val_is_number(mv)) {
+        return "max_bytes to be a number";
+    }
+    int64_t exact = eigs_int_arg(mv, fn);
+    if (g_has_error) return NULL;
+    if (exact < 1) return "max_bytes to be a positive number";
+    if (exact > READ_BYTES_BUF_HARD_CAP) {
+        rt_error(EK_VALUE, 0,
+                 "%s: max_bytes must be an exact integer in 1..%lld (got %lld)",
+                 fn, READ_BYTES_BUF_HARD_CAP, (long long)exact);
+        return NULL;
+    }
+    *cap = (long long)exact;
+    return "";
+}
+
 /* Parse the cap before the tape boundary so live and replay calls use the
  * same policy. A nonempty result describes the expected argument for the
  * reader's type error. NULL means the parser already raised. */
@@ -1142,21 +1175,8 @@ static const char *reader_cap_parse(const char *fn, Value *arg, Value **path,
         }
         *path = list_get_ref(arg, 0);
         if (arg->data.list.count >= 2) {
-            EIGS_VIEW(mv_view);
-            Value *mv = list_get_view(arg, 1, &mv_view);
-            if (!mv || !val_is_number(mv)) {
-                return "max_bytes to be a number";
-            }
-            int64_t exact = eigs_int_arg(mv, fn);
-            if (g_has_error) return NULL;
-            if (exact < 1) return "max_bytes to be a positive number";
-            if (exact > READ_BYTES_BUF_HARD_CAP) {
-                rt_error(EK_VALUE, 0,
-                         "%s: max_bytes must be an exact integer in 1..%lld (got %lld)",
-                         fn, READ_BYTES_BUF_HARD_CAP, (long long)exact);
-                return NULL;
-            }
-            *cap = (long long)exact;
+            const char *guard = parse_max_bytes(fn, arg, 1, cap);
+            if (!guard || *guard) return guard;
         }
     }
     if (!*path || (*path)->type != VAL_STR) {
@@ -1298,8 +1318,12 @@ Value* builtin_read_bytes(Value *arg) {
     }
     unsigned char *buf = xmalloc(len);
     if (!buf) { fclose(f); TRACE_NONDET_RECORD("read_bytes", make_null()); }
-    size_t nread = fread(buf, 1, len, f);
-    fclose(f);
+    size_t nread;
+    err = reader_read_and_close(f, buf, EIGS_NARROW(size_t, len), &nread);
+    if (err) {
+        free(buf);
+        return file_io_error("read_bytes", path->data.str, err);
+    }
     return finish_byte_list(buf, nread);
 }
 
@@ -1401,8 +1425,12 @@ Value* builtin_read_bytes_buf(Value *arg) {
     }
     unsigned char *buf = xmalloc(len);
     if (!buf) { fclose(f); TRACE_NONDET_RECORD("read_bytes_buf", make_null()); }
-    size_t nread = fread(buf, 1, len, f);
-    fclose(f);
+    size_t nread;
+    err = reader_read_and_close(f, buf, EIGS_NARROW(size_t, len), &nread);
+    if (err) {
+        free(buf);
+        return file_io_error("read_bytes_buf", path->data.str, err);
+    }
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
     v->data.buffer.owner = value_owner();
@@ -1474,8 +1502,12 @@ Value* builtin_read_text(Value *arg) {
     size_t size = EIGS_NARROW(size_t, len);
     (void)sandbox_charge(size + 1);
     char *buf = xmalloc(size + 1);
-    size_t read = fread(buf, 1, size, f);
-    fclose(f);
+    size_t read;
+    err = reader_read_and_close(f, buf, size, &read);
+    if (err) {
+        free(buf);
+        return file_io_error("read_text", path->data.str, err);
+    }
     buf[read] = '\0';
     if (read < size) buf = xrealloc(buf, read + 1);
     Value *result = make_str_owned_len(buf, read);
@@ -1494,10 +1526,20 @@ Value* builtin_read_text(Value *arg) {
  * recorded lines are served and no live stdin read runs. */
 Value* builtin_read_line(Value *arg) {
     REQUIRE_NO_ARG(arg, "read_line");
-    TRACE_NONDET_TAKE("read_line");
+    Value *replayed = NULL;
+    if (file_io_replay("read_line", &replayed)) return replayed;
     char *line = NULL;
     size_t cap = 0;
+    errno = 0;
     ssize_t n = getline(&line, &cap, stdin);
+    int err = errno;
+    /* A nonblocking stdin can deliver a prefix and set the error indicator
+     * in the same call. Never publish that prefix as a complete line. */
+    if (ferror(stdin) || (n < 0 && !feof(stdin))) {
+        clearerr(stdin);
+        free(line);
+        return file_io_error("read_line", "stdin", err ? err : EIO);
+    }
     if (n < 0) {
         free(line);
         TRACE_NONDET_RECORD("read_line", make_null());
@@ -1543,23 +1585,50 @@ Value* builtin_write_text(Value *arg) {
 }
 
 /* ==== BUILTIN: exec_capture ==== */
-/* exec_capture of ["cmd", "arg1", ...]               → [exit_code, stdout_text]
- * exec_capture of [["cmd", "arg1", ...], timeout_sec] → same, with timeout
- *
- * Runs a subprocess with fork/exec, captures stdout. No shell.
- * Child stdin is /dev/null. 10 MB output cap.
- *
- * Timeout form: pass a 2-element list where the first element is the
- * command list and the second is the timeout in seconds.
- * On timeout the child is killed and the return is [-2, partial_stdout].
- *
- * Always returns a 2-item list. Returns [-1, ""] on failure. */
-
-static Value* exec_capture_result(int code, const char *text, size_t len) {
+/* A flat list is argv. The nested form adds seconds (null for no
+ * deadline when setting a cap) and an optional stdout byte limit. */
+static Value* exec_capture_result(int code, char *output, size_t len) {
     Value *result = make_list(2);
     list_append_owned(result, make_int(code));
-    list_append_owned(result, make_str_len(text, len));
+    list_append_owned(result, output ? make_str_owned_len(output, len) : make_str(""));
     return result;
+}
+
+static int capture_remaining_ms(const struct timespec *deadline) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    int64_t ms = (deadline->tv_sec - now.tv_sec) * 1000LL
+                 + (deadline->tv_nsec - now.tv_nsec) / 1000000;
+    if (ms <= 0) return 0;
+    return ms > INT_MAX ? INT_MAX : EIGS_NARROW(int, ms);
+}
+
+/* The pipe can close before the command exits. The same deadline
+ * covers both reads and waiting for that child. Always reap on refusal. */
+static int capture_finish(pid_t pid, int stop, const struct timespec *deadline) {
+    int status, timed_out = 0;
+    for (;;) {
+        if (stop) {
+            kill(pid, SIGKILL);
+            deadline = NULL;
+            stop = 0;
+        }
+        pid_t done = waitpid(pid, &status, deadline ? WNOHANG : 0);
+        if (done == pid) {
+            if (timed_out) return -2;
+            return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+        }
+        if (done < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        /* A zero result is possible only on the timed WNOHANG path. */
+        if (!capture_remaining_ms(deadline)) {
+            stop = timed_out = 1;
+        } else {
+            poll(NULL, 0, 1);
+        }
+    }
 }
 
 Value* builtin_exec_capture(Value *arg) {
@@ -1573,48 +1642,69 @@ Value* builtin_exec_capture(Value *arg) {
      * every EIGS_STRICT state. */
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 1,
               "exec_capture", "[command, ...] or [[command, ...], timeout]",
-              exec_capture_result(-1, "", 0));
+              exec_capture_result(-1, NULL, 0));
     /* replay refuses the exec; the refusal belongs to the replay
      * layer and [-1, ""] is exec_capture's documented "did not run". #1072:
      * after the argument guard, so a wrong-typed call errs the same way in
      * both modes. */
 
-    /* Detect timeout form: [["cmd", ...], timeout_num] */
     int64_t timeout_ms = -1;
+    long long max_bytes = READ_BYTES_BUF_DEFAULT_CAP;
     Value *cmd_list = arg;
-    if (arg->data.list.count == 2
-        && list_elem_type(arg, 0) == VAL_LIST
-        && (list_elem_type(arg, 1) == VAL_FLOAT || list_elem_type(arg, 1) == VAL_INT)) {
+    if (arg->data.list.count >= 2 && list_elem_type(arg, 0) == VAL_LIST) {
+        /* This bound applies only to the alternate outer shape; a plain
+         * command list may contain any number of argv strings. */
+        ARG_GUARD(arg->data.list.count > 3,
+                  "exec_capture", "at most three command options", make_null());
         cmd_list = list_get_ref(arg, 0);
-        double seconds = eigs_list_float(arg, 1, "exec_capture");
-        if (g_has_error) return make_null();
-        /* The receiving API is poll(2), whose timeout is C int milliseconds.
-         * Own the scaled temporary until the borrowing magnitude reader has
-         * finished, including on its raise path. */
-        Value *milliseconds = make_float(seconds * 1000.0);
-        int ok = eigs_magnitude_arg(milliseconds, INT_MIN, INT_MAX, &timeout_ms,
-                                    "exec_capture");
-        val_decref(milliseconds);
-        if (!ok || g_has_error) return make_null();
+        if (arg->data.list.count == 3) {
+            const char *guard = parse_max_bytes("exec_capture", arg, 2, &max_bytes);
+            if (!guard) return make_null();
+            ARG_GUARD(*guard, "exec_capture", guard, make_null());
+        }
+        if (arg->data.list.count != 3 || list_elem_type(arg, 1) != VAL_NULL) {
+            ARG_GUARD(list_elem_type(arg, 1) != VAL_FLOAT && list_elem_type(arg, 1) != VAL_INT,
+                      "exec_capture", "a numeric timeout", make_null());
+            double seconds = eigs_list_float(arg, 1, "exec_capture");
+            if (g_has_error) return make_null();
+            /* The receiving API is poll(2), whose timeout is C int milliseconds.
+             * Own the scaled temporary until the borrowing magnitude reader has
+             * finished, including on its raise path. */
+            Value *milliseconds = make_float(seconds * 1000.0);
+            int ok = eigs_magnitude_arg(milliseconds, INT_MIN, INT_MAX, &timeout_ms,
+                                        "exec_capture");
+            val_decref(milliseconds);
+            if (!ok || g_has_error) return make_null();
+        }
     }
-    if (replay_blocks("exec_capture", "subprocess/concurrency")) return exec_capture_result(-1, "", 0);
     ARG_GUARD(cmd_list->data.list.count < 1,
-              "exec_capture", "a non-empty command list", exec_capture_result(-1, "", 0));
+              "exec_capture", "a non-empty command list", exec_capture_result(-1, NULL, 0));
 
     int total = cmd_list->data.list.count;
     if (reject_nul_args(cmd_list, 0, total, "exec_capture")) return make_null();
+
+    /* Validate every argv element before the replay boundary. A malformed
+     * live call must raise the same argument error under replay, rather than
+     * being hidden by the generic subprocess refusal. */
+    for (int i = 0; i < total; i++) {
+        if (list_elem_type(cmd_list, i) != VAL_STR) {
+            ARG_GUARD(1, "exec_capture", "a list of strings",
+                      exec_capture_result(-1, NULL, 0));
+        }
+    }
+    if (replay_blocks("exec_capture", "subprocess/concurrency")) return exec_capture_result(-1, NULL, 0);
 
     /* Build argv array */
     char **argv = xmalloc_array(EIGS_NARROW(size_t, total) + 1, sizeof(char*));
     /* the allocation failed, so no command was run — a resource
      * outcome, not an argument the caller got wrong. */
-    if (!argv) return exec_capture_result(-1, "", 0);
+    if (!argv) return exec_capture_result(-1, NULL, 0);
     for (int i = 0; i < total; i++) {
         EIGS_VIEW(v_view);
         Value *v = list_get_view(cmd_list, i, &v_view);
         if (!v || v->type != VAL_STR) {
             free(argv);
-            ARG_GUARD(1, "exec_capture", "a list of strings", exec_capture_result(-1, "", 0));
+            ARG_GUARD(1, "exec_capture", "a list of strings", exec_capture_result(-1, NULL, 0));
         }
         argv[i] = v->data.str;
     }
@@ -1623,12 +1713,11 @@ Value* builtin_exec_capture(Value *arg) {
     /* Create pipe for stdout capture. FD_CLOEXEC on both ends so the pipe
      * doesn't leak into siblings of subsequent exec_capture / proc_spawn
      * children — see issue #149. The child reroutes the write end into
-     * stdout via dup2, which clears FD_CLOEXEC on the destination, so the
-     * child's stdout still survives execvp. */
+     * stdout, clearing FD_CLOEXEC so stdout survives execvp. */
     int pipefd[2];
     /* pipe() failed (fd exhaustion), so the child was never
      * started — resource state, not a bad argument. */
-    if (pipe(pipefd) != 0) { free(argv); return exec_capture_result(-1, "", 0); }
+    if (pipe(pipefd) != 0) { free(argv); return exec_capture_result(-1, NULL, 0); }
     (void)fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
     (void)fcntl(pipefd[1], F_SETFD, FD_CLOEXEC);
 
@@ -1637,7 +1726,7 @@ Value* builtin_exec_capture(Value *arg) {
         close(pipefd[0]); close(pipefd[1]);
         free(argv);
         /* fork() failed, so nothing ran. Resource state. */
-        return exec_capture_result(-1, "", 0);
+        return exec_capture_result(-1, NULL, 0);
     }
 
     if (pid == 0) {
@@ -1653,10 +1742,21 @@ Value* builtin_exec_capture(Value *arg) {
         if (signal(SIGXFSZ, SIG_DFL) == SIG_ERR) _exit(127);
 #endif
         close(pipefd[0]);
-        dup2(pipefd[1], STDOUT_FILENO);
-        close(pipefd[1]);
+        /* Hosts can start us with stdin and/or stdout closed. A pipe
+         * endpoint can then be fd 1 already. dup2(1, 1) is a no-op,
+         * including for FD_CLOEXEC. */
+        if (pipefd[1] == STDOUT_FILENO) {
+            if (fcntl(STDOUT_FILENO, F_SETFD, 0) < 0) _exit(127);
+        } else {
+            if (dup2(pipefd[1], STDOUT_FILENO) < 0) _exit(127);
+            close(pipefd[1]);
+        }
         int devnull = open("/dev/null", O_RDONLY);
-        if (devnull >= 0) { dup2(devnull, STDIN_FILENO); close(devnull); }
+        if (devnull < 0) _exit(127);
+        if (devnull != STDIN_FILENO) {
+            if (dup2(devnull, STDIN_FILENO) < 0) _exit(127);
+            close(devnull);
+        }
         execvp(argv[0], argv);
         _exit(127); /* exec failed */
     }
@@ -1678,66 +1778,67 @@ Value* builtin_exec_capture(Value *arg) {
         }
     }
 
-    size_t cap = 4096, len = 0;
-    char *buf = xmalloc(cap + 1);
-    if (!buf) {
-        close(pipefd[0]);
-        kill(pid, SIGKILL);
-        waitpid(pid, NULL, 0);
-        /* the output buffer could not be allocated, so the child
-     * was killed and there is no capture to report. Resource state. */
-        return exec_capture_result(-1, "", 0);
-    }
-
-    int timed_out = 0;
-
-    /* Read loop with optional timeout via poll() */
-    for (;;) {
-        int poll_ms = -1; /* infinite */
-        if (has_timeout) {
-            struct timespec now;
-            clock_gettime(CLOCK_MONOTONIC, &now);
-            long remaining_ms = (deadline.tv_sec - now.tv_sec) * 1000
-                              + (deadline.tv_nsec - now.tv_nsec) / 1000000;
-            if (remaining_ms <= 0) { timed_out = 1; break; }
-            poll_ms = EIGS_NARROW(int, remaining_ms);
-        }
-
+    /* Read one byte beyond the limit to distinguish a complete result
+     * from a truncated prefix. That byte also provides the terminator
+     * on success. Only grow when a byte actually needs more space. */
+    const size_t limit = EIGS_NARROW(size_t, max_bytes);
+    size_t cap = limit < 4096 ? limit : 4096, len = 0;
+    char *buf = eigs_try_resize(NULL, cap + 1);
+    int timed_out = 0, read_error = 0, refused = !buf;
+    while (!refused) {
+        int poll_ms = has_timeout ? capture_remaining_ms(&deadline) : -1;
+        if (!poll_ms) { timed_out = 1; break; }
         struct pollfd pfd = { .fd = pipefd[0], .events = POLLIN };
         int pr = poll(&pfd, 1, poll_ms);
-        if (pr == 0) { timed_out = 1; break; }       /* timeout */
-        if (pr < 0) { if (errno == EINTR) continue; break; } /* error */
-
-        ssize_t n = read(pipefd[0], buf + len, cap - len);
-        if (n <= 0) break; /* EOF or error */
-        len += n;
-        if (len >= cap) {
-            if (cap >= 10 * 1024 * 1024) break;
-            size_t newcap = cap * 2;
-            if (newcap > 10 * 1024 * 1024) newcap = 10 * 1024 * 1024;
-            char *newbuf = xrealloc(buf, newcap + 1);
-            if (!newbuf) break;
-            buf = newbuf;
-            cap = newcap;
+        if (pr == 0) { timed_out = 1; break; }
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            read_error = errno;
+            break;
+        }
+        ssize_t n = read(pipefd[0], buf + len, cap + 1 - len);
+        if (n == 0) break;
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            read_error = errno;
+            break;
+        }
+        len += EIGS_NARROW(size_t, n);
+        if (len > limit) break;
+        if (len > cap) {
+            size_t next = cap * 2 < limit ? cap * 2 : limit;
+            char *grown = vm_heap_charge(next - cap) ? eigs_try_resize(buf, next + 1) : NULL;
+            if (!grown) { refused = 1; break; }
+            buf = grown;
+            cap = next;
         }
     }
     close(pipefd[0]);
-    buf[len] = '\0';
-
-    int exit_code;
-    if (timed_out) {
-        kill(pid, SIGKILL);
-        waitpid(pid, NULL, 0);
-        exit_code = -2;
-    } else {
-        int status = 0;
-        waitpid(pid, &status, 0);
-        exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    int stop = timed_out || refused || read_error || len > limit;
+    int code = capture_finish(pid, stop, has_timeout ? &deadline : NULL);
+    if (refused || read_error || len > limit) {
+        free(buf);
+        if (refused) {
+            if (!g_has_error) rt_error(EK_LIMIT, 0, "exec_capture: output allocation failed");
+        } else if (read_error) {
+            rt_error(EK_IO, 0, "exec_capture: reading stdout: %s", strerror(read_error));
+        } else {
+            rt_error(EK_IO, 0,
+                     "exec_capture: stdout exceeds the %lld-byte cap, "
+                     "pass [[command, ...], seconds, max_bytes] up to %lld bytes",
+                     max_bytes, READ_BYTES_BUF_HARD_CAP);
+        }
+        return make_null();
     }
 
-    Value *result = exec_capture_result(exit_code, buf, len);
-    free(buf);
-    return result;
+    /* Transfer the capture instead of making a second copy of up to
+     * 512 MiB. Shrinking is optional, including after a timeout. */
+    if (len < cap) {
+        char *smaller = eigs_try_resize(buf, len + 1);
+        if (smaller) buf = smaller;
+    }
+    buf[len] = '\0';
+    return exec_capture_result(timed_out ? -2 : code, buf, len);
 }
 
 /* ==== BUILTIN: random_hex ==== */
@@ -1888,19 +1989,19 @@ void register_host_builtins(Env *env) {
     env_set_local_owned(env, "file_sync", make_builtin(builtin_file_sync));
     /* @api {"name": "dir_sync", "section": "buffers-byte_buffer", "signature": "`dir_sync of path`", "summary": "Flush directory-entry changes with `fsync(2)`. A missing path or non-directory raises `io`. Trace-recorded; replay returns the recorded result without opening or syncing the path.", "args": "`path`", "returns": "boolean", "example": "define example(path) as:\n    return dir_sync of path"} */
     env_set_local_owned(env, "dir_sync", make_builtin(builtin_dir_sync));
-    /* @api {"name": "read_bytes", "section": "file-i-o-load_file", "signature": "`read_bytes of path` / `read_bytes of [path, max_bytes]`", "summary": "Read a file's or stream's raw bytes as a list of integers 0–255. The default cap is 10 MiB; `max_bytes` raises it up to the shared 512 MiB hard ceiling. Unseekable streams are read in chunks to EOF. Missing, unreadable, directory, and over-cap paths raise `io`; over-cap errors name the size, active cap, and `[path, max_bytes]` escape. An empty input returns `[]`. Trace-recorded, so replay is deterministic. The cap follows N5: integral floats convert; fractions raise `value`. Returned byte values are ints (N1/Q1).", "args": "`path`", "returns": "list", "example": "define example(path) as:\n    return read_bytes of path"} */
+    /* @api {"name": "read_bytes", "section": "file-i-o-load_file", "signature": "`read_bytes of path` / `read_bytes of [path, max_bytes]`", "summary": "Read a file's or stream's raw bytes as a list of integers 0–255. The default cap is 10 MiB; `max_bytes` raises it up to the shared 512 MiB hard ceiling. Unseekable streams are read in chunks to EOF. Missing, unreadable, directory, and over-cap paths raise `io`; over-cap errors name the size, active cap, and `[path, max_bytes]` escape. An empty input returns `[]`. Trace-recorded, so replay is deterministic. The cap follows N5: integral floats convert; fractions raise `value`. Returned byte values are ints (N1/Q1). A failed read raises `io` and discards any bytes read before the error.", "args": "`path`", "returns": "list", "example": "define example(path) as:\n    return read_bytes of path"} */
     env_set_local_owned(env, "read_bytes", make_builtin(builtin_read_bytes));
-    /* @api {"name": "read_bytes_buf", "section": "buffers-byte_buffer", "signature": "`read_bytes_buf of path` / `read_bytes_buf of [path, max_bytes]`", "summary": "Read binary file as a buffer. The default cap is 10 MiB; `max_bytes` raises it up to the shared 512 MiB hard ceiling. An over-cap `io` error names the size, active cap, and `[path, max_bytes]` escape. (A buffer stores one double per byte, so the ceiling bounds worst-case amplification.) Missing, unreadable, and directory paths raise `io` with the path and OS reason; an empty file returns an empty buffer. The cap follows N5: integral floats convert; fractions raise `value`. Byte data remains float buffer storage (Q2).", "args": "`path`", "returns": "buffer", "example": "define example(path) as:\n    return read_bytes_buf of path"} */
+    /* @api {"name": "read_bytes_buf", "section": "buffers-byte_buffer", "signature": "`read_bytes_buf of path` / `read_bytes_buf of [path, max_bytes]`", "summary": "Read binary file as a buffer. The default cap is 10 MiB; `max_bytes` raises it up to the shared 512 MiB hard ceiling. An over-cap `io` error names the size, active cap, and `[path, max_bytes]` escape. (A buffer stores one double per byte, so the ceiling bounds worst-case amplification.) Missing, unreadable, and directory paths raise `io` with the path and OS reason; an empty file returns an empty buffer. The cap follows N5: integral floats convert; fractions raise `value`. Byte data remains float buffer storage (Q2). A failed read raises `io` and discards any bytes read before the error.", "args": "`path`", "returns": "buffer", "example": "define example(path) as:\n    return read_bytes_buf of path"} */
     env_set_local_owned(env, "read_bytes_buf", make_builtin(builtin_read_bytes_buf));
-    /* @api {"name": "read_text", "section": "file-i-o-load_file", "signature": "`read_text of path` / `read_text of [path, max_bytes]`", "summary": "Read file or stream contents as a string. The default cap is 10 MiB; `max_bytes` raises it up to the shared 512 MiB hard ceiling. Unseekable streams (including `/dev/stdin`, pipes, and FIFOs) are read in chunks to EOF. Missing, unreadable, directory, and over-cap paths raise `io`; over-cap errors name the size, active cap, and `[path, max_bytes]` escape. An empty input returns `\"\"`. The cap follows N5: integral floats convert; fractions raise `value`.", "args": "`path`", "returns": "string", "example": "define example(path) as:\n    return read_text of path"} */
+    /* @api {"name": "read_text", "section": "file-i-o-load_file", "signature": "`read_text of path` / `read_text of [path, max_bytes]`", "summary": "Read file or stream contents as a string. The default cap is 10 MiB; `max_bytes` raises it up to the shared 512 MiB hard ceiling. Unseekable streams (including `/dev/stdin`, pipes, and FIFOs) are read in chunks to EOF. Missing, unreadable, directory, and over-cap paths raise `io`; over-cap errors name the size, active cap, and `[path, max_bytes]` escape. An empty input returns `\"\"`. The cap follows N5: integral floats convert; fractions raise `value`. A failed read raises `io` and discards any bytes read before the error.", "args": "`path`", "returns": "string", "example": "define example(path) as:\n    return read_text of path"} */
     env_set_local_owned(env, "read_text", make_builtin(builtin_read_text));
-    /* @api {"name": "read_line", "section": "file-i-o-load_file", "signature": "`read_line of null`", "summary": "Blocking byte-exact line read from **stdin**: the returned string includes its line terminator (`\\n`, with a preceding `\\r` preserved), or `null` at EOF. Thus a terminated final line differs from an unterminated one, and an empty line is `\"\\n\"`. Pipes and redirected regular files have identical semantics. Trace-recorded, so replay is deterministic", "args": "`null`", "returns": "string or null", "example": "define example() as:\n    return read_line of null"} */
+    /* @api {"name": "read_line", "section": "file-i-o-load_file", "signature": "`read_line of null`", "summary": "Blocking byte-exact line read from **stdin**: the returned string includes its line terminator (`\\n`, with a preceding `\\r` preserved), or `null` at EOF. Thus a terminated final line differs from an unterminated one, and an empty line is `\"\\n\"`. Pipes and redirected regular files have identical semantics. Trace-recorded, so replay is deterministic. A stdin error raises `io`, even partway through a line.", "args": "`null`", "returns": "string or null", "example": "define example() as:\n    return read_line of null"} */
     env_set_local_owned(env, "read_line", make_builtin(builtin_read_line));
     /* @api {"name": "write_text", "section": "file-i-o-load_file", "signature": "`write_text of [\"path\", text]`", "summary": "Write string to file (`true` on success); I/O failure raises `io` with the path and OS reason. Trace-recorded result. It opens the path for writing and truncates it, whatever kind of file it names: `write_text of [\"/dev/stderr\", s]` empties a log that stdout shares through `2>&1`. Use `eprint` for stderr.", "args": "`[\"path\", text]`", "returns": "boolean", "example": "define example(path) as:\n    return write_text of [path, \"Hello\"]"} */
     env_set_local_owned(env, "write_text", make_builtin(builtin_write_text));
     /* @api {"name": "write_bytes", "section": "buffers-byte_buffer", "signature": "`write_bytes of [path, <list\\|buffer\\|byte_buffer> {, append}]`", "summary": "Write raw bytes to a file. Binary-clean (NUL written verbatim, as in `write_text`). `append` (default 0): 0 truncates, nonzero appends. Returns bytes written; I/O failure raises `io` with the path and OS reason. Trace-recorded result. Every byte follows N5 then 0..255; fractions and out-of-range bytes raise `value` before I/O or replay. The written count is an int.", "args": "`[path, <list\\|buffer\\|byte_buffer> {, append}]`", "returns": "number", "example": "define example(path) as:\n    return write_bytes of [path, [65, 66]]"} */
     env_set_local_owned(env, "write_bytes", make_builtin(builtin_write_bytes));
-    /* @api {"name": "exec_capture", "section": "file-i-o-load_file", "signature": "`exec_capture of [\"cmd\", \"arg1\", ...]`", "summary": "Run subprocess, return [exit_code, stdout_text]. No shell (direct exec). Child stdin is /dev/null. Returns [-1, \"\"] on failure, [-2, partial] on timeout. 10 MB output cap. Timeout form: `exec_capture of [[\"cmd\", ...], seconds]`. Exit statuses are ints. Seconds convert to milliseconds rounded half away from zero; an interval outside the poll API C int range raises `value` before starting the child (Q7 magnitude).", "args": "`[\"cmd\", \"arg1\", ...]`", "returns": "dictionary", "example": "define example() as:\n    return exec_capture of [\"echo\", \"hello\"]"} */
+    /* @api {"name": "exec_capture", "section": "file-i-o-load_file", "signature": "`exec_capture of [\"cmd\", \"arg1\", ...]`", "summary": "Run a command directly with stdin from /dev/null. The result is a list `[exit_code, stdout_text]`. An exec failure such as a missing program gives `[127, \"\"]`. Failure to start a child gives `[-1, \"\"]`. A signal gives `-1` with any captured output. Use `exec_capture of [[cmd, ...], seconds]` for a timeout (`[-2, partial_stdout]`). Seconds convert to milliseconds rounded half away from zero. An interval outside C int range raises `value` before launch (Q7 magnitude). Exactly 10 MiB of stdout is allowed by default. One byte more kills and reaps the child and raises `io` naming the cap. Set `exec_capture of [[cmd, ...], seconds, max_bytes]` for an exact integer limit from 1 to 536870912 bytes (512 MiB, N5). In this form `null` for seconds means no deadline.", "args": "`[\"cmd\", \"arg1\", ...]`", "returns": "list", "example": "define example() as:\n    return exec_capture of [\"echo\", \"hello\"]"} */
     env_set_local_owned(env, "exec_capture", make_builtin(builtin_exec_capture));
     /* @api {"name": "random_hex", "section": "file-i-o-load_file", "signature": "`random_hex of n`", "summary": "Generate n random hex characters from /dev/urandom (`\"\"` for `n <= 0` or `n > 256`). The count follows N5, then the C int range: integral floats convert; fractions raise `value` before replay or randomness.", "args": "`n`", "returns": "str", "example": "print of (random_hex of 4)"} */
     env_set_local_owned(env, "random_hex", make_builtin(builtin_random_hex));

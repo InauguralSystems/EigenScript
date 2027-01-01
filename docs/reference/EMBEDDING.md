@@ -969,9 +969,10 @@ CLI installs no handler either; it runs under the disposition it inherited.
   with `CURLOPT_NOSIGNAL` set, so libcurl does not change the disposition
   either; SIGPIPE on those connections, and on the database extension's
   libpq connection (`src/ext_db.c`), is handled by that library.
-- **`print`** goes through stdio like any other write to stdout. When the host
-  ignores or handles SIGPIPE, a failed write raises an `io` error,
-  `print: stdout write failed: <reason>`. Under the default disposition the
+- **`print`, `write` and `flush`** use stdio on stdout. When the host
+  ignores or handles SIGPIPE, the call detecting a failure raises `io`
+  with its name and the system reason. Buffered `write` output can first
+  fail when flushed. Under the default disposition the
   write delivers SIGPIPE and the process ends, as a C program writing to a
   closed pipe does.
 - **`eprint`** (#1636) flushes stdio's stderr buffer, then writes its line and
