@@ -102,7 +102,13 @@ not worked around silently. (See CLAUDE.md.)
 
 ## 9. It runs on a small machine
 
-EigenScript, its toolchain and its suites must build and run on the reference dev box: 2 cores, 4 GB RAM. A
-feature, default or test that only works on a bigger machine is a defect, not a hardware excuse. Heavy jobs may
-run elsewhere (CI, cloud), but nothing may *require* more than the box to use the language. (2026-10-07)
+Keep EigenScript usable on modest hardware. State the workload and the
+resource budget a feature, tool or test requires. Preserve the limits
+that reproduce a bug or define a supported target. A development machine's
+capacity does not set a minimum for users. (owner, 2026-12-29)
+
+Compare runs of the same workload under the same conditions. Record
+peak memory and check for leaks, growth across repeated runs and swapping.
+If a runner stops a test early, report which limit it hit and what remains
+unverified. Run heavy checks on a machine that can exercise the full budget.
 

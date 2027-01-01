@@ -908,13 +908,13 @@ The server and PostgreSQL suite steps instead load
 the HTTP memory gate in [45c/47]. Sanitizer builds skip that gate because
 the allocator changes the memory readings.
 
-**Measure them on the CI runner.** The first table was measured on the
-worst-case target (2-core Celeron N3350, 4 GB, ASUS X540NA) and did not
-transfer: per-section ratios reach 35× in *both* directions (`[0a]` 0.75 s
-local → 26.12 CI; `[126]` 0.97 → 28.61; `[88]` 1.56 → 30.24; but `[124]`
-94.87 → 13.30 and `[99o]` 21.79 → 2.41), and shards predicted at
-590/590/590 s actually took 411/249/196. A local run can bootstrap the very
-first split; the weights table itself comes from CI.
+**Measure section weights on the CI runner.** The first estimates came
+from a 2-core Celeron N3350 (4 GB, ASUS X540NA). On CI, `[0a]` took about
+35× as long (0.75 s locally, 26.12 s on CI). Sections `[126]` and `[88]`
+also slowed down (0.97 → 28.61 s and 1.56 → 30.24 s). Other sections ran
+faster, including `[124]` (94.87 → 13.30 s) and `[99o]` (21.79 → 2.41 s).
+Three shards predicted to take 590 s each took 411, 249 and 196 s.
+Use local timings for an initial split and CI timings for the weights table.
 
 Refresh the default table from the sanitizer shard logs of a green run.
 
