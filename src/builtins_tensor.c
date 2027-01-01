@@ -918,6 +918,14 @@ Value* builtin_tensor_log10(Value *arg) { return tensor_unary(arg, op_log10, "lo
 /* ==== BUILTIN: negative ==== */
 Value* builtin_tensor_negative(Value *arg) { return tensor_unary(arg, op_neg, "negative", 0); }
 
+/* Check the product in 64 bits before allocating output for either path.
+ * Keep the dimensions in the error even for the checked buffer allocator. */
+static int matmul_result_fits(int rows, int cols, const char *who) {
+    if ((int64_t)rows * cols <= EIGS_TENSOR_MAX_ELEMENTS) return 1;
+    rt_error(EK_LIMIT, 0, "%s: result too large (%dx%d)", who, rows, cols);
+    return 0;
+}
+
 /* ==== BUILTIN: matmul ==== */
 Value* builtin_tensor_matmul(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "matmul");
@@ -942,12 +950,7 @@ Value* builtin_tensor_matmul(Value *arg) {
                      "(%dx%d · %dx%d)", ar, ac, br, bc);
             return make_null();
         }
-        /* Reject an oversized result before the kernel writes ar*bc doubles —
-         * ar*bc overflowed int into a tiny allocation, then OOB heap writes. */
-        if ((int64_t)ar * bc > EIGS_TENSOR_MAX_ELEMENTS) {
-            rt_error(EK_LIMIT, 0, "matmul: result too large (%dx%d)", ar, bc);
-            return make_null();
-        }
+        if (!matmul_result_fits(ar, bc, "matmul")) return make_null();
         /* a 1-D left operand yields a 1-D result (mirrors flat_to_tensor_1d) */
         Value *res = (a->data.buffer.rows == 0) ? make_shaped_buffer(0, bc, "matmul")
                                                 : make_shaped_buffer(ar, bc, "matmul");
@@ -977,9 +980,8 @@ Value* builtin_tensor_matmul(Value *arg) {
                  "(%dx%d · %dx%d)", ar, ac, br, bc);
         return make_null();
     }
-    if ((int64_t)ar * bc > EIGS_TENSOR_MAX_ELEMENTS) {
+    if (!matmul_result_fits(ar, bc, "matmul")) {
         free(af); free(bf);
-        rt_error(EK_LIMIT, 0, "matmul: result too large (%dx%d)", ar, bc);
         return make_null();
     }
     double *out = xcalloc(EIGS_NARROW(size_t, ar) * bc, sizeof(double));
@@ -1026,10 +1028,7 @@ Value* builtin_tensor_matmul_at(Value *arg) {
                      "(%dx%d transposed · %dx%d)", ar, ac, br, bc);
             return make_null();
         }
-        if ((int64_t)ac * bc > EIGS_TENSOR_MAX_ELEMENTS) {
-            rt_error(EK_LIMIT, 0, "matmul_at: result too large (%dx%d)", ac, bc);
-            return make_null();
-        }
+        if (!matmul_result_fits(ac, bc, "matmul_at")) return make_null();
         /* The result is aᵀ·b = (k x n): always 2-D, since k is the column
          * count of `a` (its length when 1-D) — the shape of a weight matrix. */
         Value *res = make_shaped_buffer(ac, bc, "matmul_at");
@@ -1057,9 +1056,8 @@ Value* builtin_tensor_matmul_at(Value *arg) {
                  "(%dx%d transposed · %dx%d)", ar, ac, br, bc);
         return make_null();
     }
-    if ((int64_t)ac * bc > EIGS_TENSOR_MAX_ELEMENTS) {
+    if (!matmul_result_fits(ac, bc, "matmul_at")) {
         free(af); free(bf);
-        rt_error(EK_LIMIT, 0, "matmul_at: result too large (%dx%d)", ac, bc);
         return make_null();
     }
     double *out = xcalloc(EIGS_NARROW(size_t, ac) * bc, sizeof(double));
@@ -1094,10 +1092,7 @@ Value* builtin_tensor_matmul_bt(Value *arg) {
                      "(%dx%d · %dx%d transposed)", ar, ac, br, bc);
             return make_null();
         }
-        if ((int64_t)ar * br > EIGS_TENSOR_MAX_ELEMENTS) {
-            rt_error(EK_LIMIT, 0, "matmul_bt: result too large (%dx%d)", ar, br);
-            return make_null();
-        }
+        if (!matmul_result_fits(ar, br, "matmul_bt")) return make_null();
         Value *res = (a->data.buffer.rows == 0) ? make_shaped_buffer(0, br, "matmul_bt")
                                                 : make_shaped_buffer(ar, br, "matmul_bt");
         if (!res) return make_null();
@@ -1124,9 +1119,8 @@ Value* builtin_tensor_matmul_bt(Value *arg) {
                  "(%dx%d · %dx%d transposed)", ar, ac, br, bc);
         return make_null();
     }
-    if ((int64_t)ar * br > EIGS_TENSOR_MAX_ELEMENTS) {
+    if (!matmul_result_fits(ar, br, "matmul_bt")) {
         free(af); free(bf);
-        rt_error(EK_LIMIT, 0, "matmul_bt: result too large (%dx%d)", ar, br);
         return make_null();
     }
     double *out = xcalloc(EIGS_NARROW(size_t, ar) * br, sizeof(double));

@@ -595,7 +595,12 @@ limitations, not acceptance exceptions. The numbers are those of
   respectively, with cost growing approximately as ln(scale)/ln|r| as r
   approaches -1. These are ruled costs, not a new predicate or stall rule.
 
-**Jitter near the decay and growth boundary.** For same-sign steps
+`converged` is a stopping criterion, not proof of arrival or of a finite
+limit. Pair it with a residual test when the destination matters.
+
+### Jitter near the decay and growth boundary
+
+For same-sign steps
 ±A · rᵏ · (1 + m cos(w k + φ)) · (1 + j uₖ), let ρ be the
 newer-half sum divided by the older-half sum of the last ten generated
 steps. This is also the half-mean ratio. The indeterminate band is
@@ -631,9 +636,6 @@ r = 0.9514699217770248, m = 0.9886628169286996, w = 0.01971192230903626
 and φ = 3.7775320111773905. It reads `moving` at 0 and 1e-10 and
 `diverging` at 1e-9 and 1e-8. Holding r, w and φ fixed put the onset
 between m = 0.933 and m = 0.989. This is why D stops at m = 0.85.
-
-`converged` is a stopping criterion, not proof of arrival or of a finite
-limit. Pair it with a residual test when the destination matters.
 
 ## Inputs
 
