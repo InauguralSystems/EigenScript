@@ -314,8 +314,11 @@ name=$qname
 record() {
   # Redirect the children directly. Saving the function's stderr can
   # exhaust the descriptor limit before its body even runs.
-  mktemp "\$log.d/\$name|\$1|\$2.XXXXXXXX" >/dev/null 2>&1 ||
-    command -p rm -f "\$log" >/dev/null 2>&1
+  # Use system utilities even when a consumer changes PATH. If the
+  # directory no longer allows removal, flag the existing file instead.
+  command -p mktemp "\$log.d/\$name|\$1|\$2.XXXXXXXX" >/dev/null 2>&1 ||
+    command -p rm -f "\$log" >/dev/null 2>&1 ||
+    command -p chmod u+x "\$log" >/dev/null 2>&1 || :
 }
 if [ "\$name" = dmg-eigenscript ]; then
   root=$qdmg
@@ -480,7 +483,7 @@ consumer_skip_check() {
 # but CALL_LOG describes only this command, including any failed calls.
 run_row_command() {
   local v _rc _kind receipt
-  rm -rf "$CALL_LOG.d" && mkdir "$CALL_LOG.d" || { rc=1; return; }
+  rm -rf "$CALL_LOG.d" && mkdir "$CALL_LOG.d" && rm -f "$CALL_LOG" || { rc=1; return; }
   : > "$CALL_LOG" || { rc=1; return; }
   ( cd "$ECO/$name" && exec "${session[@]}" env PATH="$SHIM:$PATH" \
       "${SELECTOR_ENV[@]}" EIGS_DIR="$OVERLAY" EIGENSCRIPT_DIR="$OVERLAY" \
@@ -488,7 +491,7 @@ run_row_command() {
   ACTIVE=$!
   wait "$ACTIVE" && rc=0 || rc=$?
   stop_row_group
-  if [ ! -f "$CALL_LOG" ] || [ ! -d "$CALL_LOG.d" ]; then
+  if [ ! -f "$CALL_LOG" ] || [ -x "$CALL_LOG" ] || [ ! -d "$CALL_LOG.d" ]; then
     echo 'FAIL: candidate call accounting incomplete' >> "$log"
     rc=1; return
   fi
@@ -1363,8 +1366,11 @@ CANDIDATE
   # byte (EigenMiniSat, #3387). Prime the log before lowering the limits.
   # Use a native candidate so shell redirections in the test program cannot
   # consume the last descriptors. Inherited errexit must not lose failures.
-  st_reset; st_consumer limited 'eigenscript prime.eigs; python3 limited.py'
+  st_reset; st_consumer limited 'eigenscript prime.eigs; PATH="$PWD/local:$PATH" python3 limited.py'
   printf 'limited\n' > "$st_eco/.ca_expected"
+  mkdir "$st_eco/limited/local"
+  printf '#!/bin/sh\nexit 0\n' > "$st_eco/limited/local/mktemp"
+  chmod +x "$st_eco/limited/local/mktemp"
   cat > "$st_eco/limited/limited.py" <<'PY'
 import os
 import resource
@@ -1400,11 +1406,13 @@ CANDIDATE
     echo 'plant AD check=file-size-limit GREEN exact outputs, statuses and counts'
   else echo 'plant AD check=file-size-limit SILENT'; st_bad=1; fi
   # (AE) A successful first call must not hide a later accounting failure.
-  st_reset; st_consumer lost 'eigenscript prime.eigs; PATH="$PWD/broken:$PATH" eigenscript work.eigs 2>err; test ! -s err && touch completed'
+  st_reset; st_consumer lost 'eigenscript prime.eigs
+    receipts="$(dirname "$(command -v eigenscript)")/../calls.d"
+    mv "$receipts" "$receipts.saved"
+    eigenscript work.eigs 2>err
+    mv "$receipts.saved" "$receipts"
+    test ! -s err && touch completed'
   printf 'lost\n' > "$st_eco/.ca_expected"
-  mkdir "$st_eco/lost/broken"
-  printf '#!/bin/sh\necho "no space" >&2\nexit 1\n' > "$st_eco/lost/broken/mktemp"
-  chmod +x "$st_eco/lost/broken/mktemp"
   st_rc=0; st_run || st_rc=$?
   if [ -f "$st_eco/lost/completed" ]; then
     st_check AE incomplete-accounting 'row|lost|v0.43.0|FAIL|1|' "$st_record"
