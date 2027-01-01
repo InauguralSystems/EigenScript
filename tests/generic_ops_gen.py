@@ -166,6 +166,7 @@ def sanitizer_build(binary):
     return any(sym in data for sym in (b"__asan_init", b"__tsan_init", b"__msan_init"))
 
 SANITIZER_PROGRAM_BYTES = 5 * 2**29  # 2.5 GiB per sanitizer program
+RELEASE_PROGRAM_BYTES = 640 * 2**20  # >400 MiB per VM plus source/output (#3457)
 
 def mem_available():
     """MemAvailable in bytes, or None where /proc/meminfo has no such line."""
@@ -178,23 +179,45 @@ def mem_available():
         pass  # An unreadable meminfo file selects one sanitizer worker.
     return None
 
+def job_limit(membership=pathlib.Path("/proc/self/cgroup"), root=pathlib.Path("/sys/fs/cgroup")):
+    """Smallest visible cgroup v2 throttle or hard limit, in bytes."""
+    try:
+        entry = next((line[4:] for line in membership.read_text().splitlines()
+                      if line.startswith("0::/")), None)
+    except (OSError, UnicodeError):
+        return None
+    if entry is None:
+        return None
+    relative = pathlib.PurePosixPath(entry)
+    # A namespace can hide part of the hierarchy. Stay within the mount.
+    node = root if relative.is_absolute() or ".." in relative.parts else root / relative
+    limits = []
+    while True:
+        for name in ("memory.high", "memory.max"):
+            try:
+                value = (node / name).read_text().strip()
+            except (OSError, UnicodeError):
+                continue
+            if value.isdecimal():  # "max" is unlimited
+                limits.append(int(value))
+        if node == root:
+            return min(limits, default=None)
+        node = node.parent
+
 def collect(binary):
     keys = [(shape, state) for shape in SHAPES for state in STATES]
-    # States are independent processes.  Running three at once keeps the
-    # section below its wall-time budget (the hosted ASan shard included).
-    # A sanitizer program needs far more memory (Codex measured over 2.2 GiB
-    # RSS for one ASan program), so on a sanitizer build the worker count is
-    # what MemAvailable can hold, at least one, at most three (#2512).
-    worker_count = 3
-    memory = "unused (non-sanitizer build)"
-    if sanitizer_build(binary):
-        avail = mem_available()
-        if avail is None:
-            worker_count, memory = 1, "unavailable"
-        else:
-            worker_count = max(1, min(3, avail // SANITIZER_PROGRAM_BYTES))
-            memory = f"{avail} bytes"
-    print(f"generic operator workers={worker_count} MemAvailable={memory}", file=sys.stderr, flush=True)
+    # /proc/meminfo can describe a much larger host than our job. Size only
+    # the pool, keeping the complete matrix even under a tight limit.
+    host, job = mem_available(), job_limit()
+    sanitized = sanitizer_build(binary)
+    per_worker = SANITIZER_PROGRAM_BYTES if sanitized else RELEASE_PROGRAM_BYTES
+    available = min((n for n in (host, job) if n is not None), default=None)
+    if available is None or (sanitized and host is None):
+        worker_count = 1 if sanitized else 3
+    else:
+        worker_count = max(1, min(3, available // per_worker))
+    print(f"generic operator workers={worker_count} MemAvailable={host} job_limit={job}",
+          file=sys.stderr, flush=True)
     with tempfile.TemporaryDirectory() as directory:
         # Strict states read identical source and have separate VMs.
         paths = {shape: pathlib.Path(directory) / f"{shape}.eigs" for shape in SHAPES}
