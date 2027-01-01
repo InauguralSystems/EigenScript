@@ -312,8 +312,11 @@ name=$qname
 # result in an empty file's name. Only the parent writes the combined log.
 # On failure invalidate this command, without changing the child's streams.
 record() {
-  mktemp "\$log.d/\$name|\$1|\$2.XXXXXXXX" >/dev/null || command -p rm -f "\$log"
-} 2>/dev/null
+  # Redirect the children directly. Saving the function's stderr can
+  # exhaust the descriptor limit before its body even runs.
+  mktemp "\$log.d/\$name|\$1|\$2.XXXXXXXX" >/dev/null 2>&1 ||
+    command -p rm -f "\$log" >/dev/null 2>&1
+}
 if [ "\$name" = dmg-eigenscript ]; then
   root=$qdmg
   [[ \$# == 4 && \$1 == "\$root/dmg.eigs" && \$2 == "\$root/roms/cpu_instrs.gb" &&
@@ -322,8 +325,8 @@ fi
 kind=probe
 for arg in "\$@"; do case "\$arg" in -*) ;; *) kind=call ;; esac; done
 if [ "\$target" = missing ]; then record 127 "\$kind"; exit 127; fi
-"\$target" "\$@"
-rc=\$?
+rc=0
+"\$target" "\$@" || rc=\$?
 record "\$rc" "\$kind"
 exit "\$rc"
 SHIM
@@ -1357,10 +1360,13 @@ CANDIDATE
     echo 'plant AC check=consumer-commit-provenance GREEN commits=distinct receipts=distinct'
   else echo 'plant AC check=consumer-commit-provenance SILENT'; st_bad=1; fi
   # (AD) A consumer may limit output files and check diagnostics byte for
-  # byte (EigenMiniSat, #3387). Prime the log before lowering the limit.
+  # byte (EigenMiniSat, #3387). Prime the log before lowering the limits.
+  # Use a native candidate so shell redirections in the test program cannot
+  # consume the last descriptors. Inherited errexit must not lose failures.
   st_reset; st_consumer limited 'eigenscript prime.eigs; python3 limited.py'
   printf 'limited\n' > "$st_eco/.ca_expected"
   cat > "$st_eco/limited/limited.py" <<'PY'
+import os
 import resource
 import signal
 import subprocess
@@ -1368,17 +1374,26 @@ import subprocess
 def limit():
     signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
     resource.setrlimit(resource.RLIMIT_FSIZE, (1, 1))
+    resource.setrlimit(resource.RLIMIT_NOFILE, (5, 5))
 
 for code in (0, 23):
     p = subprocess.run(["eigenscript", "limited.eigs", str(code)],
+                       env={**os.environ, "SHELLOPTS": "errexit:pipefail"},
                        preexec_fn=limit, capture_output=True)
     if (p.returncode, p.stdout, p.stderr) != (code, b"out", b"err"):
         raise SystemExit(f"candidate result changed: {p}")
 PY
-  cat > "$st_candidate" <<'CANDIDATE'
-#!/bin/sh
-if [ "$1" = limited.eigs ]; then printf out; printf err >&2; exit "$2"; fi
-exit 0
+  local -a st_flags
+  read -r -a st_flags <<< "$WERROR_FLAGS"
+  "$ST_CC" "${st_flags[@]}" -x c -o "$st_candidate" - <<'CANDIDATE' || st_bad=1
+#include <stdio.h>
+#include <stdlib.h>
+int main(int argc, char **argv) {
+    if (argc != 3) return 0;
+    fputs("out", stdout);
+    fputs("err", stderr);
+    return atoi(argv[2]);
+}
 CANDIDATE
   st_rc=0; st_run || st_rc=$?
   if [ "$st_rc" -eq 0 ] && grep -Eq '^row\|limited\|v0[.]43[.]0\|PASS\|0\|[0-9]+\|cand_calls=3\|cand_ok=2\|cand_fail=1\|' "$st_record"; then
