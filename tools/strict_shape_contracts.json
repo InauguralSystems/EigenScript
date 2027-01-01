@@ -580,11 +580,11 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "26f3ca06b7c38ba0fe96600b6c02778ddccd035d42000ddbbf87e71c856abefe"
+      "0fd986aae1db7de1a898a3252ab73dae6f6cf650deeb96942b87e7b962d6f643"
     ],
     "source_sha256": {
       "builtin_md5_file": [
-        "26f3ca06b7c38ba0fe96600b6c02778ddccd035d42000ddbbf87e71c856abefe"
+        "0fd986aae1db7de1a898a3252ab73dae6f6cf650deeb96942b87e7b962d6f643"
       ]
     }
   },
@@ -868,20 +868,23 @@
     "category": "variadic",
     "minimum": null,
     "maximum": null,
-    "reason": "Whole string list is argv; exactly [argv-list, timeout] is alternate form. Rejecting all >2 breaks valid commands. Reviewed R1.6c (#1758): numeric readers changed; outer argument shape is unchanged. R1.6z reviewed repin: only the retired constructor spelling in a comment changes (make_num to make_float); executable C and the whole-argument helper closure are unchanged.",
+    "reason": "Whole string list is argv; exactly [argv-list, timeout] is alternate form. Rejecting all >2 breaks valid commands. The nested outer-shape byte-cap bound is reviewed by the I/O regression and remains outside the flat shape census.",
     "public_names": [
       "exec_capture"
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "df7c32a05715b7bc7ed86d32c3cd15fdf490a3bb103ac90246df7d6344761fab"
+      "e61aebaf3b9409e2e052b9228309cdcc7a9ef9d201e51ca703ec65eabab42d20"
     ],
     "source_sha256": {
       "builtin_exec_capture": [
-        "df7c32a05715b7bc7ed86d32c3cd15fdf490a3bb103ac90246df7d6344761fab"
+        "e61aebaf3b9409e2e052b9228309cdcc7a9ef9d201e51ca703ec65eabab42d20"
       ],
       "eigs_list_float": [
         "b2a4c2d694e7b0e66e6f5b0f13b5df946ace858226f059f88a4af52bcbfc0f93"
+      ],
+      "parse_max_bytes": [
+        "315c9739762ce02aa97c96ad96ea86b98415a9f8663ce8952befca54f4bc46be"
       ]
     }
   },
@@ -1842,11 +1845,14 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "1cd51201db4aa9a3062e90730a0cca29b5a5c8b9d1fe66bd0426478125233819"
+      "c34be03cc753dbd96a9bed6f933a9205f0d2a16fb8e6c30a22075e94904b5f40"
     ],
     "source_sha256": {
       "builtin_print": [
-        "1cd51201db4aa9a3062e90730a0cca29b5a5c8b9d1fe66bd0426478125233819"
+        "c34be03cc753dbd96a9bed6f933a9205f0d2a16fb8e6c30a22075e94904b5f40"
+      ],
+      "stdout_output": [
+        "69bf53d104c05b104904240033fb49c283a1ba482575b9c8d9d822b0760034f2"
       ],
       "value_to_string": [
         "f48877014cbe3a4ce1e4a06e53e58b52bbf6e0f53c0befc1cece7322ca9fe79d"
@@ -3133,11 +3139,14 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "13558b62d03cd15383cbaa8904c5716c478495de11421936bced50aa32ce96f9"
+      "e3838e29386d7004877120578fb9e42b13f14239b180b1462c86ab58e91d2d7b"
     ],
     "source_sha256": {
       "builtin_write": [
-        "13558b62d03cd15383cbaa8904c5716c478495de11421936bced50aa32ce96f9"
+        "e3838e29386d7004877120578fb9e42b13f14239b180b1462c86ab58e91d2d7b"
+      ],
+      "stdout_output": [
+        "69bf53d104c05b104904240033fb49c283a1ba482575b9c8d9d822b0760034f2"
       ],
       "value_to_string": [
         "f48877014cbe3a4ce1e4a06e53e58b52bbf6e0f53c0befc1cece7322ca9fe79d"

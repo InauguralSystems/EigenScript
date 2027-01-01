@@ -1652,7 +1652,10 @@ Value* builtin_exec_capture(Value *arg) {
     long long max_bytes = READ_BYTES_BUF_DEFAULT_CAP;
     Value *cmd_list = arg;
     if (arg->data.list.count >= 2 && list_elem_type(arg, 0) == VAL_LIST) {
-        STRICT_LIST_MAX(arg, 3, "exec_capture");
+        /* This bound applies only to the alternate outer shape; a plain
+         * command list may contain any number of argv strings. */
+        ARG_GUARD(arg->data.list.count > 3,
+                  "exec_capture", "at most three command options", make_null());
         cmd_list = list_get_ref(arg, 0);
         if (arg->data.list.count == 3) {
             const char *guard = parse_max_bytes("exec_capture", arg, 2, &max_bytes);
