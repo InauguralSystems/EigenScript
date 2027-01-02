@@ -150,6 +150,25 @@ define label(x) as:
         parts.write_text(src)
         cause(run(demo)[1], word, f"parts.eigs line {lineno}")
 
+    # A trailing decimal point must leave the comprehension binder visible.
+    # Put an assignment before the load so a late gate decision is observable.
+    for loader in ('load_file of "parts.eigs"', "import parts"):
+        host = "x is 42\n" + loader + "\n"
+        parts.write_text("define f(eval) as:\n"
+                         "    return [eval + 1. for eval in [1, 2]]\n"
+                         "print of (f of 99)\n")
+        out, err = run(host)
+        assert out == run(host, EIGS_OBS_FORCE="1")[0] == "[2.0, 3.0]\n", out
+        cause(err, "eval", "parts.eigs line 2")
+
+        # A digit at the end of an identifier still permits a multiline field.
+        parts.write_text("define f(cell1) as:\n"
+                         "    return (cell1.\n            stable)\n"
+                         'print of (f of {"stable": 7})\n')
+        out, err = run(host)
+        assert out == "7\n" and "obs-gate: unobserved " in err, (out, err)
+        assert "obs-gate-cause" not in err and "obs-gate: observe-calls 0" in err, err
+
     parts.write_text('define f(x, # comment\n         record_history) as:\n'
                      '    return (\nf"{record_history} {x.stable}"\n    )\n')
     assert "obs-gate-cause" not in run(demo)[1]

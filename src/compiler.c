@@ -4191,15 +4191,17 @@ static int obs_source_scan(const char *source, ObsLoadList *L, int first_line,
             continue;
         }
         if (*p == '.') {
-            /* A decimal point can end a number. Never follow it across
-             * a statement boundary to the next line's reader. */
-            int numeric = p > source && isdigit(eigs_char_byte(p[-1]));
-            p++;
-            if (numeric) {
-                while (*p == ' ' || *p == '\t') p++;
-            } else {
-                p = obs_skip_trivia(p);
+            /* Leave the word after a trailing decimal point visible
+             * (`1. for eval in ...`). A digit suffix on `cell1` belongs
+             * to the identifier, so its dot still introduces a field. */
+            const char *digits = p;
+            while (digits > source && isdigit(eigs_char_byte(digits[-1]))) digits--;
+            if (digits < p && (digits == source ||
+                (!isalpha(eigs_char_byte(digits[-1])) && digits[-1] != '_'))) {
+                p++;
+                continue;
             }
+            p = obs_skip_trivia(p + 1);
             if (isalpha(eigs_char_byte(*p)) || *p == '_')
                 while (isalnum(eigs_char_byte(*p)) || *p == '_') p++;
             continue;
