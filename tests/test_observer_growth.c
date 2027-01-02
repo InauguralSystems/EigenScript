@@ -5,6 +5,7 @@
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define CHECK(test) do { if (!(test)) { \
     fprintf(stderr, "FAIL: line %d: %s\n", __LINE__, #test); return 0; \
@@ -57,6 +58,11 @@ static int dense(Env *e) {
     return 1;
 }
 
+#define CHECK_REFUSAL(message) do { \
+    CHECK(g_has_error && g_error_kind == EK_LIMIT && !strcmp(g_error_raw, (message))); \
+    g_has_error = 0; \
+} while (0)
+
 static int sparse(Env *e, int shared) {
     enum { FIRST = 4096 };
     record(e, FIRST, 42);
@@ -73,12 +79,27 @@ static int sparse(Env *e, int shared) {
     ObserverSlot *before = e->obs;
     int cap = e->obs_cap;
     int too_far = EIGS_NARROW(int, eigs_heap_hard_bound() / sizeof(ObserverSlot));
+    CHECK(!g_has_error);
+    eigs_heap_restore_recovery(0);
     record(e, too_far, 44);
+    CHECK_REFUSAL("heap cap exceeded");
+    CHECK(eigs_heap_recovery_bytes() == 2 * EIGS_HEAP_RECOVERY_ROOM);
     CHECK(e->obs == before && e->obs_cap == cap && e->retired_count == shared);
+    observer_slot_sample_numeric(e, too_far, slot_from_f64(44.5));
+    CHECK_REFUSAL("heap cap exceeded");
+    CHECK(eigs_heap_recovery_bytes() == 3 * EIGS_HEAP_RECOVERY_ROOM);
+    observer_slot_update(e, too_far, make_bool(1));
+    CHECK_REFUSAL("heap cap exceeded");
+    observer_slot_sample(e, too_far, make_bool(0));
+    CHECK_REFUSAL("heap cap exceeded");
     record(e, INT_MAX, 45);
+    CHECK_REFUSAL("observer table too large");
     CHECK(e->obs == before && e->obs_cap == cap && e->retired_count == shared);
     CHECK(observer_slot_snapshot(env_obs_slot(e, FIRST)).where.integer == 42);
     CHECK(observer_slot_snapshot(env_obs_slot(e, second)).where.integer == 43);
+    record(e, cap, 46);
+    CHECK(!g_has_error && e->obs_cap > cap);
+    CHECK(observer_slot_snapshot(env_obs_slot(e, cap)).where.integer == 46);
     printf("%s sparse: first_cap=%d second_cap=%d\n",
            shared ? "shared" : "private", second, cap);
     return 1;
@@ -96,6 +117,7 @@ static int tight_budget(Env *e, size_t budget) {
     int third = e->obs_cap;
     CHECK(third > second);
     record(e, third, 3);
+    CHECK(!g_has_error);
     CHECK(e->obs_cap > third && e->obs_cap < 2 * third && e->retired_count == 2);
     CHECK(observer_slot_snapshot(env_obs_slot(e, first)).where.integer == 1);
     CHECK(observer_slot_snapshot(env_obs_slot(e, second)).where.integer == 2);

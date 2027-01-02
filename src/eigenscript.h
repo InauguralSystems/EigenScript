@@ -1972,6 +1972,10 @@ void *eigs_tape_resize(void *p, size_t size);
 /* Fallible resize for optional storage. A nonzero request that returns
  * NULL leaves the previous allocation owned by the caller. */
 void *eigs_try_resize(void *p, size_t size);
+/* Distinguish a heap reservation refusal from a failed system realloc.
+ * Required callers can release their locks before reporting either. */
+void *eigs_try_resize_ex(void *p, size_t size, int *limited);
+void x_oom(size_t size);
 int eigs_heap_exceeds_ex(size_t growth, int use_room);
 /* Slice of the shared recovery allowance (SPEC "Heap budget"). */
 #define EIGS_HEAP_RECOVERY_ROOM 65536u

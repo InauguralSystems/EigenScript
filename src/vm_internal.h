@@ -602,9 +602,11 @@ static inline Env *vm_observe_binding(EigsChunk *chunk, int idx, Env *start, int
 /* #1063: record a slot write on the prev/history tape. */
 static inline void vm_trace_local_slot(const EigsChunk *chunk, uint16_t slot) {
     if (slot >= chunk->local_count || !chunk->local_names) return;
-    if (chunk->observer_elided && g_obs_dump_armed)
+    if (chunk->observer_elided && g_obs_dump_armed) {
         vm_dump_sample(g_vm.frames[g_vm.frame_count - 1].fn_env, slot,
                        g_vm.stack[g_vm.sp - 1]);
+        if (g_has_error) return;
+    }
     /* Only a slot whose name THIS chunk interrogates records (local_traced);
      * a same-named local in another function must not rewrite the caller's
      * history through the name-keyed table. */

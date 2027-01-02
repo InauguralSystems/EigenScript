@@ -1,0 +1,1 @@
+- If observer history cannot grow under `EIGS_MAX_HEAP`, handle the `limit` error or raise the cap. Previously `where is` could silently return `0.0` (#3332).
