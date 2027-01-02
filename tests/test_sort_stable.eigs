@@ -45,4 +45,27 @@ assert_eq of [str of sorted, str of expected, "sort_by keeps many mixed-key ties
 assert_eq of [str of records, unchanged, "sort_by leaves its input intact"]
 assert_eq of [calls, 257, "sort_by evaluates each key exactly once"]
 assert_eq of [str of (sort_by of [records, (v) => 1]), unchanged, "sort_by all equal keys"]
+
+# #3380: a key can be a temporary string, with no owner in the input.
+people is [{"name": "Mo", "id": 1}, {"name": "Ada", "id": 2}, {"name": "Bo", "id": 3}, {"name": "Ada", "id": 4}]
+calls is 0
+define name_key(person) as:
+    calls += 1
+    return "name:" + person.name
+ranked is sort_by of [people, name_key]
+assert_eq of [[p.name for p in ranked], ["Ada", "Ada", "Bo", "Mo"], "sort_by accepts string keys"]
+assert_eq of [[p.id for p in ranked], [2, 4, 3, 1], "equal string keys keep input order"]
+assert_eq of [[p.id for p in people], [1, 2, 3, 4], "string sort leaves input intact"]
+assert_eq of [calls, 4, "each string key is computed once"]
+words is ["é", "a", "", "𠮷", "A", "a" + (chr of 0) + "b", "aa"]
+assert_eq of [sort_by of [words, (w) => w], sort of words, "string keys use the same order as sort"]
+
+for invalid in [[1, "a"], ["a", 1], ["a", null], [true], [{}]]:
+    local bad_at is (len of invalid) - 1
+    local rejected is false
+    try:
+        sort_by of [invalid, (v) => v]
+    catch e:
+        rejected is e.kind == "type_mismatch" and (index_of of [e.message, f"element {bad_at}"]) >= 0
+    assert_true of [rejected, "sort_by identifies the first invalid key"]
 test_summary of null

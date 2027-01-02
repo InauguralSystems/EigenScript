@@ -2203,7 +2203,8 @@ print of (apply of [add5, 10])
 15
 ```
 
-`sort` sorts a list in place; `sort_by` returns a new list using numeric keys.
+`sort` sorts a list in place. `sort_by` returns a new list.
+Its keys must be all numbers or all strings. Strings compare as they do in `sort`.
 Both are stable on every platform: ordering-equivalent elements or keys keep
 their input order. Float values and float keys use IEEE 754 `totalOrder`:
 `-0.0` precedes the equivalent class `{0, 0.0}`, and the canonical NaN comes

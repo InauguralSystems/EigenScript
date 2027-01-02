@@ -1,0 +1,1 @@
+- `sort_by` accepts string keys in the same order as `sort`. `data.df_sort_by` uses the native sort for text and ordinary numeric columns and keeps equal rows in input order in both directions (#3380).

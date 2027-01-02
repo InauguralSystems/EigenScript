@@ -128,6 +128,15 @@ assert_eq of [sorted_desc[2]["name"], "Bob", "df_sort_by desc last"]
 assert_eq of [(data.df_sort_by of [df, "age", true])[0]["name"], "Bob", "df_sort_by asc with true"]
 assert_eq of [(data.df_sort_by of [df, "score", false])[0]["name"], "Alice", "df_sort_by desc with false"]
 
+# Equal keys retain their original order even when the other rows descend.
+tied is [{"name": "Mo", "id": 0, "n": 2}, {"name": "Ada", "id": 1, "n": 1}, {"name": "Mo", "id": 2, "n": 2.0}]
+for column in ["name", "n"]:
+    assert_eq of [[r.id for r in (data.df_sort_by of [tied, column, true])], [1, 0, 2], "df_sort_by stable ascending"]
+    assert_eq of [[r.id for r in (data.df_sort_by of [tied, column, false])], [0, 2, 1], "df_sort_by stable descending"]
+assert_eq of [[r.id for r in tied], [0, 1, 2], "df_sort_by preserves the original rows"]
+zero_rows is [{"k": 0, "id": 1}, {"k": -0.0, "id": 2}, {"k": 0.0, "id": 3}]
+assert_eq of [[r.id for r in (data.df_sort_by of [zero_rows, "k", 1])], [1, 2, 3], "df_sort_by ties signed zeros"]
+
 # df_map
 define double_score(x) as:
     return x * 2

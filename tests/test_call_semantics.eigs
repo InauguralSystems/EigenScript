@@ -68,7 +68,7 @@ assert of [(contains of [oa989_msg, "takes 2"]), "#989 callback message reports 
 # The key function's own error must survive: sort_by used to inspect the
 # returned value and report "must return a number", burying the raise that
 # actually happened under a symptom of it.
-assert of [(not (contains of [oa989_msg, "must return a number"])), "#989 real error is not masked by sort_by's return-type check"]
+assert of [(not (contains of [oa989_msg, "sort_by: key function"])), "#989 real error is not masked by sort_by's return-type check"]
 
 # Carve-out preserved through the callback path: a 1-param key still
 # re-collects the whole element, and a matched-arity key still sorts.
