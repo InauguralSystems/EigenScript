@@ -106,8 +106,73 @@ define label(x) as:
           "report", "demo.eigs line 2")
     parts.write_text('define hidden(x) as:\n    return f"answer {f"{prev of x}"}"\n')
     cause(run(demo)[1], "prev", "parts.eigs line 2")
-    parts.write_text('define hidden(x) as:\n    return x.stable\n')
-    cause(run(demo)[1], "stable", "parts.eigs line 2")
+    # #3336: compare the same code in the host and both literal load forms.
+    fields = ("converged stable improving oscillating diverging equilibrium chaotic "
+              "observe report report_value trajectory classify state_at "
+              "get_observer_thresholds eval record_history").split()
+    clean = ("define save_song(song, record_history) as:\n    return record_history\n"
+             "define fields(x) as:\n    return [" +
+             ", ".join("x." + name for name in fields) + "]\n")
+    parts.write_text(clean)
+    for host in (clean, 'load_file of "parts.eigs"\n', "import parts\n"):
+        out, err = run(host + "x is 42\nprint of x\n")
+        assert out == "42\n" and "obs-gate: unobserved " in err, err
+        assert "obs-gate-cause" not in err and "obs-gate: observe-calls 0" in err, err
+
+    # A field or parameter must not mask a subsequent reader, including
+    # reads from an interpolation or after leaving the parameter's scope.
+    for expr, word in [
+        ("report of x", "report"), ("stable of x", "stable"),
+        ('f"{stable of x}"', "stable"), ('f"{report of x}"', "report"),
+        ("record_history of [1]", "record_history"),
+    ]:
+        parts.write_text(clean + "x is 1\nx is 2\nprint of (" + expr + ")\n")
+        for host in (demo, "import parts\n"):
+            out, err = run(host)
+            cause(err, word, "parts.eigs line 7")
+            assert out == run(host, EIGS_OBS_FORCE="1")[0], (expr, out)
+    for word in ("observe", "trajectory"):
+        for call in (f"{word} of x", f"x |> {word}"):
+            parts.write_text(f"define read({word}, x) as:\n    return {call}\n")
+            cause(run(demo)[1], word, "parts.eigs line 2")
+    # A signature with a default can itself read the observer. In a nested
+    # function a reference to an outer parameter is a name load, not a slot.
+    for src, word, lineno in [
+        ("define f(x is record_history) as:\n    return x\n", "record_history", 1),
+        ("define f(eval) as:\n    define g(x) as:\n        return eval\n    return g\n",
+         "eval", 3),
+        ("define f(eval) as:\n    return (x) => eval\n", "eval", 2),
+        ("define f(eval) as:\n    return [eval for eval in [1, 2]]\n", "eval", 2),
+        ("define f(eval) as:\n    try:\n        throw of 1\n    catch eval:\n        return eval\n",
+         "eval", 4),
+        ("x is 1.\nrecord_history of 1\n", "record_history", 2),
+    ]:
+        parts.write_text(src)
+        cause(run(demo)[1], word, f"parts.eigs line {lineno}")
+
+    # A trailing decimal point must leave the comprehension binder visible.
+    # Put an assignment before the load so a late gate decision is observable.
+    for loader in ('load_file of "parts.eigs"', "import parts"):
+        host = "x is 42\n" + loader + "\n"
+        parts.write_text("define f(eval) as:\n"
+                         "    return [eval + 1. for eval in [1, 2]]\n"
+                         "print of (f of 99)\n")
+        out, err = run(host)
+        assert out == run(host, EIGS_OBS_FORCE="1")[0] == "[2.0, 3.0]\n", out
+        cause(err, "eval", "parts.eigs line 2")
+
+        # A digit at the end of an identifier still permits a multiline field.
+        parts.write_text("define f(cell1) as:\n"
+                         "    return (cell1.\n            stable)\n"
+                         'print of (f of {"stable": 7})\n')
+        out, err = run(host)
+        assert out == "7\n" and "obs-gate: unobserved " in err, (out, err)
+        assert "obs-gate-cause" not in err and "obs-gate: observe-calls 0" in err, err
+
+    parts.write_text('define f(x, # comment\n         record_history) as:\n'
+                     '    return (\nf"{record_history} {x.stable}"\n    )\n')
+    assert "obs-gate-cause" not in run(demo)[1]
+
     parts.write_text('define hidden(x) as:\n    return x.what\n')
     assert "obs-gate-cause" not in run(demo)[1]
     parts.write_text('define unused() as:\n' + line * 64)

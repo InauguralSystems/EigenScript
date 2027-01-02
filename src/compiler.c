@@ -4004,7 +4004,7 @@ static const char *obs_word_is_interrogative(const char *s, size_t n) {
 }
 
 static const char *obs_skip_space(const char *p);
-static int obs_next_word_is(const char *p, const char *word) {
+static const char *obs_skip_trivia(const char *p) {
     /* The lexer drops a comment and its newline inside parentheses, so
      * `prev # note` + newline + `of x` is still `prev of x`: skip comments
      * as well as whitespace before the next word (codex review on #2130). */
@@ -4013,6 +4013,11 @@ static int obs_next_word_is(const char *p, const char *word) {
         if (*p != '#') break;
         while (*p && *p != '\n') p++;
     }
+    return p;
+}
+
+static int obs_next_word_is(const char *p, const char *word) {
+    p = obs_skip_trivia(p);
     size_t n = strlen(word);
     return strncmp(p, word, n) == 0 &&
            !(isalnum(eigs_char_byte(p[n])) || p[n] == '_');
@@ -4021,6 +4026,50 @@ static int obs_next_word_is(const char *p, const char *word) {
 static const char *obs_skip_space(const char *p) {
     while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
     return p;
+}
+
+/* #3336: a plain define signature binds its parameters to local slots.
+ * Remember only reader names, using the static strings from obs_word_is_reader.
+ * A default is executable code: leave the whole signature to the regular
+ * scan if it contains anything beyond a list of names. */
+typedef struct {
+    const char *names[MAX_PARAMS];
+    int count, indent;
+} ObsParams;
+
+static const char *obs_plain_params(const char *p, ObsParams *params) {
+    const char *q = obs_skip_space(p);
+    if (!isalpha(eigs_char_byte(*q)) && *q != '_') return p;
+    while (isalnum(eigs_char_byte(*q)) || *q == '_') q++;
+    q = obs_skip_space(q);
+    if (*q != '(') return p;
+    q = obs_skip_trivia(q + 1);
+    int count = 0;
+    while (*q != ')') {
+        if (!isalpha(eigs_char_byte(*q)) && *q != '_') return p;
+        const char *name = q++;
+        while (isalnum(eigs_char_byte(*q)) || *q == '_') q++;
+        const char *reader = obs_word_is_reader(name, EIGS_NARROW(size_t, q - name));
+        if (reader) {
+            if (count == MAX_PARAMS) return p;
+            params->names[count++] = reader;
+        }
+        q = obs_skip_trivia(q);
+        if (*q == ')') break;
+        if (*q != ',') return p;
+        q = obs_skip_trivia(q + 1);
+    }
+    params->count = count;
+    return q + 1;
+}
+
+static int obs_param_read(const ObsParams *params, const char *reader) {
+    /* These two can lower directly to observer opcodes even when a
+     * parameter has that name (including a pipe or parenthesized call). */
+    if (!strcmp(reader, "observe") || !strcmp(reader, "trajectory")) return 0;
+    for (int i = 0; i < params->count; i++)
+        if (params->names[i] == reader) return 1;
+    return 0;
 }
 
 /* `of` consumes one unary-or-tighter RHS (parse_relation), so postfix syntax
@@ -4061,11 +4110,13 @@ static int obs_source_cause(ObsLoadList *L, const char *why, int line) {
     return 1;
 }
 
-static int obs_source_scan(const char *source, ObsLoadList *L, int first_line);
+static int obs_source_scan(const char *source, ObsLoadList *L, int first_line,
+                           const ObsParams *outer);
 
 /* Scan only f-string interpolations. The real lexer's one boundary predicate
  * decides where each code segment ends; literal segments remain data. */
-static int obs_scan_fstring(const char **pp, ObsLoadList *L, ObsCursor *pos) {
+static int obs_scan_fstring(const char **pp, ObsLoadList *L, ObsCursor *pos,
+                            const ObsParams *params) {
     const char *p = *pp + 2;
     int start_line = obs_source_line(L, pos, *pp);
     while (*p && *p != '"') {
@@ -4076,7 +4127,7 @@ static int obs_scan_fstring(const char **pp, ObsLoadList *L, ObsCursor *pos) {
         if (too_deep || *end != '}')
             return obs_source_cause(L, "unreadable interpolation", obs_source_line(L, pos, p));
         char *expr = obs_copy_word(p + 1, EIGS_NARROW(size_t, (end - (p + 1))));
-        int opaque = obs_source_scan(expr, L, obs_source_line(L, pos, p + 1));
+        int opaque = obs_source_scan(expr, L, obs_source_line(L, pos, p + 1), params);
         free(expr);
         if (opaque) return 1;
         p = end + 1;
@@ -4090,6 +4141,8 @@ static int obs_scan_fstring(const char **pp, ObsLoadList *L, ObsCursor *pos) {
 /* This byte class replaces strcspn: freestanding's libc contract deliberately
  * does not include it. Designated entries keep the population reviewable. */
 static const unsigned char OBS_SCAN_BYTE[256] = {
+    ['.'] = 1, ['\n'] = 1, ['='] = 1,
+    ['('] = 1, ['['] = 1, ['{'] = 1, [')'] = 1, [']'] = 1, ['}'] = 1,
     ['#'] = 1, ['"'] = 1, ['f'] = 1, ['_'] = 1,
     ['a'] = 1, ['b'] = 1, ['c'] = 1, ['d'] = 1, ['e'] = 1,
     ['g'] = 1, ['h'] = 1, ['i'] = 1, ['j'] = 1, ['k'] = 1,
@@ -4103,15 +4156,58 @@ static const unsigned char OBS_SCAN_BYTE[256] = {
     ['U'] = 1, ['V'] = 1, ['W'] = 1, ['X'] = 1, ['Y'] = 1, ['Z'] = 1
 };
 
-static int obs_source_scan(const char *source, ObsLoadList *L, int first_line) {
+static int obs_source_scan(const char *source, ObsLoadList *L, int first_line,
+                           const ObsParams *outer) {
     ObsCursor pos = {source, first_line};
+    ObsParams params = {0};
+    if (outer) params = *outer;  /* interpolation in the same frame */
+    int brackets = 0;
+    const char *line_start = source;
     const char *p = source;
     while (*p) {
         while (*p && !OBS_SCAN_BYTE[eigs_char_byte(*p)]) p++;
         if (!*p) break;
         if (*p == '#') { while (*p && *p != '\n') p++; continue; }
+        if (*p == '(' || *p == '[' || *p == '{') { brackets++; p++; continue; }
+        if (*p == ')' || *p == ']' || *p == '}') {
+            if (brackets) brackets--;
+            p++;
+            continue;
+        }
+        if (*p == '\n') {
+            line_start = ++p;
+            if (!outer && !brackets && params.count) {
+                int bytes;
+                int indent = eigs_measure_indent(p, &bytes);
+                const char *next = p + bytes;
+                if (*next != '#' && *next != '\n' && *next != '\r' &&
+                    indent <= params.indent) params.count = 0;
+            }
+            continue;
+        }
+        if (*p == '=') {
+            if (p[1] == '>') params.count = 0;  /* separate lambda frame */
+            p++;
+            continue;
+        }
+        if (*p == '.') {
+            /* Leave the word after a trailing decimal point visible
+             * (`1. for eval in ...`). A digit suffix on `cell1` belongs
+             * to the identifier, so its dot still introduces a field. */
+            const char *digits = p;
+            while (digits > source && isdigit(eigs_char_byte(digits[-1]))) digits--;
+            if (digits < p && (digits == source ||
+                (!isalpha(eigs_char_byte(digits[-1])) && digits[-1] != '_'))) {
+                p++;
+                continue;
+            }
+            p = obs_skip_trivia(p + 1);
+            if (isalpha(eigs_char_byte(*p)) || *p == '_')
+                while (isalnum(eigs_char_byte(*p)) || *p == '_') p++;
+            continue;
+        }
         if (*p == 'f' && p[1] == '"') {
-            if (obs_scan_fstring(&p, L, &pos)) return 1;
+            if (obs_scan_fstring(&p, L, &pos, &params)) return 1;
             continue;
         }
         if (*p == '"') {
@@ -4128,7 +4224,26 @@ static int obs_source_scan(const char *source, ObsLoadList *L, int first_line) {
         const char *word = p++;
         while (isalnum(eigs_char_byte(*p)) || *p == '_') p++;
         size_t n = EIGS_NARROW(size_t, p - word);
+        if (n == 6 && memcmp(word, "define", 6) == 0) {
+            params.count = 0;
+            params.indent = eigs_measure_indent(line_start, NULL);
+            p = obs_plain_params(p, &params);
+            continue;
+        }
+        /* A comprehension or catch binding of the same name forces
+         * resolve_local onto the name path. The comprehension expression
+         * comes before its binder, so keep the binder itself visible. */
+        if (params.count && (((brackets || outer) && n == 3 && memcmp(word, "for", 3) == 0) ||
+                             (n == 5 && memcmp(word, "catch", 5) == 0))) {
+            for (int i = 0; i < params.count; i++) {
+                if (obs_next_word_is(p, params.names[i])) {
+                    params.count = 0;
+                    break;
+                }
+            }
+        }
         const char *reader = obs_word_is_reader(word, n);
+        if (reader && params.count && obs_param_read(&params, reader)) continue;
         /* prev/at and the six question words are soft keywords.  The parser
          * accepts them as ordinary binding names, so spelling alone is not an
          * observer read: only `prev of` and `<question> is` begin the special
@@ -4527,7 +4642,7 @@ static void obs_gate_resolve_static_loads(EigsChunk *chunk, const char *file, in
          * (whose bound re-reads L.count). */
         L.base = module_dir;
         L.file = resolved;
-        int scan_armed = obs_source_scan(source, &L, 1);
+        int scan_armed = obs_source_scan(source, &L, 1, NULL);
         if (L.overflow) obs_overflow_cause(&L);
         else if (scan_armed) eigs_obs_enable_runtime(L.cause, L.file, L.cause_line, NULL);
         free(source);

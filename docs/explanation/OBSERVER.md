@@ -531,8 +531,9 @@ obs-gate: observed /work/parts.eigs
 
 The gate looks ahead into literal loads. It can find the word before the
 first file runs, even in an uncalled function. The first cause in scan
-order explains the decision for the whole program. A word found during
-the token scan can also be a field name.
+order explains the decision for the whole program. A field such as
+`x.stable` does not count. If the next line tests `stable of x`, the cause
+points to that test.
 
 For a limit, look at the load on the reported line. For example,
 `obs-gate-cause: 1 MiB scan budget at data.eigs, parts.eigs line 9`
@@ -639,9 +640,17 @@ was fully tokenized **and parsed** at import, so an optional module paid its
 complete parse cost even when its function was never called. It now costs one
 bounded lexical pass. Ordinary string and f-string literal segments are data;
 f-string interpolation boundaries come from the real lexer's boundary
-predicate, and their contents are scanned as code. Observer-reader names arm
-the gate, and nested literal targets are followed;
-the AST is built only if the load later executes. Measure the deterministic
+predicate, and their contents are scanned as code. The scan follows nested
+literal targets. It skips dot keys and recognizes plain `define` parameter
+lists. For example, returning a parameter named `record_history` uses a local
+slot and leaves the gate closed. The scan stops relying on that parameter
+at a dedent, a nested definition, a lambda or a matching comprehension or catch
+binder. It scans signatures with defaults conservatively because defaults
+can read the observer. These cases can still turn recording on for a local
+name. References to `observe` and `trajectory` stay conservative because even
+a shadowed name can compile to a direct observer query.
+
+The parser builds the AST only if the load later executes. Measure the deterministic
 import cost with `valgrind --tool=cachegrind --cache-sim=no --branch-sim=no
 --cachegrind-out-file=out.cg src/eigenscript program.eigs`, then read the
 `PROGRAM TOTALS` Ir row from `cg_annotate --auto=no out.cg`.
