@@ -2146,6 +2146,10 @@ for #405/#153.)
   signature, as well as any name visible in the enclosing scope at
   call time. Earlier-param references resolve against the values just
   bound for *this* call.
+- Omitted parameters start as `null`. Defaults run from left to right,
+  so a default that reads its own parameter or a later parameter sees
+  `null`. For example, calling `define f(a is b, b is 1)` with no
+  arguments binds `a` to `null` and `b` to `1`.
 - `null` passed explicitly is a real argument — defaults **do not**
   fire for it. To request the default, call with fewer arguments. For
   a single-parameter function with a default, write `f of []` to call
@@ -2313,6 +2317,8 @@ This zero-based index gives the number of required arguments. It must be
 an integer from 0 through `param_count` and defaults to `param_count`
 when omitted. The VM checks arity before running the `OP_DEFAULT_PARAM`
 initializers. An explicit `null` counts as supplied and skips its initializer.
+The VM binds omitted parameters to `null` before evaluating defaults from
+left to right. A default therefore reads `null` for its own or a later parameter.
 
 The positions and counts of `char_at`, slice bounds, `get_at`, `set_at`,
 `copy_into`, `fill` and the `list_*` mutation builtins use exact conversion

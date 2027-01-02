@@ -93,6 +93,9 @@ Env *vm_prepare_call_env(const Value *fn, EigsChunk *chunk,
     if (param_count == 1) {
         if (argc == 1) {
             env_rebind_param_slot(env, 0, args[0]);
+        } else if (argc == 0 && chunk->first_default == 0) {
+            /* Match vm_prepare_fresh_call_env until OP_DEFAULT_PARAM runs. */
+            env_rebind_param_slot(env, 0, slot_null());
         } else {
             Value *collected = vm_collect_call_args(args, argc);
             env_rebind_param_slot(env, 0, slot_from_heap(collected));
