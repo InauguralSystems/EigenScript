@@ -1185,29 +1185,6 @@ Value* builtin_num_type(Value *arg) {
     return make_null();
 }
 
-/* Bound JSON nesting depth: each array/object descent is a C recursion, so
- * untrusted input like "[[[[...]]]]" would otherwise exhaust the C stack and
- * crash (SIGSEGV). 200 is far beyond any legitimate document. Shared by the
- * decoder (which has enforced it since #495) and the encoder (#730). */
-#define JSON_MAX_DEPTH VALUE_NEST_MAX
-
-/* The encoder walks a Value graph, and a Value graph can contain cycles — the
- * cycle collector exists precisely because it can. `d is {}` then
- * `dict_set of [d, "self", d]` is two lines, and `append of [a, a]` builds one
- * by accident. Without a bound the walk recurses until the C stack is gone: a
- * SIGSEGV, which `try`/`catch` cannot catch because it is not a runtime error.
- *
- * Match the decoder's JSON_MAX_DEPTH limit (#495) so a round trip preserves the
- * maximum nesting depth.
- *
- * Depth rides the C stack rather than a thread-local counter — it cannot leak
- * across a bail-out and it is reentrant for free. Returns 0, or -1 once the
- * limit is hit; every caller propagates so the walk unwinds instead of
- * finishing a truncated document. The entry points turn the -1 into a catchable
- * rt_error rather than emitting `null`: a silently truncated document here
- * would be the exact silent-wrong-answer class the 0.33.0 audit was closing. */
-#define JSON_ENCODE_MAX_DEPTH JSON_MAX_DEPTH
-
 /* Data serialization must report malformed bytes, including a truncated final
  * character. Diagnostic JSON is allowed to repair text for display. */
 static int json_encode_string(strbuf *out, const char *s, size_t len) {
@@ -1228,12 +1205,27 @@ static int json_encode_string(strbuf *out, const char *s, size_t len) {
     return 0;
 }
 
+/* The encoder walks a Value graph, and a Value graph can contain cycles — the
+ * cycle collector exists precisely because it can. `d is {}` then
+ * `dict_set of [d, "self", d]` is two lines, and `append of [a, a]` builds one
+ * by accident. Without a bound the walk recurses until the C stack is gone: a
+ * SIGSEGV, which `try`/`catch` cannot catch because it is not a runtime error.
+ *
+ * Share VALUE_NEST_MAX with the decoder (#495, #730) so a round trip
+ * preserves the maximum nesting depth.
+ *
+ * Depth rides the C stack rather than a thread-local counter — it cannot leak
+ * across a bail-out and it is reentrant for free. Returns 0, or -1 once the
+ * limit is hit; every caller propagates so the walk unwinds instead of
+ * finishing a truncated document. The entry points turn the -1 into a catchable
+ * rt_error rather than emitting `null`: a silently truncated document here
+ * would be the exact silent-wrong-answer class the 0.33.0 audit was closing. */
 static int eigs_json_encode_value(Value *v, strbuf *out, int depth) {
     if (!v || v->type == VAL_NULL || v->type == VAL_FN || v->type == VAL_BUILTIN) {
         strbuf_append(out, "null");
         return 0;
     }
-    if ((v->type == VAL_LIST || v->type == VAL_DICT) && depth >= JSON_ENCODE_MAX_DEPTH)
+    if ((v->type == VAL_LIST || v->type == VAL_DICT) && depth >= VALUE_NEST_MAX)
         return -1;
     switch (v->type) {
         case VAL_FLOAT: {
@@ -1649,8 +1641,7 @@ static Value* eigs_json_parse_number(const char *s, int *pos) {
     return make_float(d);
 }
 
-/* JSON_MAX_DEPTH is defined above the encoder, which shares it (#730).
- * g_json_depth lives on EigsThread (Phase 8); bridge macro from eigenscript.h. */
+/* g_json_depth lives on EigsThread (Phase 8); bridge macro from eigenscript.h. */
 
 static Value* eigs_json_parse_array(const char *s, int *pos) {
     (*pos)++;
@@ -1721,14 +1712,14 @@ Value* eigs_json_parse_value(const char *s, int *pos) {
      * The enclosing array/object loop breaks on the unconsumed bracket, so
      * parsing terminates cleanly instead of crashing. */
     if (s[*pos] == '[') {
-        if (g_json_depth >= JSON_MAX_DEPTH) { g_json_parse_err = 1; return make_null(); }
+        if (g_json_depth >= VALUE_NEST_MAX) { g_json_parse_err = 1; return make_null(); }
         g_json_depth++;
         Value *v = eigs_json_parse_array(s, pos);
         g_json_depth--;
         return v;
     }
     if (s[*pos] == '{') {
-        if (g_json_depth >= JSON_MAX_DEPTH) { g_json_parse_err = 1; return make_null(); }
+        if (g_json_depth >= VALUE_NEST_MAX) { g_json_parse_err = 1; return make_null(); }
         g_json_depth++;
         Value *v = eigs_json_parse_object(s, pos);
         g_json_depth--;

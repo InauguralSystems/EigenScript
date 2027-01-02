@@ -1,0 +1,1 @@
+- Share the matrix result check, use the existing nesting limit directly and keep the jitter guarantees in one reference. Runtime behavior is unchanged.

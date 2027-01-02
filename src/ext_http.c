@@ -2056,7 +2056,7 @@ Value* builtin_shared_set(Value *arg) {
     if (!s) return make_null();
 
     /* NULL on every encoder refusal, including N13 non-finite numbers.
-     * A cyclic or deeper-than-JSON_MAX_DEPTH value (#730) is also refused. A
+     * Cyclic values and nesting beyond VALUE_NEST_MAX (#730) are refused. A
      * handler storing a self-referential value used to segfault the server
      * here; reject the store instead. eigs_json_encode has already raised, so
      * the route sees a catchable error rather than a silent no-op. */
