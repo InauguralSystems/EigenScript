@@ -349,7 +349,7 @@ tokens, and raises `value` naming any integer token outside int64.
 | `set_at` | `set_at of [list, index, value]` | Infinity and NaN pass through. Set element at index (mutates list); negative indices count from the end, like `[]`. Also takes a **buffer** in the first position — `set_at of [buf, i, v]`, or `set_at of [shaped_buf, row, col, v]` — where a non-number value is refused (`cannot store str in a buffer`). Integer positions, lengths and counts accept integral floats; fractions or values outside the C int range raise `value` (N5). |
 | `sha256` | `sha256 of string` | Return the lowercase hexadecimal SHA-256 digest of a string. |
 | `sort` | `sort of list` | Stably sort an all-number or all-string list in-place (numeric / lexicographic); equal elements keep their input order on every platform. Mixed or non-scalar elements raise — use `sort_by` for records. Returns the list. |
-| `sort_by` | `sort_by of [list, key_fn]` | Stably sort list by numeric keys from key_fn, evaluated once per element; equal keys keep their input order on every platform. Returns a new sorted list |
+| `sort_by` | `sort_by of [list, key_fn]` | Return a new list sorted by key_fn, evaluated once per element. Keys must be all numbers or all strings. Equal keys keep their input order on every platform |
 
 **`append`** · `[list, item]` → list
 

@@ -2225,7 +2225,7 @@ DataFrame operations on lists of dicts (each dict is a row with the same keys).
 | `df_head` | `df_head of [df, n]` | first n rows |
 | `df_tail` | `df_tail of [df, n]` | last n rows |
 | `df_slice` | `df_slice of [df, start, cnt]` | rows from non-negative start index, count rows; raises when start is negative |
-| `df_sort_by` | `df_sort_by of [df, column, asc]` | sort by column value. asc=1 ascending, asc=0 descending. |
+| `df_sort_by` | `df_sort_by of [df, column, asc]` | Stably sort a number or text column. Use true (1) for ascending or false (0) for descending. Equal values keep their input order in both directions. |
 | `df_map` | `df_map of [df, column, fn]` | apply fn to each value in column, return new df |
 | `df_add_column` | `df_add_column of [df, name, fn]` | add computed column where fn(row) returns value |
 | `df_rename` | `df_rename of [df, old_name, new_name]` | rename a column |

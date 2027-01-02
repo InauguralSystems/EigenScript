@@ -6842,10 +6842,20 @@ Value* builtin_list_contains(Value *arg) {
     return g_has_error ? make_null() : make_bool(index >= 0);
 }
 
-/* sort_by of [list, key_fn] — sort list by numeric keys from key_fn.
+/* sort_by of [list, key_fn] — all keys must be numbers or all strings.
  * Evaluates key_fn once per element, then qsorts by key (ascending).
  * Stable tiebreak by original index. Returns a NEW sorted list. */
-typedef struct { union { double key; int64_t int_key; }; int is_int; int index; } SortByPair;
+typedef struct {
+    union { double key; int64_t int_key; Value *text; };
+    int is_int;
+    int index;
+} SortByPair;
+
+static int sort_by_text_cmp(const void *a, const void *b) {
+    const SortByPair *pa = a, *pb = b;
+    int cmp = val_str_cmp(pa->text, pb->text);
+    return cmp != 0 ? cmp : pa->index - pb->index;
+}
 
 static int sort_by_pair_cmp(const void *a, const void *b) {
     const SortByPair *pa = a, *pb = b;
@@ -6873,41 +6883,40 @@ Value* builtin_sort_by(Value *arg) {
     if (n == 0) return make_list(0);
     SortByPair *pairs = calloc(n, sizeof(SortByPair));
     if (!pairs) return make_null();
+    int strings = 0;
     for (int i = 0; i < n; i++) {
         Value *input = list_get_owned(list, i);
         Value *kv = call_eigs_fn(key_fn, input);
         val_decref(input);
-        /* #989: the key function itself raised (over-arity, or anything its
-         * body threw). Its error is the real one — reporting "must return a
-         * number" on top of it would bury the cause under a symptom. */
-        if (g_has_error) {
+        if (i == 0) strings = kv && kv->type == VAL_STR;
+        if (g_has_error || !kv || (strings ? kv->type != VAL_STR : !val_is_number(kv))) {
+            /* Preserve a callback error (#989). Never coerce a bad key to zero (#501). */
+            if (!g_has_error)
+                rt_error(EK_TYPE, 0, "sort_by: key function must return all numbers "
+                         "or all strings (element %d gave %s)", i, kv ? val_type_name(kv->type) : "null");
             if (kv) val_decref(kv);
+            if (strings)
+                for (int j = 0; j < i; j++) val_decref(pairs[j].text);
             free(pairs);
             return make_null();
         }
-        /* #501: a non-numeric key used to coerce to 0.0 — a silent wrong
-         * order. Raise instead (mirrors `sort` #368). */
-        if (!kv || !val_is_number(kv)) {
-            const char *kt = kv ? val_type_name(kv->type) : "null";
-            if (kv) val_decref(kv);
-            free(pairs);
-            rt_error(EK_TYPE, 0,
-                "sort_by: key function must return a number (element %d "
-                "gave %s)", i, kt);
-            return make_null();
+        pairs[i].index = i;
+        if (strings) {
+            pairs[i].text = kv;  /* Own even a freshly computed key until the sort ends. */
+            continue;
         }
         EigsNum key;
         (void)eigs_number_read(kv, &key, __func__); /* numeric kind proven above */
         pairs[i].is_int = key.is_int;
         if (key.is_int) pairs[i].int_key = key.value.i64;
         else pairs[i].key = key.value.f64;
-        pairs[i].index = i;
         val_decref(kv);
     }
-    qsort(pairs, n, sizeof(SortByPair), sort_by_pair_cmp);
+    qsort(pairs, n, sizeof(SortByPair), strings ? sort_by_text_cmp : sort_by_pair_cmp);
     Value *result = make_list(n);
     for (int i = 0; i < n; i++) {
         list_append_slot(result, list_slot(list, pairs[i].index));
+        if (strings) val_decref(pairs[i].text);
     }
     free(pairs);
     return result;
@@ -7917,7 +7926,7 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "list_index_of", make_builtin(builtin_list_index_of));
     /* @api {"name": "list_contains", "section": "lists-append", "signature": "`list_contains of [list, value]` or `list_contains of [buffer, value]`", "summary": "`true` if any list element or buffer cell equals `value` under `==`, else `false`. Lists and dictionaries compare by structure.", "args": "`[list, value]` or `[buffer, value]`", "returns": "bool", "example": "print of (list_contains of [buf_from_list of [1, 5, -7], 5])"} */
     env_set_local_owned(env, "list_contains", make_builtin(builtin_list_contains));
-    /* @api {"name": "sort_by", "section": "lists-append", "signature": "`sort_by of [list, key_fn]`", "summary": "Stably sort list by numeric keys from key_fn, evaluated once per element; equal keys keep their input order on every platform. Returns a new sorted list", "args": "`[list, key_fn]`", "returns": "list", "example": "print of (sort_by of [[3, 1, 2], (x) => x])"} */
+    /* @api {"name": "sort_by", "section": "lists-append", "signature": "`sort_by of [list, key_fn]`", "summary": "Return a new list sorted by key_fn, evaluated once per element. Keys must be all numbers or all strings. Equal keys keep their input order on every platform", "args": "`[list, key_fn]`", "returns": "list", "example": "print of (sort_by of [[3, 1, 2], (x) => x])"} */
     env_set_local_owned(env, "sort_by", make_builtin(builtin_sort_by));
     /* @api {"name": "close_channel", "section": "concurrency-spawn", "signature": "`close_channel of channel`", "summary": "Close the channel. Wakes all blocked senders/receivers. Requires a tagged channel. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5).", "args": "`channel`", "returns": "null", "example": "print of (close_channel of channel of 1)"} */
     env_set_local_owned(env, "close_channel", make_builtin(builtin_close_channel));

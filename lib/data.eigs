@@ -13,6 +13,7 @@
 #   filtered is data.df_where of [df, pred]
 #   data.df_sum of [df, "age"]  # 55
 
+import list
 import validate
 
 # ---- Construction ----
@@ -190,11 +191,24 @@ define df_slice(df, start, cnt) as:
 
 # ---- Sorting ----
 
-# df_sort_by: sort by column value. asc true (or 1) ascending, false (or 0) descending.
+# Sort by a number or text column. Equal values stay in input order in both directions.
 define df_sort_by(df, column, asc) as:
-    n is len of df
-    if n == 0:
-        return []
+    if (len of df) < 2:
+        return [row for row in df]
+    # Relational comparisons tie signed zeros and never move a row across a NaN.
+    # Native sort_by uses totalOrder, so keep the original comparisons in those cases.
+    for row in df:
+        local v is row[column]
+        if (type of v) == "num" and (v != v or (v == 0 and (f64_bits of v) < 0)):
+            return _df_sort_by_comparison of [df, column, asc]
+    local key is (row) => row[column]
+    if asc:
+        return sort_by of [df, key]
+    # Reversing the input as well as the output restores the order inside ties.
+    return list.reverse of (sort_by of [list.reverse of df, key])
+
+define _df_sort_by_comparison(df, column, asc) as:
+    local n is len of df
     # Build [key, index] pairs
     pairs is []
     for i in range of n:

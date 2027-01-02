@@ -73,9 +73,9 @@ assert_true of [rng_big == 1 and rng_big_k == "limit", "range past 1M cap raises
 
 assert_eq of [len of (range of 3), 3, "range of n still works"]
 
-# ---- #501 sort_by: non-numeric key raises (was coerced to 0.0) ----
+# ---- #501 sort_by: an unsupported key raises (was coerced to 0.0) ----
 define bad_key(x) as:
-    return "not a number"
+    return null
 define neg_key(x) as:
     return 0 - x
 
@@ -86,7 +86,7 @@ try:
 catch e:
     sb_bad is 1
     sb_bad_k is e.kind
-assert_true of [sb_bad == 1 and sb_bad_k == "type_mismatch", "sort_by non-numeric key raises type_mismatch"]
+assert_true of [sb_bad == 1 and sb_bad_k == "type_mismatch", "sort_by null key raises type_mismatch"]
 
 sb_ok is sort_by of [[3, 1, 2], neg_key]
 assert_true of [sb_ok[0] == 3 and sb_ok[2] == 1, "sort_by with a numeric key still works"]

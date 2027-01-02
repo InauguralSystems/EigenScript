@@ -47,6 +47,12 @@ assert_eq of [[record[1] for record in keyed], ["negative_inf", "minus_zero", "p
 assert_eq of [calls, 7, "sort_by evaluates every IEEE key once"]
 assert_eq of [records[0][1], "first_nan", "sort_by leaves input order intact"]
 
+# The data library preserves its earlier comparison order, including NaN barriers.
+import data
+rows is [{"k": 3}, {"k": not_a_number}, {"k": 2}, {"k": 1}]
+ascending is data.df_sort_by of [rows, "k", true]
+assert_eq of [[ascending[0].k, ascending[2].k, ascending[3].k], [3, 1, 2], "df_sort_by keeps rows on each side of NaN"]
+
 for reducer in [min, max]:
     for numeric_input in [[not_a_number, 1, 2], [1, not_a_number, 2], [1, 2, not_a_number]]:
         local result is reducer of numeric_input
