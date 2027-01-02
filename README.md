@@ -183,6 +183,8 @@ This zero-based index gives the number of required arguments. It must be
 an integer from 0 through `param_count` and defaults to `param_count`
 when omitted. The VM checks arity before running the `OP_DEFAULT_PARAM`
 initializers. An explicit `null` counts as supplied and skips its initializer.
+The VM binds omitted parameters to `null` before evaluating defaults from
+left to right. A default therefore reads `null` for its own or a later parameter.
 
 The positions and counts of `char_at`, slice bounds, `get_at`, `set_at`,
 `copy_into`, `fill` and the `list_*` mutation builtins use exact conversion

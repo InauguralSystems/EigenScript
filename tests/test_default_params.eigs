@@ -73,6 +73,20 @@ define fact(n, acc is 1) as:
 check of ["7a", fact of 5, 120]
 check of ["7b", fact of [5, 2], 240]
 
+# #3314. An omitted slot starts as null, even on a recycled call.
+define itself(k is k) as:
+    return k
+
+define forward(a is b, b is 1) as:
+    return [a, b]
+
+check of ["self fresh", itself of [], null]
+check of ["self reused", itself of [], null]
+check of ["later fresh", forward of [], [null, 1]]
+check of ["later repeated", forward of [], [null, 1]]
+check of ["self worker", thread_join of (spawn of itself), null]
+check of ["later worker", thread_join of (spawn of forward), [null, 1]]
+
 # 8. Issue #155 — defaults must not clobber explicit args on entry
 #    paths that go through vm_execute. spawn binds args via
 #    env_set_local then calls vm_execute; the base frame's call_argc
