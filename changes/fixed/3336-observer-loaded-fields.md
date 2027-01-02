@@ -1,0 +1,1 @@
+- A literal `load_file` or `import` no longer turns on observation for the entire program just because a module uses a field such as `x.stable` or returns a plain parameter named `record_history` (#3336).
