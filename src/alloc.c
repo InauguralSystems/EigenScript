@@ -15,7 +15,7 @@
 #include <malloc.h>   /* malloc_usable_size, for xrealloc tail poisoning */
 #endif
 
-static void x_oom(size_t size) {
+void x_oom(size_t size) {
     fprintf(stderr, "eigenscript: out of memory (requested %zu bytes)\n", size);
     /* The stats table may be growing under its mutex. Running atexit
      * handlers here can re-enter the allocator or deadlock on that lock. */
@@ -589,7 +589,7 @@ static inline int heap_reserve(size_t size, size_t old, int fallible) {
 }
 
 static void alloc_stats_add_enabled(void *ptr, size_t size, size_t cumulative,
-                                    size_t reserved) {
+                                    size_t reserved, int rollback) {
     /* Always rendezvous with initialization on this slow path.  A caller can
      * observe -1 just before another thread publishes disabled (0); reloading
      * 0 here and skipping pthread_once used to enter an uninitialized table. */
@@ -624,8 +624,10 @@ static void alloc_stats_add_enabled(void *ptr, size_t size, size_t cumulative,
      * so the catch handler can build its diagnostic and release retained
      * values; a crossing reports again only past that room.
      * Between try entries, withdraw the room only a whole slice below
-     * the limit so releasing a temporary leaves space for cleanup. */
-    if (heap_limit && eigs_current) {
+     * the limit so releasing a temporary leaves space for cleanup.
+     * Restoring a refused resize merely reinstates the old entry. It
+     * must not withdraw the room between consecutive raises (#3332). */
+    if (heap_limit && eigs_current && !rollback) {
         uint64_t used = heap_measured_locked(0);
         eigs_current->heap_over_stop = g_alloc_stats_live > heap_compile_stop_level();
         if (used > heap_limit) {
@@ -644,7 +646,7 @@ static inline __attribute__((always_inline))
 void alloc_stats_add(void *ptr, size_t size, size_t cumulative, size_t reserved) {
     int enabled = __atomic_load_n(&eigs_alloc_stats_enabled, __ATOMIC_RELAXED);
     if (__builtin_expect(enabled == 0, 1)) return;
-    alloc_stats_add_enabled(ptr, size, cumulative, reserved);
+    alloc_stats_add_enabled(ptr, size, cumulative, reserved, 0);
 }
 
 static size_t alloc_stats_remove_enabled(void *ptr, int resizing) {
@@ -744,15 +746,21 @@ void *eigs_tape_resize(void *p, size_t size) {
  * on failure and count only positive growth on success. Removing the old
  * address before realloc prevents a concurrent reuse from losing its entry. */
 void *eigs_try_resize(void *p, size_t size) {
+    return eigs_try_resize_ex(p, size, NULL);
+}
+
+void *eigs_try_resize_ex(void *p, size_t size, int *limited) {
+    if (limited) *limited = 0;
     size_t old = alloc_stats_remove(p, 1);
     if (!heap_reserve(size, old, 1)) {
-        if (old) alloc_stats_add(p, old, 0, old);
+        if (limited) *limited = 1;
+        if (old) alloc_stats_add_enabled(p, old, 0, old, 1);
         return NULL;
     }
     size_t reserved = size > old ? size : old;
     void *q = realloc(p, size);
     if (!q && size) {
-        alloc_stats_add(p, old, 0, reserved);
+        alloc_stats_add_enabled(p, old, 0, reserved, 1);
         return NULL;
     }
     alloc_stats_add(q, size, size > old ? size - old : 0, reserved);

@@ -5721,14 +5721,16 @@ static void env_grow_retire(Env *env, int new_cap) {
  * release store, and only then publish the wider cap — see env_obs_slot for
  * why that store order is load-bearing. */
 static int observer_obs_grow(Env *e, int idx) {
-    if (idx < 0 || idx > INT_MAX - 8) return 0;
+    int limited = 0, collected = 0;
+    if (idx < 0 || idx > INT_MAX - 8) goto too_large;
     int ncap = idx + 8;
     size_t nsz = safe_size_mul(EIGS_NARROW(size_t, ncap), sizeof(ObserverSlot));
-    if (nsz == SIZE_MAX) return 0;
+    if (nsz == SIZE_MAX) goto too_large;
+retry:
     if (!env_mt_shared(e)) {
         size_t osz = EIGS_NARROW(size_t, e->obs_cap) * sizeof(ObserverSlot);
-        ObserverSlot *no = eigs_try_resize(e->obs, nsz);
-        if (!no) return 0;
+        ObserverSlot *no = eigs_try_resize_ex(e->obs, nsz, &limited);
+        if (!no) goto refused;
         memset((char *)no + osz, 0, nsz - osz);
         e->obs = no;
         e->obs_cap = ncap;
@@ -5756,8 +5758,11 @@ static int observer_obs_grow(Env *e, int idx) {
             }
         }
         /* Speculative slack must never prevent a smaller allocation. */
-        if (!no) no = eigs_try_resize(NULL, nsz);
-        if (!no) { pthread_mutex_unlock(&g_module_env_lock); return 0; }
+        if (!no) no = eigs_try_resize_ex(NULL, nsz, &limited);
+        if (!no) {
+            pthread_mutex_unlock(&g_module_env_lock);
+            goto refused;
+        }
         if (e->obs) memcpy(no, e->obs, osz);
         memset((char *)no + osz, 0, nsz - osz);
         env_retire_block(e, e->obs);
@@ -5767,6 +5772,23 @@ static int observer_obs_grow(Env *e, int idx) {
     }
     pthread_mutex_unlock(&g_module_env_lock);
     return 1;
+
+refused:
+    if (!limited) x_oom(nsz);
+    if (!collected) {
+        /* Reclaim outside the module lock. Retry the actual reservation:
+         * a private resize pays the delta, a shared copy its entire size.
+         * Another writer may already have grown the shared table. */
+        collected = 1;
+        (void)vm_heap_exceeds_after_collect(0, 1);
+        goto retry;
+    }
+    vm_heap_refused();
+    return 0;
+
+too_large:
+    if (!g_has_error) rt_error(EK_LIMIT, 0, "observer table too large");
+    return 0;
 }
 
 /* Hash rebuild for a shared env under MT: same sizing as

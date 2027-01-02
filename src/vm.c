@@ -1217,6 +1217,13 @@ int sandbox_charge(size_t bytes) {
     return 1;
 }
 
+void vm_heap_refused(void) {
+    eigs_current->heap_pending = 0;
+    eigs_current->heap_hard_crossed = 0;
+    eigs_heap_arm_recovery();
+    if (!g_has_error) rt_error(EK_LIMIT, 0, "heap cap exceeded");
+}
+
 /* The process heap cap's half of sandbox_charge, for native code that
  * must check without spending the sandbox or fuzz byte budgets (scratch
  * storage, and a poll with bytes == 0 between elements of a long op).
@@ -1237,10 +1244,7 @@ int vm_heap_charge(size_t bytes) {
         refuse = eigs_heap_exceeds_ex(bytes, 1) &&
                  vm_heap_exceeds_after_collect(bytes, 1);
     if (refuse) {
-        eigs_current->heap_pending = 0;
-        eigs_current->heap_hard_crossed = 0;
-        eigs_heap_arm_recovery();
-        if (!g_has_error) rt_error(EK_LIMIT, 0, "heap cap exceeded");
+        vm_heap_refused();
         return 0;
     }
     return 1;
@@ -1306,10 +1310,7 @@ void vm_replay_heap_read(EigsHeapRead read) {
  * the recovery room of any other raise. */
 void vm_heap_compile_refused(void) {
     eigs_current->compile_heap_stop = 0;
-    eigs_current->heap_pending = 0;
-    eigs_current->heap_hard_crossed = 0;
-    eigs_heap_arm_recovery();
-    if (!g_has_error) rt_error(EK_LIMIT, 0, "heap cap exceeded");
+    vm_heap_refused();
 }
 
 /* #3182: end a source unit before its code runs. What it still holds (the
@@ -3068,7 +3069,10 @@ vm_budget_dispatch:
 
     CASE(SET_LOCAL): {
         uint16_t slot = read_u16(ip); ip += 2;
-        if (__builtin_expect(g_trace_hist, 0)) vm_trace_local_slot(chunk, slot);
+        if (__builtin_expect(g_trace_hist, 0)) {
+            vm_trace_local_slot(chunk, slot);
+            if (g_has_error) DISPATCH();
+        }
         Env *e = frame->fn_env;
         if (slot < e->count) {
             vm_store_local_slot(e, slot, g_vm.stack[g_vm.sp - 1], 1);
@@ -3159,6 +3163,7 @@ vm_budget_dispatch:
         uint16_t idx = read_u16(ip); ip += 2;
         if (__builtin_expect(g_trace_hist, 0)) {
             vm_trace_name_store(chunk, idx, OP_SET_NAME);
+            if (g_has_error) DISPATCH();
         }
         EnvIC *ic = &chunk->env_ic[idx];
         Env *start = frame->env;
@@ -3217,6 +3222,7 @@ vm_budget_dispatch:
 #endif
         if (__builtin_expect(g_trace_hist, 0)) {
             vm_trace_name_store(chunk, idx, OP_SET_NAME_LOCAL);
+            if (g_has_error) DISPATCH();
         }
         EnvIC *ic = &chunk->env_ic[idx];
         Env *start = frame->env;
@@ -3266,6 +3272,7 @@ vm_budget_dispatch:
 #endif
         if (__builtin_expect(g_trace_hist, 0)) {
             vm_trace_name_store(chunk, idx, OP_SET_FN_NAME_LOCAL);
+            if (g_has_error) DISPATCH();
         }
         EnvIC *ic = &chunk->env_ic[idx];
         Env *target = vm_fn_name_write_target(chunk, frame, idx);
@@ -4324,9 +4331,11 @@ vm_budget_dispatch:
             Env *e = frame->fn_env;
             if (observer_slot_is_numeric(s)) {       /* #1758: a float or an int */
                 observer_slot_update_numeric(e, slot, s);
+                if (g_has_error) DISPATCH();
                 g_last_obs_slot_env = e; g_last_obs_slot_idx = slot;
             } else if (obs_slot_observable(s)) {
                 observer_slot_update(e, slot, obs_slot_value(s));
+                if (g_has_error) DISPATCH();
                 g_last_obs_slot_env = e; g_last_obs_slot_idx = slot;
             }
         } else {
@@ -4567,6 +4576,7 @@ vm_budget_dispatch:
                 } else if (oe && oidx >= 0) {
                     if (isnum) observer_slot_update_numeric(oe, oidx, s);
                     else observer_slot_update(oe, oidx, obs_slot_value(s));
+                    if (g_has_error) DISPATCH();
                     g_last_obs_slot_env = oe;
                     g_last_obs_slot_idx = oidx;
                     /* #262 Phase-3 D2: slot-source the temporal snapshot for

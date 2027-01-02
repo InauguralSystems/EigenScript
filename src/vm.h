@@ -758,6 +758,8 @@ int sandbox_charge(size_t bytes);
 /* #3145: the heap cap check alone (no sandbox/fuzz budget); 0 polls a
  * pending crossing. Returns 0 after raising `limit`. */
 int vm_heap_charge(size_t bytes);
+/* Report a refused heap reservation after releasing any caller locks. */
+void vm_heap_refused(void);
 /* The byte reader and replay both hold the input until the last double
  * is written. Even an empty buffer owns one cell. */
 static inline int vm_charge_byte_buffer(size_t count) {
