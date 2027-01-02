@@ -55,29 +55,44 @@ define stats_mean(vals) as:
         return 0
     return (_real_sum of vals) / n
 
-# median: middle value (sort + pick middle)
-define median(vals) as:
-    n is len of vals
-    if n == 0:
-        return 0
-    # Insertion sort a copy
-    sorted is []
+# Native sort is stable, but orders -0.0 before other zeros and NaN after
+# every number. Keep the original < comparisons when those orders may differ
+# or when the elements are not all numbers.
+define _ranked(vals) as:
+    local n is len of vals
+    local sorted is []
+    local native_order is true
     for i in range of n:
-        append of [sorted, vals[i]]
+        local v is vals[i]
+        append of [sorted, v]
+        if (type of v) != "num" or v != v or (v == 0 and (f64_bits of v) < 0):
+            native_order is false
+    if native_order:
+        return sort of sorted
     for i in range of n:
-        j is i
+        local j is i
         loop while j > 0:
             if sorted[j] < sorted[j - 1]:
-                tmp is sorted[j]
+                local tmp is sorted[j]
                 set_at of [sorted, j, sorted[j - 1]]
                 set_at of [sorted, j - 1, tmp]
                 j is j - 1
             else:
                 j is 0
-    mid is floor of (n / 2)
+    return sorted
+
+define _median_sorted(sorted) as:
+    local n is len of sorted
+    if n == 0:
+        return 0
+    local mid is floor of (n / 2)
     if (n % 2) == 0:
         return (_real_sum of ([sorted[mid - 1], sorted[mid]])) / 2
     return sorted[mid]
+
+# median: middle value (sort + pick middle)
+define median(vals) as:
+    return _median_sorted of (_ranked of vals)
 
 # mode: most common value
 define mode(vals) as:
@@ -154,36 +169,25 @@ define range_of(vals) as:
 
 # ---- Quantiles ----
 
-# quantile: q-th quantile (0 to 1), linear interpolation
-define quantile(vals, q) as:
-    n is len of vals
+define _quantile_sorted(sorted, q) as:
+    local n is len of sorted
     if n == 0:
         return 0
-    # Sort a copy
-    sorted is []
-    for i in range of n:
-        append of [sorted, vals[i]]
-    for i in range of n:
-        j is i
-        loop while j > 0:
-            if sorted[j] < sorted[j - 1]:
-                tmp is sorted[j]
-                set_at of [sorted, j, sorted[j - 1]]
-                set_at of [sorted, j - 1, tmp]
-                j is j - 1
-            else:
-                j is 0
     if q <= 0:
         return sorted[0]
     if q >= 1:
         return sorted[n - 1]
-    pos is q * (n - 1)
-    lo_idx is floor of pos
-    hi_idx is lo_idx + 1
+    local pos is q * (n - 1)
+    local lo_idx is floor of pos
+    local hi_idx is lo_idx + 1
     if hi_idx >= n:
         return sorted[n - 1]
-    frac is pos - lo_idx
+    local frac is pos - lo_idx
     return sorted[lo_idx] + frac * (sorted[hi_idx] - sorted[lo_idx])
+
+# quantile: q-th quantile (0 to 1), linear interpolation
+define quantile(vals, q) as:
+    return _quantile_sorted of [_ranked of vals, q]
 
 # percentile: p-th percentile (0 to 100)
 define percentile(vals, p) as:
@@ -191,8 +195,9 @@ define percentile(vals, p) as:
 
 # iqr: interquartile range (Q3 - Q1)
 define iqr(vals) as:
-    q1 is quantile of [vals, 0.25]
-    q3 is quantile of [vals, 0.75]
+    local sorted is _ranked of vals
+    local q1 is _quantile_sorted of [sorted, 0.25]
+    local q3 is _quantile_sorted of [sorted, 0.75]
     return q3 - q1
 
 # ---- Distribution ----
@@ -326,13 +331,15 @@ define describe(vals) as:
             lo is vals[i]
         if vals[i] > hi:
             hi is vals[i]
+    local avg is stats_mean of vals
+    local sorted is _ranked of vals
     return {
         "count": n,
-        "mean": stats_mean of vals,
-        "median": median of vals,
+        "mean": avg,
+        "median": _median_sorted of sorted,
         "std_dev": std_dev of vals,
         "min": lo,
         "max": hi,
-        "q25": quantile of [vals, 0.25],
-        "q75": quantile of [vals, 0.75]
+        "q25": _quantile_sorted of [sorted, 0.25],
+        "q75": _quantile_sorted of [sorted, 0.75]
     }

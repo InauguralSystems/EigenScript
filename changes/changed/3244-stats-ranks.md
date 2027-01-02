@@ -1,0 +1,1 @@
+- `stats.describe` and `stats.iqr` sort a copy once for all the ranks they need. They, `stats.median` and `stats.quantile` use the faster native sort when it preserves the original order of ties.

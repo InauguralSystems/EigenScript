@@ -1,0 +1,48 @@
+# #3244: ranks use a copy and the same comparisons as the original insertion sort.
+load_file of "lib/test.eigs"
+import stats
+
+# Hand-ranked: 1, 2, 2, 5, 7, 9. Population variance is 77/9.
+xs is [9, 1, 7, 2, 5, 2]
+d is stats.describe of xs
+assert_eq of [d.count, 6, "count"]
+assert_near of [d.mean, 26 / 6, 1e-12, "mean"]
+assert_near of [d.std_dev, sqrt of (77 / 9), 1e-12, "population deviation"]
+assert_eq of [[d.min, d.q25, d.median, d.q75, d.max], [1, 2, 3.5, 6.5, 9], "five ranks"]
+assert_eq of [stats.quantile of [xs, 0.75], 6.5, "interpolated upper quartile"]
+assert_eq of [stats.iqr of xs, 4.5, "interquartile range"]
+assert_eq of [stats.median of xs, 3.5, "even median"]
+assert_eq of [xs, [9, 1, 7, 2, 5, 2], "the caller keeps the original order"]
+
+empty is []
+assert_eq of [stats.median of empty, 0, "empty median"]
+assert_eq of [stats.quantile of [empty, 0.25], 0, "empty quantile"]
+assert_eq of [stats.iqr of empty, 0, "empty IQR"]
+assert_eq of [(stats.describe of empty).count, 0, "empty summary"]
+
+# The equal integer and float keep their input order, even next to 2^53.
+mixed is [9007199254740993, 9007199254740992.0, 9007199254740992]
+assert_eq of [num_type of (stats.median of mixed), "int", "stable mixed tie"]
+assert_eq of [stats.quantile of [mixed, 1], 9007199254740993, "exact high endpoint"]
+assert_eq of [num_type of (stats.quantile of [mixed, 0]), "float", "first tied endpoint"]
+
+# The ordinary < comparison neither puts negative zero first nor moves NaN last.
+signed_zeros is [0.0, -0.0, 1.0]
+assert_eq of [f64_bits of (stats.median of signed_zeros), 0x8000000000000000, "negative zero median"]
+assert_eq of [f64_bits of (stats.describe of signed_zeros).median, 0x8000000000000000, "summary zero"]
+assert_eq of [f64_bits of (stats.quantile of [signed_zeros, 0]), 0, "positive zero first"]
+not_num is f64_from_bits of 0x7ff8000000000000
+middle is stats.median of [2, not_num, 1]
+assert_true of [middle != middle, "NaN stays between its neighbors"]
+infinity is f64_from_bits of 0x7ff0000000000000
+assert_eq of [stats.median of [infinity, 4, 1], 4, "infinite endpoint"]
+
+# Preserve the caller-visible error from integer subtraction in interpolation.
+raised is null
+try:
+    stats.iqr of [0x8000000000000000, 9223372036854775807]
+catch e:
+    raised is e.kind
+assert_eq of [raised, "value", "interpolation still checks integer overflow"]
+
+test_summary of null
